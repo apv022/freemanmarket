@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="fm-token" content="{{TOKEN}}">
+<title>Freeman Market</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/"><span class="logo" id="logo"></span><span>Freeman Market</span></a>
+  <nav id="nav">
+    <a href="#/">Browse</a>
+    <a href="#/sell">Sell</a>
+    <a href="#/mine">My listings</a>
+    <a href="#/fav">Favorites</a>
+    <a href="#/inbox">Messages <span id="unread" class="badge hidden"></span></a>
+    <a href="#/profile">Profile</a>
+    <a href="#/network">Network</a>
+    <a href="#/payments">Payments</a>
+  </nav>
+</header>
+<div id="toast" class="toast hidden" role="status"></div>
+<main id="app"><p class="muted">Loading…</p></main>
+<footer class="foot">Local-first. Pickup and direct payment. No accounts, no central server. <span id="me" class="muted"></span></footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
