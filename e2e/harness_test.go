@@ -267,3 +267,18 @@ func (p *Peer) RawP2P(method, path string, body any) (int, []byte) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+// With returns a handle on the same peer that reports failures to t (for subtests).
+func (p *Peer) With(t *testing.T) *Peer { c := *p; c.t = t; return &c }
+
+// HasThread reports whether the peer has the conversation, without failing.
+func (p *Peer) HasThread(key string) bool {
+	var ts []Thread
+	p.Call("GET", "/api/threads", nil, &ts)
+	for _, x := range ts {
+		if x.Key == key {
+			return true
+		}
+	}
+	return false
+}

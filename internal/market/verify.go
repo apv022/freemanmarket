@@ -171,12 +171,25 @@ func raynMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, 
 	var out []match
 	sc := bufio.NewScanner(strings.NewReader(notes))
 	for sc.Scan() {
-		f := strings.Fields(sc.Text()) // "<amount> height <h> received <state...>"
-		if len(f) < 4 || f[1] != "height" || f[3] != "received" {
+		// "<amount> RAYN (<atomic>) height <h> received <state...>"; older builds omit the unit
+		f := strings.Fields(sc.Text())
+		hi := -1
+		for i, w := range f {
+			if w == "height" {
+				hi = i
+				break
+			}
+		}
+		if hi < 1 || hi+2 >= len(f) || f[hi+2] != "received" {
 			continue
 		}
 		amt, err := ParseAmount(f[0], 8)
-		h, herr := strconv.ParseUint(f[2], 10, 64)
+		if hi >= 3 && strings.HasPrefix(f[2], "(") { // the exact atomic amount, when shown
+			if a, aerr := strconv.ParseUint(strings.Trim(f[2], "()"), 10, 64); aerr == nil {
+				amt, err = a, nil
+			}
+		}
+		h, herr := strconv.ParseUint(f[hi+1], 10, 64)
 		if err != nil || herr != nil || amt != p.Amount || h < p.StartHeight {
 			continue
 		}
@@ -184,7 +197,7 @@ func raynMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, 
 		if tip >= h {
 			confs = int(tip-h) + 1
 		}
-		out = append(out, match{ID: fmt.Sprintf("h%d:%s", h, f[0]), Confs: confs})
+		out = append(out, match{ID: fmt.Sprintf("h%d:%d", h, amt), Confs: confs})
 	}
 	return out, tip, nil
 }

@@ -27,6 +27,11 @@ func main() {
 	name := flag.String("name", "", "display name for a new profile")
 	interval := flag.Duration("sync", 5*time.Second, "how often to pull from peers")
 	showVersion := flag.Bool("version", false, "print the version")
+	var connect []string
+	flag.Func("connect", "invite code (fm1:...) of a peer to connect to at start; repeatable", func(v string) error {
+		connect = append(connect, v)
+		return nil
+	})
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("freemanmarket", version)
@@ -40,6 +45,21 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("Freeman Market %s\n  UI:      %s\n  peers:   %s\n  key:     %s\n  invite:  %s\n  data:    %s\n", version, n.UIURL, n.P2PURL, n.Pub(), n.Invite(), *data)
+	for _, inv := range connect {
+		go func(inv string) { // the other peer may still be starting, so keep trying for a minute
+			for i := 0; i < 30; i++ {
+				err := n.AddPeer(inv)
+				if err == nil {
+					fmt.Println("  connected to", inv)
+					return
+				}
+				if i == 29 {
+					log.Printf("could not connect to %s: %v", inv, err)
+				}
+				time.Sleep(2 * time.Second)
+			}
+		}(inv)
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	<-sig

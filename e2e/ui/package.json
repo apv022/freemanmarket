@@ -1,0 +1,10 @@
+{
+  "name": "freemanmarket-ui-smoke",
+  "private": true,
+  "description": "Optional headless-browser click-through of the demo peers. Not needed to build or run Freeman Market.",
+  "scripts": { "smoke": "node smoke.js" },
+  "devDependencies": {
+    "@sparticuz/chromium": "131.0.1",
+    "puppeteer-core": "23.11.1"
+  }
+}
