@@ -208,6 +208,7 @@ async function viewSell(id) {
     <input type="file" id="file" accept="image/jpeg,image/png,image/gif" multiple>
     <label>Payment you accept for this item</label>
     ${enabled.length ? enabled.map((c) => `<label class="inline"><input type="checkbox" name="accepts" value="${c.code}" ${(l.accepts || []).includes(c.code) ? 'checked' : ''}> ${esc(c.name)} </label>`).join('') : '<p class="small muted">No currencies turned on yet. Set them up on the <a href="#/payments">Payments</a> page, or arrange payment in messages.</p>'}
+    <p class="small">Lawful items only. No exploitation, weapons, drugs, stolen or counterfeit goods, or fraud.</p>
     <div class="actions"><button class="primary">${id ? 'Save and republish' : 'Publish'}</button>${id ? `<a class="btn" href="#/l/${S.pub}/${id}">Cancel</a>` : ''}</div>
     <p class="small muted">Your listing is public. Check photos for addresses and other private details before publishing.</p>
   </form>`;

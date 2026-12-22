@@ -14,3 +14,6 @@ Proposed protections unless verified in TASKS. No real data or funds during test
 | Poisoned update | Pin toolchain and dependencies, verify channel signer and revision, inspect source and preserve rollback backup | A trusted signer can publish harmful code. Never give market software wallet spending access |
 
 Stop intake on incident, disconnect public service, protect backups, record minimal metadata, notify affected parties under reviewed obligations, rotate affected credentials, restore and independently reconcile receipts before reopening. No automatic re-payment on uncertainty.
+
+## Residual pilot risks
+English phrase checks do not identify most visual, obfuscated or contextual harm. Curated public invitations are snapshots with independently supplied URLs. Check the destination. Anonymous reports can suppress a board card until restored. The 1,000-order cap bounds count but allows resource exhaustion. Guest access is a browser bearer secret, the seller can replace the page, and the host can read stored chat. Delivery label encryption protects a copied state file without its companion key. Both normally live together. No remote deployment recommended. Wallet RPC credentials may have more rights than the methods Freeman calls. Only disposable isolated wallets in tests. Do not configure a funded wallet or a shared server.

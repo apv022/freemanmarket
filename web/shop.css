@@ -21,3 +21,4 @@ code{white-space:pre-wrap;overflow-wrap:anywhere}
 #screen .line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:18px 2px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}
 #screen .line span{font-size:.9rem;color:var(--muted)}
 #screen .grid{margin-top:18px}
+#results h2 a{display:flex;align-items:center;min-height:44px} #screen .actions select{height:46px;padding:6px 12px} #screen .actions{gap:12px}

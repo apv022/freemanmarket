@@ -39,6 +39,10 @@ func (n *Node) apiMux(index func(token string) []byte, static http.Handler) http
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/shop/address/{id}", n.readAddress)
+	api.HandleFunc("GET /api/board", n.boardAdmin)
+	api.HandleFunc("POST /api/board", n.boardAdmin)
+	api.HandleFunc("GET /api/sol", n.solStatus)
+	api.HandleFunc("POST /api/sol", n.solSync)
 	api.HandleFunc("GET /api/shop", n.ownerShop)
 	api.HandleFunc("POST /api/shop", n.ownerShop)
 	api.HandleFunc("GET /api/state", n.apiState)

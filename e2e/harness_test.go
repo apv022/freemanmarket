@@ -55,6 +55,7 @@ type Peer struct {
 	Data     string
 	UIPort   int
 	ShopPort int
+	SolFile  string
 	P2PPort  int
 	cmd      *exec.Cmd
 	UI       string
@@ -76,7 +77,7 @@ var lineRe = regexp.MustCompile(`^\s+(UI|peers|key|invite):\s+(\S+)`)
 
 func (p *Peer) Start() {
 	p.log = &bytes.Buffer{}
-	p.cmd = exec.Command(binPath, "-data", p.Data, "-name", p.Name,
+	p.cmd = exec.Command(binPath, "-sol-connection", p.SolFile, "-data", p.Data, "-name", p.Name,
 		"-shop", fmt.Sprintf("127.0.0.1:%d", p.ShopPort), "-ui", fmt.Sprintf("127.0.0.1:%d", p.UIPort), "-p2p", fmt.Sprintf("127.0.0.1:%d", p.P2PPort), "-sync", "1s")
 	out, _ := p.cmd.StdoutPipe()
 	p.cmd.Stderr = p.log

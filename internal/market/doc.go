@@ -213,6 +213,9 @@ func (b *ListingBody) Validate() error {
 	if b.Mode != "import" && b.Expected != 0 || b.Mode == "" && b.Stock != 0 {
 		return errors.New("check stock for this delivery option")
 	}
+	if !lawfulOffer(*b) {
+		return errors.New("this offer conflicts with the market rules. Check the title, terms and description")
+	}
 	switch b.Status {
 	case StatusArchived, StatusDeleted:
 		if b.Mode != "" || b.Terms != "" || b.Stock != 0 || b.Expected != 0 || b.Variant != "" || b.Title != "" || b.Description != "" || len(b.Photos) > 0 || b.Area != "" || b.Price != "" {

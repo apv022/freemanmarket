@@ -14,6 +14,7 @@ import (
 // State is everything a node keeps. Public documents are shared; everything else
 // (favorites, blocks, conversations, meetup details, payment requests) stays local.
 type State struct {
+	Board      map[string]*Feature    `json:"board,omitempty"`
 	Orders     map[string]*Order      `json:"orders,omitempty"`
 	Version    int                    `json:"version"`
 	Docs       map[string]*StoredDoc  `json:"docs"`
@@ -78,7 +79,7 @@ type Store struct {
 
 func newState() *State {
 	return &State{
-		Orders: map[string]*Order{}, Version: 1, Docs: map[string]*StoredDoc{}, Own: map[string]*OwnListing{}, Favorites: map[string]int64{},
+		Board: map[string]*Feature{}, Orders: map[string]*Order{}, Version: 1, Docs: map[string]*StoredDoc{}, Own: map[string]*OwnListing{}, Favorites: map[string]int64{},
 		Blocked: map[string]*Block{}, Peers: map[string]*Peer{}, Threads: map[string]*Thread{},
 		Settings: Settings{Pay: map[string]*PayConfig{}},
 	}

@@ -24,14 +24,15 @@ import (
 
 // Config is how a node starts.
 type Config struct {
-	DataDir      string
-	ShopAddr     string
-	UIAddr       string        // local UI and API, loopback only
-	P2PAddr      string        // where peers connect
-	Advertise    string        // endpoint published in the profile (defaults to http://P2PAddr)
-	SyncInterval time.Duration // how often to pull from peers
-	Name         string        // initial display name
-	Logf         func(format string, args ...any)
+	DataDir       string
+	ShopAddr      string
+	SolConnection string
+	UIAddr        string        // local UI and API, loopback only
+	P2PAddr       string        // where peers connect
+	Advertise     string        // endpoint published in the profile (defaults to http://P2PAddr)
+	SyncInterval  time.Duration // how often to pull from peers
+	Name          string        // initial display name
+	Logf          func(format string, args ...any)
 }
 
 // Node is one running Freeman Market peer.

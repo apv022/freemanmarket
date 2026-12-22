@@ -27,7 +27,7 @@ function item(o) {
     <span class="muted">${esc(b.area)} · ${esc(b.condition)}</span></a>`;
 }
 function list() {
-  screen.innerHTML = `<h1>${esc(catalog.name)}’s shop</h1>
+  screen.innerHTML = `<h1>${esc(catalog.name)}’s shop</h1>${localStorage.getItem("follow")==="yes"?'<a href="#board">Your community board ↗</a>':""}
     <p class="muted">${catalog.reviews?`${(catalog.points/catalog.reviews).toFixed(1)} / 5 from ${catalog.reviews} completed orders · seller hosted, unverified`:'No feedback yet. Inspect before paying.'}</p>
     <input type="search" id="query" aria-label="Search this shop" placeholder="Search items, places and categories">
     <div class="grid" id="results"></div>`;
@@ -112,11 +112,13 @@ async function route() {
         const html = await (await fetch('/')).text();
         token = new DOMParser().parseFromString(html,'text/html').querySelector('[name=fm-token]').content;
       }
+      if(page==='board')return await curate();
       const data = await call('/api/shop');
       const orders = data.orders || [];
       if (page==='order') order(orders.find(x=>x.ID===id));
       else queue(orders,data.url);
-    } else if (page==='order') order(await call('/order',undefined,secrets()[+id]));
+    } else if(page==='board')return await board();
+    else if (page==='order') order(await call('/order',undefined,secrets()[+id]));
     else if (page==='orders') queue(await Promise.all(secrets().map(k=>call('/order',undefined,k))));
     else {
       catalog = await call('/catalog');
@@ -129,6 +131,13 @@ async function route() {
 let busy = false;
 async function act(Action, values={}) {
   if (busy) return;
+  if(Action==='feature'){
+    try{
+      const bundle=JSON.parse(values.Bundle);
+      await call('/api/board',{Action:'add',Link:bundle.Link,Offer:bundle.Offer});await route();
+    }catch(e){warn(e)}
+    return;
+  }
   if (Action==='refresh') return route();
   busy = true;
   try {
@@ -142,8 +151,89 @@ async function act(Action, values={}) {
     else { get('status').textContent=''; order(o); screen.focus(); }
   } catch(e) { warn(e); } finally { busy=false; }
 }
-get('links').innerHTML = seller ? '<a href="/">Browse</a><a href="/#/sell">Sell</a><a href="#orders">Orders</a><a href="/#/payments">Payments</a>' : '<a href="#shop">Shop</a><a href="#orders">My orders</a>';
+get('links').innerHTML = seller ? '<a href="/">Browse</a><a href="/#/sell">Sell</a><a href="#orders">Orders</a><a href="#board">Community</a><a href="/#/payments">Payments</a>' : '<a href="#shop">Shop</a><a href="#orders">My orders</a><a href="#board">Community</a>';
 screen.onsubmit = e => { e.preventDefault(); act(e.target.dataset.act,Object.fromEntries(new FormData(e.target))); };
 screen.onclick = e => { if(e.target.dataset.do) act(e.target.dataset.do); };
 window.onhashchange = route;
 route();
+
+// Curators receive public documents by copy and paste. No server-side
+// fetching of customer-controlled URLs, no credential or profile export.
+async function curate() {
+  const data = await call('/api/board');
+  const offers = data.own || [];
+  const entries = Object.entries(data.board || {});
+  screen.innerHTML = `<h1>Community board</h1>
+  <p>Choose what appears on your board. Only feature lawful offers from trusted shop links. A listing signature does not verify the shop address.</p>
+  ${data.url?`<a href="${esc(data.url)}/#board">Open the local board ↗</a>`:''}
+  <section id="sol" class="panel">Checking Sol connection…</section>
+  <section class="panel"><h2>Share your listing</h2>
+  <p>Copy the invitation to another curator. Replace the local address with your public shop address when available.</p>
+  ${offers.length?`<label>Listing<select id="offer">${offers.map((o,i)=>`<option value="${i}">${esc(o.body.title)}</option>`).join('')}</select></label>
+  <label>Shop link<input id="origin" value="${esc(data.url)}"></label>
+  <label>Public invitation<textarea id="bundle" readonly></textarea></label>
+  <button id="copy">Copy invitation</button>`:'<a href="/#/sell">List an item to share it</a>'}</section>
+  <form class="panel" data-act="feature"><h2>Feature an offer</h2>
+  <label>Invitation from a seller<textarea name="Bundle" required maxlength="40000"></textarea></label>
+  <div id="preview"></div><button class="primary">Add to board</button></form>
+  <h2>Moderation</h2>
+  ${entries.map(([k,x],i)=>`<div class="line"><div><b>${esc(x.Offer.body.title)}</b> · ${x.Hidden?'Hidden':'Visible'}<br>${esc((x.Reports||[]).join(', '))}</div>
+  <button data-mod="${i}">${x.Hidden?'Restore':'Hide'}</button></div>`).join('')||'<p>No offers selected yet.</p>'}`;
+  if(offers.length){
+    const update = () => {get('bundle').value=JSON.stringify({Link:get('origin').value,Offer:offers[get('offer').value]});};
+    get('offer').onchange=update;get('origin').oninput=update;update();
+    get('copy').onclick=()=>navigator.clipboard.writeText(get('bundle').value).then(()=>get('copy').textContent='Copied').catch(()=>get('bundle').select());
+  }
+  screen.querySelector('[name=Bundle]').oninput=e=>{
+    try{
+      const x=JSON.parse(e.target.value);
+      get('preview').textContent=[x.Offer.body.title,x.Offer.body.description,x.Offer.body.terms,x.Link].join(' · ');
+    }catch{get('preview').textContent='Paste the full invitation.';}
+  };
+  screen.querySelectorAll('[data-mod]').forEach(el=>el.onclick=async()=>{
+    const [Key,x]=entries[+el.dataset.mod];
+    try{await call('/api/board',{Key,Action:x.Hidden?'show':'hide'});await route();}catch(e){warn(e)}
+  });
+  try{
+    const sol = await call('/api/sol');
+    if(!get('sol'))return;
+    get('sol').innerHTML=sol.connected?`<h2>${esc(sol.person)} · ${esc(sol.device)}</h2>
+    <p>${sol.anchor?'Anchor':'Sol device'} · ${sol.contacts} contacts · Only you see this.</p>
+    ${offers.length?'<button id="sync">Save selected offer to Sol</button><p>Public listing only. Your private orders stay here.</p>':''}`:'Sol is optional. Connect an owner device to save listing revisions.';
+    if(get('sync'))get('sync').onclick=async()=>{
+      try{
+        const r=await call('/api/sol',{ID:offers[get('offer').value].id});
+        get('sync').textContent=r.notice?'Saved · inbox notified':'Saved · notice unavailable';
+      }catch(e){warn(e);}
+    };
+  }catch(e){if(get('sol'))get('sol').textContent=e.message;}
+}
+async function board(){
+  const data=await call('/board');
+  const blocked=JSON.parse(localStorage.getItem('blocked')||'[]');
+  const joined=localStorage.getItem('follow')==='yes';
+  screen.innerHTML=`<h1>${esc(data.name)} · Community</h1>
+    <p>Curator selections. Check the shop and current stock before trading. Lawful items only.</p>
+    <button id="follow">${joined?'Leave board':'Follow in this browser'}</button>
+    ${blocked.length?'<button id="clear">Show blocked sellers</button>':''}
+    <label>Search this board<input id="filter" type="search" placeholder="What and where?"></label>
+    <div id="results"></div>`;
+  get('follow').onclick=()=>{localStorage.setItem('follow',joined?'no':'yes');route();};
+  if(get('clear'))get('clear').onclick=()=>{localStorage.removeItem('blocked');route();};
+  const draw=()=>{
+    const words=get('filter').value.toLowerCase().trim().split(/\s+/);
+    const visible=data.cards.filter(x=>!blocked.includes(x.Author)&&words.every(w=>[x.Body.title,x.Body.area,x.Body.category,x.Body.variant].join(' ').toLowerCase().includes(w)));
+    get('results').innerHTML=visible.map(({Body:b,Link,Time},i)=>`<article class="panel">
+      <h2><a rel="noreferrer" href="${esc(Link)}">${esc(b.title)}</a></h2>
+      <p>${esc(b.price_unit)} ${esc(b.price)} · ${esc(b.area)} · ${new Date(Time).toLocaleDateString()}</p>
+      <p class="muted">${esc(new URL(Link).host)}</p><div class="actions">
+      <button data-hide="${i}">Block seller</button>
+      <select aria-label="Reason to report"><option>Unsafe</option><option>Prohibited</option><option>Misleading</option><option>Unavailable</option></select>
+      <button data-report="${i}">Report to curator</button></div></article>`).join('')||'<p>No matching offers. Try another area or board.</p>';
+    screen.querySelectorAll('[data-hide]').forEach(el=>el.onclick=()=>{blocked.push(visible[+el.dataset.hide].Author);localStorage.setItem('blocked',JSON.stringify(blocked));route();});
+    screen.querySelectorAll('[data-report]').forEach(el=>el.onclick=async()=>{
+      try{await call('/report',{Key:visible[+el.dataset.report].Key,Reason:el.previousElementSibling.value});await route();get('status').textContent='Reported to this curator.';}catch(e){warn(e);}
+    });
+  };
+  get('filter').oninput=draw;draw();
+}

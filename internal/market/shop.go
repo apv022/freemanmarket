@@ -50,6 +50,8 @@ func (n *Node) shopMux(static http.Handler) http.Handler {
 	for _, f := range []string{"shop.css", "shop.js", "style.css", "favicon.svg"} {
 		mux.Handle("GET /static/"+f, static)
 	}
+	mux.HandleFunc("GET /board", n.boardPublic)
+	mux.HandleFunc("POST /report", n.report)
 	mux.HandleFunc("GET /catalog", func(w http.ResponseWriter, r *http.Request) {
 		n.store.View(func(s *State) {
 			var items []*OwnListing
