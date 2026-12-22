@@ -170,7 +170,7 @@ func (n *Node) changeOrder(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 	var out Order
-	err := n.store.Do(func(s *State) (bool, error) {
+	err := n.store.orderTransaction(func(s *State) (bool, error) {
 		current := s.Orders[id]
 		if !owner && current == nil && c.Action == "ask" && c.Version == 0 && c.Text != "" {
 			l := s.Own[c.Item]

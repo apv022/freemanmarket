@@ -79,12 +79,12 @@ async function viewBrowse(params) {
     <div class="actions"><a class="btn primary" href="#/network">Connect to a friend</a><a class="btn" href="#/sell">List an item</a></div>
   </section>` : ''}
   <form class="filters" id="f">
-    <input class="q" name="q" placeholder="Search listings" value="${esc(q.get('q') || '')}">
-    <select name="category"><option value="">Any category</option>${S.categories.map((c) => `<option ${q.get('category') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
-    <select name="condition"><option value="">Any condition</option>${S.conditions.map((c) => `<option ${q.get('condition') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
-    <select name="accepts"><option value="">Any payment</option>${S.currencies.map((c) => `<option value="${c.code}" ${q.get('accepts') === c.code ? 'selected' : ''}>${c.name}</option>`).join('')}</select>
-    <input name="max" type="number" min="0" step="any" placeholder="Max price" value="${esc(q.get('max') || '')}">
-    <select name="sort"><option value="">Newest</option><option value="price_asc" ${q.get('sort') === 'price_asc' ? 'selected' : ''}>Price ↑</option><option value="price_desc" ${q.get('sort') === 'price_desc' ? 'selected' : ''}>Price ↓</option></select>
+    <input aria-label="Search listings" class="q" name="q" placeholder="Search listings" value="${esc(q.get('q') || '')}">
+    <select aria-label="Category" name="category"><option value="">Any category</option>${S.categories.map((c) => `<option ${q.get('category') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    <select aria-label="Condition" name="condition"><option value="">Any condition</option>${S.conditions.map((c) => `<option ${q.get('condition') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    <select aria-label="Accepted payment" name="accepts"><option value="">Any payment</option>${S.currencies.map((c) => `<option value="${c.code}" ${q.get('accepts') === c.code ? 'selected' : ''}>${c.name}</option>`).join('')}</select>
+    <input aria-label="Maximum price" name="max" type="number" min="0" step="any" placeholder="Max price" value="${esc(q.get('max') || '')}">
+    <select aria-label="Sort listings" name="sort"><option value="">Newest</option><option value="price_asc" ${q.get('sort') === 'price_asc' ? 'selected' : ''}>Price ↑</option><option value="price_desc" ${q.get('sort') === 'price_desc' ? 'selected' : ''}>Price ↓</option></select>
   </form>
   <div id="res" class="grid"></div>`;
   const run = guard(async () => {
@@ -93,7 +93,7 @@ async function viewBrowse(params) {
     history.replaceState(null, '', '#/' + (fd.toString() ? '?' + fd : ''));
     const list = await api('GET', '/api/listings?' + fd);
     const res = $('#res');
-    res.innerHTML = list.length ? list.map(card).join('') : `<div class="panel muted">No matching listings. ${fd.size ? 'Try changing your filters.' : (S.peers ? 'New listings appear here as your peers share them.' : 'Connect or post an item to get started.')}</div>`;
+    res.innerHTML = list.length ? list.map(card).join('') : `<div class="panel muted">No matching listings. ${fd.size ? 'Try changing your filters.' : (S.peers ? 'New listings appear here when someone shares them.' : 'Connect or post an item to get started.')}</div>`;
     bindFavs(res);
   });
   $('#f').addEventListener('input', () => { clearTimeout(run.t); run.t = setTimeout(run, 250); });
@@ -293,7 +293,7 @@ const sysText = {
   pay_update: (t, m) => ({ seen: `${t}'s wallet sees the payment (unconfirmed)`, confirmed: `${t}'s wallet confirmed the payment (${m.confs} confirmations)`, received: `${t} confirmed the payment arrived` }[m.state] || 'payment update'),
   pay_cancel: (t) => `${t} canceled a payment request`,
 };
-const payStateText = { requested: 'Waiting for payment', buyer_reported: 'Buyer says sent: not verified yet', seen: 'Seen by seller\'s wallet, waiting for confirmations', confirmed: 'Confirmed by seller\'s wallet', received: 'Seller confirmed receipt', canceled: 'Canceled', expired: 'Expired' };
+const payStateText = { requested: 'Waiting for payment', buyer_reported: 'Buyer says sent: not verified yet', seen: 'Seen by seller\'s wallet, waiting for confirmations', confirmed: 'Seller reports wallet confirmation', received: 'Seller says they received it', canceled: 'Canceled', expired: 'Expired' };
 
 async function viewThread(key, quiet) {
   const t = await api('GET', '/api/threads/' + key);
@@ -374,8 +374,8 @@ function payCard(p, t) {
     <div class="small"><b>To:</b> <span class="mono">${esc(p.address)}</span></div>
     <div class="small"><b>Status:</b> ${esc(payStateText[p.state] || p.state)}${p.confs ? ` (${p.confs} conf.)` : ''}${p.txid ? ` · tx <span class="mono">${esc(p.txid)}</span>` : ''}</div>
     ${p.state === 'requested' || p.state === 'buyer_reported' ? `<div class="small muted">Expires ${new Date(p.expires).toLocaleString()}</div>` : ''}
-    ${!seller && open ? `<div class="actions"><a class="btn" href="${esc(p.uri)}" rel="noopener noreferrer">Open in my wallet</a><button type="button" data-copy="${esc(p.address)}">Copy address</button><button type="button" data-copy="${esc(p.amount_text)}">Copy amount</button></div>
-      <p class="small muted">Opening your wallet does not mark anything paid. After you send it from your wallet, tell the seller below.</p>` : ''}
+    ${!seller && open ? `<div class="actions"><strong>Use only a separate test wallet.</strong><button type="button" data-copy="${esc(p.address)}">Copy address</button><button type="button" data-copy="${esc(p.amount_text)}">Copy amount</button></div>
+      <p class="small muted">Check the test network in your own wallet before sending. Never use a real wallet. Only report a payment after sending it.</p>` : ''}
     ${!seller && p.state === 'requested' ? `<div class="row"><input id="tx-${p.id}" placeholder="Transaction id (optional)" maxlength="200"><button data-pay="${p.id}:sent">I sent it</button></div>` : ''}
     ${seller && open ? `<div class="actions">${p.can_check ? `<button data-pay="${p.id}:check" class="primary">Check my wallet</button>` : ''}<button data-pay="${p.id}:received">I received it</button><button data-pay="${p.id}:cancel" class="danger">Cancel request</button></div>
       ${p.check_err ? `<div class="note">Wallet check: ${esc(p.check_err)}</div>` : ''}${p.last_check ? `<div class="small muted">Last checked ${ago(p.last_check)}</div>` : ''}` : ''}

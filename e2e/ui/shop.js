@@ -38,6 +38,7 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
      await a.click('#expected',{clickCount:3});await a.keyboard.type('200');
    }
  }
+ await a.screenshot({path:shots+cur+'-'+mode+'-sell.png',fullPage:true});
  await click(a,'#sf button.primary');
  await expect(a,'#del');assert(Date.now()-start<60000);
  await click(a,'a[href="/static/shop.html"]');
@@ -45,6 +46,9 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  assert.equal(await a.$eval('#shopLink',e=>e.href),shop+'/');
  await open(b,shop);
  await expect(b,'.item','Oak');
+ const ax=JSON.stringify(await b.accessibility.snapshot());
+ assert(ax.includes('Search this shop') && ax.includes('Oak writing desk'),'missing accessible listing or search');
+ await b.screenshot({path:shots+cur+'-'+mode+'-browse.png',fullPage:true});
  await b.focus('#query');await b.keyboard.type('Surrey');
  await b.keyboard.press('Tab');await b.keyboard.press('Enter');
  await expect(b,'[data-act=ask]');

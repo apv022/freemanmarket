@@ -280,6 +280,10 @@ func (n *Node) SavePhoto(data []byte) (string, error) {
 	if len(data) > maxPhotoBytes {
 		return "", errors.New("photo is larger than 6 MB")
 	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 12000 || cfg.Height > 12000 || int64(cfg.Width)*int64(cfg.Height) > 25000000 {
+		return "", errors.New("choose a JPEG, PNG or GIF up to 25 megapixels")
+	}
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return "", errors.New("photos must be JPEG, PNG or GIF")

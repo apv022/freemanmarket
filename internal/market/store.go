@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -292,4 +293,27 @@ func (st *State) photoRefs() map[string]int {
 		}
 	}
 	return refs
+}
+
+// orderTransaction commits stock, signed revision and private order together.
+// Only the maps touched by order updates need copying. Entries are replaced,
+// never edited through old pointers.
+func (s *Store) orderTransaction(fn func(*State) (bool, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := *s.st
+	next.Orders = maps.Clone(s.st.Orders)
+	next.Own = maps.Clone(s.st.Own)
+	next.Docs = maps.Clone(s.st.Docs)
+	changed, err := fn(&next)
+	if !changed || err != nil {
+		return err
+	}
+	prev := s.st
+	s.st = &next
+	if err := s.saveLocked(); err != nil {
+		s.st = prev
+		return errors.New("could not save order, check disk space and retry")
+	}
+	return nil
 }

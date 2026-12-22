@@ -144,3 +144,55 @@ func TestUpgradeUnsupportedMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestEnvelopeIntegrityAndReplay(t *testing.T) {
+	a, err := LoadOrCreateIdentity(filepath.Join(t.TempDir(), "seller"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := LoadOrCreateIdentity(filepath.Join(t.TempDir(), "buyer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := &Message{ID: randomID(8), Seller: a.Pub(), Buyer: b.Pub(), From: b.Pub(), Listing: randomID(8), Type: MsgText, Text: "private question"}
+	env, err := Seal(b, a.Pub(), a.BoxPub(), msg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Open(a, env, b.BoxPub())
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := &Thread{Seller: a.Pub(), Buyer: b.Pub(), Listing: msg.Listing}
+	if err := applyMessage(th, got); err != nil {
+		t.Fatal(err)
+	}
+	if applyMessage(th, got) != errDuplicate {
+		t.Fatal("accepted replay")
+	}
+	env.CT += "a"
+	if _, err := Open(a, env, b.BoxPub()); err == nil {
+		t.Fatal("accepted forgery")
+	}
+	msg.ID = randomID(8)
+	msg.Text = strings.Repeat("x", 4001)
+	if applyMessage(th, msg) == nil {
+		t.Fatal("oversized text accepted")
+	}
+}
+
+func TestFailedOrderWritePreservesStock(t *testing.T) {
+	n, err := NewNode(Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.store.path = filepath.Join(t.TempDir(), "absent", "state.json")
+	err = n.store.orderTransaction(func(s *State) (bool, error) {
+		s.Own["x"] = &OwnListing{}
+		s.Orders["x"] = &Order{State: "complete"}
+		return true, nil
+	})
+	if err == nil || len(n.store.st.Orders) > 0 || len(n.store.st.Own) > 0 {
+		t.Fatal("failed transaction became visible")
+	}
+}

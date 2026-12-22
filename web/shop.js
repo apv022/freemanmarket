@@ -69,7 +69,8 @@ function order(o) {
   const pay = p ? `<section class="note"><b>${esc(p.Amount)} ${esc(p.Currency.toUpperCase())} · practice only</b>
     <p>Use an isolated regtest wallet only. Real wallets can lose funds. Direct payments cannot be undone.</p>
     <code id="destination">${esc(p.Address)}</code>
-    <p>Seller’s wallet · ${esc(p.Status)} · ${p.Depth} confirmations required</p>
+    <p>${seller?'Your wallet check':'Seller’s report'} · ${esc(p.Status)} · ${p.Depth} confirmations required</p>
+    <small>Last checked ${new Date(p.Checked).toLocaleString()}. ${p.Status.includes('review')?'Pause the exchange and discuss the discrepancy.':''}</small>
     <p>Quote ends ${new Date(p.Due).toLocaleString()}. Don’t send twice.</p>
     ${open ? seller ? button('check','Check wallet') : p.Status === 'waiting' ? button('sent','I sent it') : '' : ''}</section>` : '';
   screen.innerHTML = `<div class="panel"><a href="#orders">‹ All orders</a><h1>${esc(o.Offer.title)}</h1>

@@ -324,14 +324,6 @@ func (x *xmrNet) pay(t *testing.T, addr, amount string) {
 	}
 	xmrCall(t, x.buyRPC, "/json_rpc", "transfer", map[string]any{"destinations": []map[string]any{{"amount": atomic, "address": addr}}, "priority": 0})
 }
-func (x *xmrNet) dump(t *testing.T) {
-	r := xmrCall(t, x.shopRPC, "/json_rpc", "get_transfers", map[string]any{"in": true, "pool": true})
-	b, _ := json.Marshal(r)
-	t.Logf("shop transfers: %.3000s", b)
-	r = xmrCall(t, x.buyRPC, "/json_rpc", "get_transfers", map[string]any{"out": true, "pending": true, "failed": true, "pool": true})
-	b, _ = json.Marshal(r)
-	t.Logf("buyer transfers: %.3000s", b)
-}
 func (x *xmrNet) mine(t *testing.T, n int) {
 	xmrCall(t, x.daemon, "/json_rpc", "generateblocks", map[string]any{"amount_of_blocks": n, "wallet_address": x.buy})
 }
