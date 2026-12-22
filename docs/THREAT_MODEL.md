@@ -1,0 +1,16 @@
+# Who learns what
+Proposed protections unless verified in TASKS. No real data or funds during testing.
+
+| Observer or failure | Boundary and user warning | Remaining harm |
+|---|---|---|
+| Public, peer or index | Publish minimal title, approximate area, price and sanitized images by choice. Check signatures, revisions, tombstones and age. Search locally | Copies survive removal. Image contents, habits, rare items, shop key, network endpoints and board choice can identify people. Index can omit or replay |
+| Network observer | Tor public service or operator HTTPS required outside local tests. Anonymous Sol pairing hides direct addresses from contact | Timing and sizes remain. Direct HTTP reveals content. HTTPS host sees visitor IP. Tor does not cure malicious pages |
+| Counterparty or seized shop | Guest order capability scoped to a conversation. Keep addresses out of public and diagnostic records. Owner device encryption and limited retention required | Seller serves guest code, sees chat and delivery details and can copy them. Disk state, backups and screenshots can survive. Pickup reveals a face |
+| Sol contact | Separate consent to share or pair, no automatic promotion. Restrict feed scope and device grants | Anonymous contact still recognizes the same person certificate. A compromised own device may have synced data |
+| Blockchain analyst | Fresh addresses and separate wallet. Never publish tx IDs or attach spending credentials | BTC amounts, timing, address reuse and change link people. XMR reduces public visibility, view access, endpoints and exchanges can correlate |
+| Buyer, seller, arbitrator | Recheck amount and depth in owner wallet. Claims labeled. Inspect before exchange. Pause on conflicts | Seller RPC and seller UI can lie. A direct payment cannot be clawed back. Two of three can collude, missing signers can lock funds |
+| Stolen device or link | Protect disk, lock browser, restrict files, back up offline, revoke sessions and lost Sol device | Bearer holder can impersonate visitor. Local account compromise exposes market identity. Wallet recovery is separate |
+| Malicious input and floods | Reject oversize, duplicate and invalid actions, constrain transitions, bound image pixels and bytes, escape text and enforce CSP. No remote embeds | Moderation and resource exhaustion remain operational risks. A malicious local user can alter state |
+| Poisoned update | Pin toolchain and dependencies, verify channel signer and revision, inspect source and preserve rollback backup | A trusted signer can publish harmful code. Never give market software wallet spending access |
+
+Stop intake on incident, disconnect public service, protect backups, record minimal metadata, notify affected parties under reviewed obligations, rotate affected credentials, restore and independently reconcile receipts before reopening. No automatic re-payment on uncertainty.
