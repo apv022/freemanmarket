@@ -16,7 +16,7 @@ import (
 )
 
 // TestPayments exercises payment requests against real local test networks: Bitcoin Core
-// regtest, Monero regtest and a Raynits regtest node. The buyer pays from their own wallet
+// regtest and Monero regtest. The buyer pays from their own wallet
 // (driven here by each project's own command-line tool or RPC); Freeman Market only issues
 // the request and, for the seller, reads the seller's wallet.
 //
@@ -24,15 +24,14 @@ import (
 //
 //	FM_BITCOIN_BIN=/path/with/bitcoind+bitcoin-cli
 //	FM_MONERO_BIN=/path/with/monerod+monero-wallet-rpc
-//	FM_RAYNITS_BIN=/path/with/raynitsd+raynits-wallet+raynits-cli
 func TestPayments(t *testing.T) {
-	nets := map[string]string{"btc": os.Getenv("FM_BITCOIN_BIN"), "xmr": os.Getenv("FM_MONERO_BIN"), "rayn": os.Getenv("FM_RAYNITS_BIN")}
+	nets := map[string]string{"btc": os.Getenv("FM_BITCOIN_BIN"), "xmr": os.Getenv("FM_MONERO_BIN")}
 	have := false
 	for _, v := range nets {
 		have = have || v != ""
 	}
 	if !have {
-		t.Skip("set FM_BITCOIN_BIN, FM_MONERO_BIN and/or FM_RAYNITS_BIN to run against local test networks")
+		t.Skip("set FM_BITCOIN_BIN and/or FM_MONERO_BIN to run against local test networks")
 	}
 	alice := NewPeer(t, "Alice")
 	bob := NewPeer(t, "Bob")
@@ -43,7 +42,7 @@ func TestPayments(t *testing.T) {
 	alice.Call("PUT", "/api/settings/payments/btc", map[string]any{"enabled": true, "network": "regtest", "address": "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"}, nil, 400) // mainnet refused
 	alice.Call("PUT", "/api/settings/payments/btc", map[string]any{"enabled": true, "network": "main", "address": "bcrt1q7wtmr09y4l04nwwpr7zpkmhg5upejxjrj7ts6n"}, nil, 400)
 
-	for _, cur := range []string{"btc", "xmr", "rayn"} {
+	for _, cur := range []string{"btc", "xmr"} {
 		if nets[cur] == "" {
 			t.Logf("%s: skipped (no binaries)", cur)
 			continue
@@ -56,8 +55,6 @@ func TestPayments(t *testing.T) {
 				w = startBTC(t, nets[cur])
 			case "xmr":
 				w = startXMR(t, nets[cur])
-			case "rayn":
-				w = startRayn(t, nets[cur])
 			}
 			cfg := w.config()
 			alice.Call("PUT", "/api/settings/payments/"+cur, cfg, nil)
@@ -89,11 +86,10 @@ func TestPayments(t *testing.T) {
 				}
 				return false
 			})
-			t.Logf("%s request: %s %s to %.24s… state=%s", cur, p.AmountText, strings.ToUpper(cur), p.Address, p.State)
 			if p.State != "requested" || p.Network != "regtest" || !strings.HasPrefix(p.AmountText, "0.5") || p.AmountText == "0.5" {
 				t.Fatalf("request: %+v", p)
 			}
-			scheme := map[string]string{"btc": "bitcoin:", "xmr": "monero:", "rayn": "raynits:"}[cur]
+			scheme := map[string]string{"btc": "bitcoin:", "xmr": "monero:"}[cur]
 			if !strings.HasPrefix(p.URI, scheme+p.Address+"?") || !strings.Contains(p.URI, p.AmountText) {
 				t.Fatalf("uri: %s", p.URI)
 			}
@@ -121,7 +117,7 @@ func TestPayments(t *testing.T) {
 
 			// the buyer pays the exact amount from their own wallet
 			w.pay(t, p.Address, p.AmountText)
-			if cur != "rayn" { // Bitcoin and Monero show unconfirmed payments; Raynits wallets see mined ones only
+			{
 				Eventually(t, "seller's wallet sees the unconfirmed payment", func() bool {
 					alice.Call("POST", "/api/threads/"+th.Key+"/pay/"+p.ID+"/check", map[string]any{}, &cr)
 					if fmt.Sprint(cr) != lastCR {
@@ -134,17 +130,6 @@ func TestPayments(t *testing.T) {
 				_ = 0
 			}
 			w.mine(t, 1)
-			if cur == "rayn" {
-				Eventually(t, "seen after 1 block", func() bool {
-					alice.Call("POST", "/api/threads/"+th.Key+"/pay/"+p.ID+"/check", map[string]any{}, &cr)
-					if fmt.Sprint(cr) != lastCR {
-						lastCR = fmt.Sprint(cr)
-						t.Logf("check: %s", lastCR)
-					}
-					return payState(alice, th.Key, p.ID) == "seen"
-				})
-				t.Logf("%s: seen with 1 of 3 confirmations", cur)
-			}
 			w.mine(t, 3)
 			Eventually(t, "seller's wallet confirms", func() bool {
 				alice.Call("POST", "/api/threads/"+th.Key+"/pay/"+p.ID+"/check", map[string]any{}, &cr)
@@ -349,49 +334,4 @@ func (x *xmrNet) dump(t *testing.T) {
 }
 func (x *xmrNet) mine(t *testing.T, n int) {
 	xmrCall(t, x.daemon, "/json_rpc", "generateblocks", map[string]any{"amount_of_blocks": n, "wallet_address": x.buy})
-}
-
-// ---- Raynits regtest (experimental, local only) ----
-
-type raynNet struct {
-	bin, dir, node string
-	shopWallet     string
-	buyWallet      string
-	buy            string
-}
-
-func startRayn(t *testing.T, bin string) wallet {
-	r := &raynNet{bin: bin, dir: t.TempDir()}
-	r.node = filepath.Join(r.dir, "node0")
-	os.MkdirAll(r.node, 0o700)
-	startDaemon(t, filepath.Join(r.node, "node.log"), filepath.Join(bin, "raynitsd"), "--network", "regtest", "--name", "node0", "--datadir", r.node, "--listen", "127.0.0.1:0", "--rpc", "127.0.0.1:0")
-	Eventually(t, "raynitsd up", func() bool {
-		b, _ := os.ReadFile(filepath.Join(r.node, "rpc.port"))
-		return len(b) > 0
-	})
-	r.shopWallet, r.buyWallet = filepath.Join(r.dir, "shop.wallet"), filepath.Join(r.dir, "buyer.wallet")
-	r.wallet(t, r.shopWallet, "new")
-	r.wallet(t, r.buyWallet, "new")
-	r.buy = r.wallet(t, r.buyWallet, "address")
-	r.mine(t, 62)
-	return r
-}
-
-func (r *raynNet) wallet(t *testing.T, file string, args ...string) string {
-	return run(t, filepath.Join(r.bin, "raynits-wallet"), append([]string{"--wallet", file, "--node", r.node}, args...)...)
-}
-func (r *raynNet) config() map[string]any {
-	addr := strings.TrimSpace(r.walletNoT(r.shopWallet, "address"))
-	return map[string]any{"enabled": true, "network": "regtest", "address": addr, "min_conf": 3,
-		"verifier": map[string]any{"kind": "raynits-wallet", "wallet_bin": filepath.Join(r.bin, "raynits-wallet"), "wallet_file": r.shopWallet, "node_dir": r.node}}
-}
-func (r *raynNet) walletNoT(file string, args ...string) string {
-	out, _ := exec.Command(filepath.Join(r.bin, "raynits-wallet"), append([]string{"--wallet", file, "--node", r.node}, args...)...).Output()
-	return string(out)
-}
-func (r *raynNet) pay(t *testing.T, addr, amount string) {
-	r.wallet(t, r.buyWallet, "send", addr, amount)
-}
-func (r *raynNet) mine(t *testing.T, n int) {
-	run(t, filepath.Join(r.bin, "raynits-cli"), "--node", r.node, "generate", fmt.Sprint(n), r.buy)
 }

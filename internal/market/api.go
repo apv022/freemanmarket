@@ -628,14 +628,10 @@ func (n *Node) SetPayConfig(cur string, in PayConfig) error {
 		if cur != "xmr" {
 			return errors.New("monero-wallet-rpc checks only Monero")
 		}
-	case "raynits-wallet":
-		if cur != "rayn" {
-			return errors.New("raynits-wallet checks only Raynits")
-		}
 	default:
 		return errors.New("unknown wallet check")
 	}
-	if u := in.Verifier.URL; u != "" && !(strings.HasPrefix(u, "http://127.0.0.1") || strings.HasPrefix(u, "http://localhost") || strings.HasPrefix(u, "http://[::1]")) {
+	if u := in.Verifier.URL; u != "" && !localRPC(u) {
 		return errors.New("wallet checks talk to your own machine only (http://127.0.0.1:…)")
 	}
 	return n.store.Do(func(st *State) (bool, error) {
@@ -672,11 +668,10 @@ type threadView struct {
 
 type payView struct {
 	*Payment
-	URI          string `json:"uri"`
-	AmountText   string `json:"amount_text"`
-	Ticker       string `json:"ticker"`
-	Experimental bool   `json:"experimental"`
-	CanCheck     bool   `json:"can_check"`
+	URI        string `json:"uri"`
+	AmountText string `json:"amount_text"`
+	Ticker     string `json:"ticker"`
+	CanCheck   bool   `json:"can_check"`
 }
 
 func (n *Node) viewThread(st *State, t *Thread) *threadView {
@@ -698,7 +693,7 @@ func (n *Node) viewThread(st *State, t *Thread) *threadView {
 		c := Currencies[p.Currency]
 		cfg := st.Settings.Pay[p.Currency]
 		v.PayList = append(v.PayList, &payView{Payment: p, URI: p.URI(), AmountText: FormatAmount(p.Amount, c.Decimals), Ticker: c.Ticker,
-			Experimental: c.Experimental, CanCheck: v.Role == "seller" && cfg != nil && cfg.Verifier.Kind != "none" && cfg.Verifier.Kind != ""})
+			CanCheck: v.Role == "seller" && cfg != nil && cfg.Verifier.Kind != "none" && cfg.Verifier.Kind != ""})
 	}
 	sort.Slice(v.PayList, func(i, j int) bool { return v.PayList[i].Created > v.PayList[j].Created })
 	for _, it := range st.Outbox {

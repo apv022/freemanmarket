@@ -1,0 +1,5 @@
+# Dependency and rights review • 2026-12-22
+
+APV selected AGPL-3.0-only for Freeman. No previous project license at 0656c88. All nine commits share the same APV contributor address. Tracked art is inline SVG and a synthetic gradient JPEG test fixture. No conflicting notices found. License text from https://www.gnu.org/licenses/agpl-3.0.txt. Keep source available for the exact deployed build including changes and build scripts.
+
+No external Go module requirements. Go standard library is BSD-style with additional bundled notices. Retain toolchain LICENSE and relevant third-party notices in any distribution. Sol and currency software remain separate processes under their own licenses. No copying SDK or daemon source. Browser tooling is test only, not embedded. Lockfile declares MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC and 0BSD packages. Chromium and its bundled components have separate terms. Do not redistribute the test environment. Recheck dependencies and source offer before distributing any binaries.

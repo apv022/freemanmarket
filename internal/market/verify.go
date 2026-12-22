@@ -1,7 +1,6 @@
 package market
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,9 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
-	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -30,8 +28,6 @@ func findMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, 
 		return btcMatches(ctx, v, p)
 	case "monero-wallet-rpc":
 		return xmrMatches(ctx, v, p)
-	case "raynits-wallet":
-		return raynMatches(ctx, v, p)
 	case "", "none":
 		return nil, 0, errNoVerifier
 	}
@@ -40,7 +36,15 @@ func findMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, 
 
 var errNoVerifier = errors.New("no wallet check set up; confirm receipt by hand")
 
+func localRPC(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "http" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost")
+}
+
 func rpcPost(ctx context.Context, url, user, pass string, req any, out any) error {
+	if !localRPC(url) {
+		return errors.New("wallet must be on this machine")
+	}
 	body, _ := json.Marshal(req)
 	r, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
 	if err != nil {
@@ -50,7 +54,7 @@ func rpcPost(ctx context.Context, url, user, pass string, req any, out any) erro
 	if user != "" || pass != "" {
 		r.SetBasicAuth(user, pass)
 	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(r)
+	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 30 * time.Second}).Do(r)
 	if err != nil {
 		return err
 	}
@@ -62,7 +66,7 @@ func rpcPost(ctx context.Context, url, user, pass string, req any, out any) erro
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("wallet RPC answered %d: %.200s", resp.StatusCode, b)
+		return fmt.Errorf("wallet RPC answered %d", resp.StatusCode)
 	}
 	return nil
 }
@@ -143,61 +147,4 @@ func xmrMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, e
 		}
 	}
 	return out, 0, nil
-}
-
-// raynMatches reads the seller's Raynits wallet through its own command-line tool
-// (sync, then notes). The tool only reads here.
-func raynMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, error) {
-	run := func(args ...string) (string, error) {
-		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		defer cancel()
-		full := append([]string{"--wallet", v.WalletFile, "--node", v.NodeDir}, args...)
-		out, err := exec.CommandContext(ctx, v.WalletBin, full...).CombinedOutput()
-		if err != nil {
-			return "", fmt.Errorf("raynits-wallet %s: %v: %.200s", args[0], err, out)
-		}
-		return string(out), nil
-	}
-	syncOut, err := run("sync")
-	if err != nil {
-		return nil, 0, err
-	}
-	var tip uint64
-	fmt.Sscanf(syncOut, "height %d", &tip)
-	notes, err := run("notes")
-	if err != nil {
-		return nil, 0, err
-	}
-	var out []match
-	sc := bufio.NewScanner(strings.NewReader(notes))
-	for sc.Scan() {
-		// "<amount> RAYN (<atomic>) height <h> received <state...>"; older builds omit the unit
-		f := strings.Fields(sc.Text())
-		hi := -1
-		for i, w := range f {
-			if w == "height" {
-				hi = i
-				break
-			}
-		}
-		if hi < 1 || hi+2 >= len(f) || f[hi+2] != "received" {
-			continue
-		}
-		amt, err := ParseAmount(f[0], 8)
-		if hi >= 3 && strings.HasPrefix(f[2], "(") { // the exact atomic amount, when shown
-			if a, aerr := strconv.ParseUint(strings.Trim(f[2], "()"), 10, 64); aerr == nil {
-				amt, err = a, nil
-			}
-		}
-		h, herr := strconv.ParseUint(f[hi+1], 10, 64)
-		if err != nil || herr != nil || amt != p.Amount || h < p.StartHeight {
-			continue
-		}
-		confs := 0
-		if tip >= h {
-			confs = int(tip-h) + 1
-		}
-		out = append(out, match{ID: fmt.Sprintf("h%d:%d", h, amt), Confs: confs})
-	}
-	return out, tip, nil
 }

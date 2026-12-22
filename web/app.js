@@ -43,7 +43,7 @@ async function loadLogo() {
 
 function statusPill(s) { return `<span class="pill ${esc(s)}">${esc(s)}</span>`; }
 function curPills(list) {
-  return (list || []).map((c) => { const i = cur(c); return `<span class="pill ${i.experimental ? 'exp' : ''}" title="${esc(i.name)}">${esc(i.ticker)}${i.experimental ? ' · experimental' : ''}</span>`; }).join('');
+  return (list || []).map((c) => { const i = cur(c); return `<span class="pill " title="${esc(i.name)}">${esc(i.ticker)}</span>`; }).join('');
 }
 function photo(h, cls = '') { return h ? `<img class="${cls}" src="/photos/${esc(h)}" alt="" loading="lazy">` : '<div class="noimg">No photo</div>'; }
 
@@ -198,7 +198,7 @@ async function viewSell(id) {
     <div class="thumbs" id="thumbs"></div>
     <input type="file" id="file" accept="image/jpeg,image/png,image/gif" multiple>
     <label>Payment you accept for this item</label>
-    ${enabled.length ? enabled.map((c) => `<label class="inline"><input type="checkbox" name="accepts" value="${c.code}" ${(l.accepts || []).includes(c.code) ? 'checked' : ''}> ${esc(c.name)} ${c.experimental ? '<span class="pill exp">experimental · local test only</span>' : ''}</label>`).join('') : '<p class="small muted">No currencies turned on yet. Set them up on the <a href="#/payments">Payments</a> page, or arrange payment in messages.</p>'}
+    ${enabled.length ? enabled.map((c) => `<label class="inline"><input type="checkbox" name="accepts" value="${c.code}" ${(l.accepts || []).includes(c.code) ? 'checked' : ''}> ${esc(c.name)} </label>`).join('') : '<p class="small muted">No currencies turned on yet. Set them up on the <a href="#/payments">Payments</a> page, or arrange payment in messages.</p>'}
     <div class="actions"><button class="primary">${id ? 'Save and republish' : 'Publish'}</button>${id ? `<a class="btn" href="#/l/${S.pub}/${id}">Cancel</a>` : ''}</div>
     <p class="small muted">Publishing signs the listing with your key and shares it with your peers. Only you can change or delete it.</p>
   </form>`;
@@ -297,7 +297,7 @@ async function viewThread(key, quiet) {
     if (res === 'reserved' || res === 'requested') actions += '<button data-a="cancel">Cancel reservation</button>';
   }
   const payForm = seller && res === 'reserved' ? (accept.length ? `<form id="pf" class="panel"><b>Request payment</b>
-      <div class="two"><div><label for="pcur">Currency</label><select id="pcur" name="currency">${accept.map((c) => `<option value="${c}">${esc(cur(c).name)}${cur(c).experimental ? ' (experimental, local test only)' : ''}</option>`).join('')}</select></div>
+      <div class="two"><div><label for="pcur">Currency</label><select id="pcur" name="currency">${accept.map((c) => `<option value="${c}">${esc(cur(c).name)}</option>`).join('')}</select></div>
       <div><label for="pamt">Amount</label><input id="pamt" name="amount" required inputmode="decimal" placeholder="0.05" value="${esc(accept.includes((t.price_unit || '').toLowerCase()) ? '' : '')}"></div></div>
       <p class="small muted">A few final digits are added so your wallet can tell this payment apart. The buyer pays from their own wallet; nothing moves through Freeman Market.</p>
       <div class="actions"><button class="primary">Send payment request</button></div></form>` : '<p class="small muted">Turn on a currency this listing accepts in Payments to send a payment request.</p>') : '';
@@ -349,8 +349,7 @@ function payCard(p, t) {
   const open = ['requested', 'buyer_reported', 'seen'].includes(p.state);
   const net = `<span class="pill test">${esc(p.network)} · test network, no real value</span>`;
   return `<div class="pay">
-    <div class="row between"><b>Payment request · ${esc(cur(p.currency).name)}</b><span>${net}${p.experimental ? '<span class="pill exp">experimental · local test only</span>' : ''}</span></div>
-    ${p.experimental ? '<div class="note exp">Raynits is experimental and runs on local test networks only. Do not use it for real value.</div>' : ''}
+    <div class="row between"><b>Payment request · ${esc(cur(p.currency).name)}</b><span>${net}</span></div>
     <div class="amount">${esc(p.amount_text)} ${esc(p.ticker)}</div>
     <div class="small muted">Send exactly this amount. The last digits identify this request.</div>
     <div class="small"><b>To:</b> <span class="mono">${esc(p.address)}</span></div>
@@ -472,24 +471,23 @@ async function viewNetwork() {
 // ---------- payments ----------
 async function viewPayments() {
   const all = await api('GET', '/api/settings/payments');
-  const vkinds = { btc: ['none', 'bitcoind'], xmr: ['none', 'monero-wallet-rpc'], rayn: ['none', 'raynits-wallet'] };
+  const vkinds = { btc: ['none', 'bitcoind'], xmr: ['none', 'monero-wallet-rpc'] };
   app.innerHTML = `<h1>Payments</h1>
   <div class="note">This build works with test networks only. Freeman Market never holds a wallet, a key or your money: buyers pay from their own wallet straight to your address.</div>
-  ${['xmr', 'btc', 'rayn'].map((code) => {
+  ${['xmr', 'btc'].map((code) => {
     const { info, config: c } = all[code];
     const v = c.verifier || { kind: 'none' };
     return `<form class="cur" data-cur="${code}">
-      <div class="row between"><b>${esc(info.name)} (${esc(info.ticker)})</b>${info.experimental ? '<span class="pill exp">experimental · local test only</span>' : ''}</div>
-      ${info.note ? `<div class="note ${info.experimental ? 'exp' : ''}">${esc(info.note)}</div>` : ''}
+      <div class="row between"><b>${esc(info.name)} (${esc(info.ticker)})</b></div>
+      ${info.note ? `<div class="note ">${esc(info.note)}</div>` : ''}
       <label class="inline"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}> Accept ${esc(info.name)}</label>
       <div class="two"><div><label>Network</label><select name="network">${info.networks.map((n) => `<option ${c.network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label>Confirmations before "confirmed"</label><input name="min_conf" type="number" min="0" max="100" value="${c.min_conf ?? 1}"></div></div>
-      <label>Your receiving address</label><input name="address" value="${esc(c.address)}" placeholder="${code === 'btc' ? 'bcrt1… or tb1…' : code === 'rayn' ? 'ray1…' : '5… (stagenet) / 4… (regtest)'}">
+      <label>Your receiving address</label><input name="address" value="${esc(c.address)}" placeholder="${code === 'btc' ? 'bcrt1… or tb1…' : '5… (stagenet) / 4… (regtest)'}">
       <label>Optional: check payments with your own wallet (read-only)</label>
       <select name="vkind">${vkinds[code].map((k) => `<option ${v.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
       <div class="vopts">
-        ${code === 'rayn' ? `<label>raynits-wallet program</label><input name="wallet_bin" value="${esc(v.wallet_bin)}"><label>Wallet file</label><input name="wallet_file" value="${esc(v.wallet_file)}"><label>Node data folder</label><input name="node_dir" value="${esc(v.node_dir)}">`
-        : `<label>RPC URL (on this machine)</label><input name="url" value="${esc(v.url)}" placeholder="${code === 'btc' ? 'http://127.0.0.1:18443/wallet/shop' : 'http://127.0.0.1:18083'}">
+        ${`<label>RPC URL (on this machine)</label><input name="url" value="${esc(v.url)}" placeholder="${code === 'btc' ? 'http://127.0.0.1:18443/wallet/shop' : 'http://127.0.0.1:18083'}">
            ${code === 'btc' ? `<label>Cookie file</label><input name="cookie_file" value="${esc(v.cookie_file)}" placeholder="~/.bitcoin/regtest/.cookie">` : ''}
            <div class="two"><div><label>RPC user</label><input name="user" value="${esc(v.user)}"></div><div><label>RPC password</label><input name="password" type="password" value="${esc(v.password)}"></div></div>`}
       </div>
@@ -500,7 +498,7 @@ async function viewPayments() {
     e.preventDefault();
     const g = (n) => (f.elements[n] ? f.elements[n].value.trim() : '');
     const body = { enabled: f.enabled.checked, network: g('network'), address: g('address'), min_conf: +g('min_conf') || 0,
-      verifier: { kind: g('vkind'), url: g('url'), user: g('user'), password: g('password'), cookie_file: g('cookie_file'), wallet_bin: g('wallet_bin'), wallet_file: g('wallet_file'), node_dir: g('node_dir') } };
+      verifier: { kind: g('vkind'), url: g('url'), user: g('user'), password: g('password'), cookie_file: g('cookie_file') } };
     for (const k of Object.keys(body.verifier)) if (!body.verifier[k]) delete body.verifier[k];
     await api('PUT', '/api/settings/payments/' + f.dataset.cur, body);
     await refreshState(); toast('Saved');

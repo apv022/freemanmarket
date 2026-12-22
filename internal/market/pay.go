@@ -18,16 +18,15 @@ import (
 // wallet (through an optional read-only check) or the seller's own confirmation does that.
 
 type CurrencyInfo struct {
-	Code         string   `json:"code"`
-	Name         string   `json:"name"`
-	Ticker       string   `json:"ticker"`
-	Decimals     int      `json:"decimals"`
-	Scheme       string   `json:"scheme"`
-	AmountParam  string   `json:"-"`
-	TagDecimals  int      `json:"-"` // the unique tag lives in these last decimals
-	Networks     []string `json:"networks"`
-	Experimental bool     `json:"experimental"`
-	Note         string   `json:"note,omitempty"`
+	Code        string   `json:"code"`
+	Name        string   `json:"name"`
+	Ticker      string   `json:"ticker"`
+	Decimals    int      `json:"decimals"`
+	Scheme      string   `json:"scheme"`
+	AmountParam string   `json:"-"`
+	TagDecimals int      `json:"-"` // the unique tag lives in these last decimals
+	Networks    []string `json:"networks"`
+	Note        string   `json:"note,omitempty"`
 }
 
 // This build only allows test networks: mainnet is not in any list.
@@ -37,12 +36,9 @@ var Currencies = map[string]*CurrencyInfo{
 		Note:     "Monero regtest uses mainnet-format addresses: only pay from a regtest wallet."},
 	"btc": {Code: "btc", Name: "Bitcoin", Ticker: "BTC", Decimals: 8, Scheme: "bitcoin", AmountParam: "amount", TagDecimals: 8,
 		Networks: []string{"regtest", "signet", "testnet"}},
-	"rayn": {Code: "rayn", Name: "Raynits", Ticker: "RAYN", Decimals: 8, Scheme: "raynits", AmountParam: "amount", TagDecimals: 8,
-		Networks: []string{"regtest"}, Experimental: true,
-		Note: "Experimental. Local test networks only: Raynits has no public network or real-use wallet yet."},
 }
 
-var CurrencyOrder = []string{"xmr", "btc", "rayn"}
+var CurrencyOrder = []string{"xmr", "btc"}
 
 // PayConfig is a seller's setup for one currency.
 type PayConfig struct {
@@ -55,14 +51,11 @@ type PayConfig struct {
 
 // Verifier describes an optional read-only check against the seller's own wallet or node.
 type Verifier struct {
-	Kind       string `json:"kind"` // none, bitcoind, monero-wallet-rpc, raynits-wallet
+	Kind       string `json:"kind"` // none, bitcoind, monero-wallet-rpc
 	URL        string `json:"url,omitempty"`
 	User       string `json:"user,omitempty"`
 	Password   string `json:"password,omitempty"`
 	CookieFile string `json:"cookie_file,omitempty"`
-	WalletBin  string `json:"wallet_bin,omitempty"`
-	WalletFile string `json:"wallet_file,omitempty"`
-	NodeDir    string `json:"node_dir,omitempty"`
 }
 
 // Payment request states. Only the seller's side moves a request to seen, confirmed or
@@ -185,11 +178,6 @@ func ValidateAddress(cur, network, addr string) error {
 		return validateBTC(network, addr)
 	case "xmr":
 		return validateXMR(network, addr)
-	case "rayn":
-		if !strings.HasPrefix(addr, "ray1") || len(addr) < 20 || len(addr) > 4000 || strings.ContainsAny(addr, " \t\n?&=:/") {
-			return errors.New("a Raynits address starts with ray1")
-		}
-		return nil
 	}
 	return errors.New("unknown currency")
 }

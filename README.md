@@ -7,8 +7,7 @@ node: one Go binary with the web UI built in. There are no accounts, no central 
 cloud service. Listings are signed by their seller and passed from peer to peer. Pickup and
 direct payment are the default; there is no escrow or shipping.
 
-> **Test networks only.** This build refuses Bitcoin and Monero mainnet addresses. Raynits is
-> marked experimental and works on a local regtest only. Nothing here moves money for you.
+> **Test networks only.** Never use real funds. Monero regtest uses mainnet-style addresses.
 
 ## Quickstart
 
@@ -57,7 +56,7 @@ Network page to connect. To accept peers from your LAN, run with `-p2p 0.0.0.0:7
 
 ## Payments
 
-Monero, Bitcoin and Raynits are built in. On the Payments page a seller turns on the currencies
+Monero and Bitcoin are built in. On the Payments page a seller turns on the currencies
 they accept, with their own receiving address. A listing can then say which it accepts.
 
 Once a buyer is reserved, the seller can send a payment request. It is a clearly labeled request
@@ -70,13 +69,12 @@ Payment states: `requested` → `buyer_reported` (the buyer says they sent it, w
 seller confirms by hand), `canceled`, `expired`.
 
 Checking is read-only and optional: point Freeman Market at your own local `bitcoind`,
-`monero-wallet-rpc`, or `raynits-wallet`. It never holds keys or sends anything.
+or `monero-wallet-rpc`. It never holds keys or sends anything.
 
 | Currency | Networks allowed in this build |
 | --- | --- |
 | Bitcoin | regtest, signet, testnet |
 | Monero | regtest, stagenet, testnet |
-| Raynits (experimental) | local regtest only |
 
 ## Tests
 
@@ -98,7 +96,7 @@ The payment test runs each currency on its own regtest. Point it at the wallet b
 
 ```sh
 FM_BITCOIN_BIN=/path/to/bitcoin/bin FM_MONERO_BIN=/path/to/monero/bin \
-FM_RAYNITS_BIN=/path/to/raynits/target/release go test -run TestPayments -v ./e2e
+go test -run TestPayments -v ./e2e
 ```
 
 `e2e/ui` holds an optional headless-browser click-through of the demo peers (Node, `npm ci && node smoke.js`).
@@ -109,3 +107,7 @@ FM_RAYNITS_BIN=/path/to/raynits/target/release go test -run TestPayments -v ./e2
 - `internal/market` – signing, storage, peer sync, messages, payments, local API
 - `web` – the embedded UI (plain HTML, CSS and JavaScript)
 - `e2e` – end-to-end tests
+
+## License and source
+
+Freeman Market is licensed under [GNU AGPL version 3 only](LICENSE) (SPDX AGPL-3.0-only). Hosts must provide users interacting over a network a prominent offer of the corresponding source for their running version. See [provenance](docs/LICENSES.md).

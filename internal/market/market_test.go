@@ -43,8 +43,6 @@ func TestAddressesAreTestNetworkOnly(t *testing.T) {
 		{"btc", "testnet", "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsy"}, // bad checksum
 		{"xmr", "mainnet", "4" + strings.Repeat("A", 94)},
 		{"xmr", "stagenet", "4" + strings.Repeat("A", 94)}, // regtest/mainnet prefix on stagenet
-		{"rayn", "mainnet", "ray1" + strings.Repeat("a", 40)},
-		{"rayn", "regtest", "ray1abc?amount=9"},
 	}
 	for _, g := range good {
 		if err := ValidateAddress(g[0], g[1], g[2]); err != nil {
@@ -55,9 +53,6 @@ func TestAddressesAreTestNetworkOnly(t *testing.T) {
 		if ValidateAddress(b[0], b[1], b[2]) == nil {
 			t.Errorf("%v accepted", b)
 		}
-	}
-	if !Currencies["rayn"].Experimental {
-		t.Error("Raynits must stay marked experimental")
 	}
 }
 
@@ -114,5 +109,38 @@ func TestMessageRoles(t *testing.T) {
 	}
 	if err := applyMessage(th, msg("S", MsgSold)); err != nil || th.Reservation != "sold" {
 		t.Fatalf("sold: %v %s", err, th.Reservation)
+	}
+}
+
+func TestUpgradeUnsupportedMethod(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir()}
+	n, err := NewNode(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "1234567812345678"
+	err = n.store.Do(func(s *State) (bool, error) {
+		s.Settings.Pay["obsolete"] = &PayConfig{}
+		s.Own[id] = &OwnListing{ID: id, Rev: 3, Body: ListingBody{Title: "Desk", Price: "50", Area: "Surrey", Condition: "good", Category: "other", Status: StatusAvailable, Accepts: []string{"btc", "obsolete"}}}
+		s.Threads[id] = &Thread{Payments: map[string]*Payment{"x": {Currency: "obsolete"}}}
+		return true, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		restored, err := NewNode(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := restored.store.st
+		if restored.Pub() != n.Pub() || len(s.Settings.Pay) != 0 || len(s.Threads[id].Payments) != 0 || s.Own[id].Rev != 4 || strings.Join(s.Own[id].Body.Accepts, ",") != "btc" {
+			t.Fatal("migration failed")
+		}
+	}
+	for _, u := range []string{"http://localhost.example.com", "http://127.0.0.1@elsewhere", "http://127.0.0.10:8000"} {
+		if localRPC(u) {
+			t.Error("non-local wallet accepted")
+		}
 	}
 }

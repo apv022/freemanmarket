@@ -73,6 +73,9 @@ func NewNode(cfg Config) (*Node, error) {
 	}
 	n := &Node{cfg: cfg, id: id, store: st, photos: filepath.Join(cfg.DataDir, "photos"),
 		client: &http.Client{Timeout: 15 * time.Second}, token: randomID(16), logf: cfg.Logf, kick: make(chan struct{}, 1)}
+	if err := n.upgrade(); err != nil {
+		return nil, err
+	}
 	return n, nil
 }
 
