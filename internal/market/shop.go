@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -16,7 +17,12 @@ import (
 // Order is private to this host. The ID is a hash of a browser-generated
 // capability, never a credential that can be used to read the order.
 type Order struct {
-	ID, Item, State   string
+	ID, Item, State             string
+	Quantity, Stars             int
+	Tracking, Before, Proposal  string
+	ProposedBySeller, Inspected bool
+	Delivery                    []byte `json:"delivery,omitempty"`
+
 	Version, Revision uint64
 	Offer             ListingBody
 	Chat              []Note
@@ -33,6 +39,7 @@ type Invoice struct {
 	Due, Checked                      int64
 }
 type change struct {
+	Quantity, Stars                          int
 	ID, Item, Action, Text, Currency, Amount string
 	Version, Revision                        uint64
 }
@@ -52,7 +59,14 @@ func (n *Node) shopMux(static http.Handler) http.Handler {
 				}
 			}
 			sort.Slice(items, func(i, j int) bool { return items[i].Body.Created > items[j].Body.Created })
-			writeJSON(w, 200, map[string]any{"name": s.profile(n.Pub()).Name, "items": items})
+			count, points := 0, 0
+			for _, x := range s.Orders {
+				if x.Stars > 0 {
+					count++
+					points += x.Stars
+				}
+			}
+			writeJSON(w, 200, map[string]any{"name": s.profile(n.Pub()).Name, "items": items, "reviews": count, "points": points})
 		})
 	})
 	mux.HandleFunc("GET /photos/{hash}", func(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +134,7 @@ func (n *Node) changeOrder(w http.ResponseWriter, r *http.Request, id string) {
 	var c change
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
-	if r.Method != "POST" || dec.Decode(&c) != nil || dec.Decode(&struct{}{}) != io.EOF || !textOK(c.Text, 1000, false) {
+	if r.Method != "POST" || dec.Decode(&c) != nil || dec.Decode(&struct{}{}) != io.EOF || len(c.Amount) > 30 || !textOK(c.Text, 1000, false) {
 		writeErr(w, 400, errors.New("check the form and keep messages under 1,000 characters"))
 		return
 	}
@@ -164,7 +178,13 @@ func (n *Node) changeOrder(w http.ResponseWriter, r *http.Request, id string) {
 			if len(s.Orders) >= 1000 {
 				return false, errors.New("shop inbox full, try again later")
 			}
-			out = Order{ID: id, Item: l.ID, Revision: l.Rev, Offer: l.Body, State: "requested", Chat: []Note{{Text: c.Text}}}
+			if c.Quantity == 0 {
+				c.Quantity = 1
+			}
+			if c.Quantity < 1 || c.Quantity > max(1, l.Body.Stock+l.Body.Expected) || l.Body.Mode == "" && c.Quantity != 1 {
+				return false, errors.New("choose a quantity within the listed batch")
+			}
+			out = Order{Quantity: c.Quantity, ID: id, Item: l.ID, Revision: l.Rev, Offer: l.Body, State: "requested", Chat: []Note{{Text: c.Text}}}
 		} else {
 			if current == nil {
 				return false, errNotFound
@@ -217,13 +237,20 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 			}
 		}
 		o.State = "canceled"
+		o.Delivery = nil
 	case "quote", "check":
 		if !owner || !accepted || checked == nil || (c.Action == "quote") != (o.Invoice == nil) {
 			return wrongStep
 		}
 		if c.Action == "quote" {
+			if o.Offer.Mode == "" && !o.Inspected {
+				return errors.New("wait for buyer inspection before requesting payment")
+			}
+			if o.Offer.Mode != "" && len(o.Delivery) == 0 {
+				return errors.New("wait for the delivery address")
+			}
 			for _, x := range s.Orders {
-				if x.Invoice != nil && x.Invoice.Address == checked.Address {
+				if x.Invoice != nil && (x.Invoice.Address == checked.Address || checked.Currency == "btc" && strings.EqualFold(x.Invoice.Address, checked.Address)) {
 					return errors.New("use a fresh receiving address in Payments")
 				}
 			}
@@ -240,6 +267,12 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 		if !owner || !accepted || checked == nil || checked.Status != "depth reached" {
 			return wrongStep
 		}
+		if o.Offer.Mode != "" {
+			if len(o.Delivery) == 0 || !textOK(c.Text, 160, true) {
+				return errors.New("check delivery details and add a tracking reference")
+			}
+			o.Tracking = c.Text
+		}
 		o.Invoice = checked
 		o.State = "seller reports handoff"
 	case "receive":
@@ -250,6 +283,64 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 			return err
 		}
 		o.State = "complete"
+		o.Delivery = nil
+	case "inspect":
+		if owner || !accepted || o.Offer.Mode != "" || o.Inspected {
+			return wrongStep
+		}
+		o.Inspected = true
+	case "address":
+		if owner || !accepted || o.Offer.Mode == "" || !textOK(c.Text, 400, true) || o.Invoice != nil {
+			return wrongStep
+		}
+		sealed, err := n.sealAddress(o.ID, c.Text)
+		if err != nil {
+			return err
+		}
+		o.Delivery = sealed
+	case "review":
+		if owner || o.State != "complete" || o.Stars != 0 || c.Stars < 1 || c.Stars > 5 {
+			return wrongStep
+		}
+		o.Stars = c.Stars
+	case "arrive":
+		if !owner || o.State != "requested" || o.Offer.Mode != "import" || c.Quantity <= 0 {
+			return wrongStep
+		}
+		l := s.Own[o.Item]
+		if l == nil || l.Body.Mode != "import" || l.Body.Status != StatusAvailable || l.Body.Expected < c.Quantity || l.Body.Stock+c.Quantity > 100000 {
+			return wrongStep
+		}
+		next := *l
+		next.Body.Stock += c.Quantity
+		next.Body.Expected -= c.Quantity
+		return n.publishStock(s, next)
+	case "dispute":
+		if !accepted && o.State != "seller reports handoff" {
+			return wrongStep
+		}
+		o.Before = o.State
+		o.State = "disputed"
+	case "resume", "end":
+		if o.State != "disputed" {
+			return wrongStep
+		}
+		if o.Proposal != c.Action || o.ProposedBySeller == owner {
+			o.Proposal = c.Action
+			o.ProposedBySeller = owner
+		} else {
+			if c.Action == "end" {
+				if err := n.hold(s, o, StatusAvailable); err != nil {
+					return err
+				}
+				o.State = "canceled"
+				o.Delivery = nil
+			} else {
+				o.State = o.Before
+			}
+			o.Before = ""
+			o.Proposal = ""
+		}
 	default:
 		return wrongStep
 	}
@@ -260,6 +351,33 @@ func (n *Node) hold(s *State, o *Order, status string) error {
 	l := s.Own[o.Item]
 	if l == nil {
 		return wrongStep
+	}
+	if o.Offer.Mode != "" {
+		next := *l
+		switch status {
+		case StatusReserved:
+			original, current := o.Offer, l.Body
+			original.Stock, original.Expected = current.Stock, current.Expected
+			if !reflect.DeepEqual(original, current) || l.Body.Status != StatusAvailable || l.Body.Stock < o.Quantity {
+				return errors.New("check revised terms or wait for enough inspected stock")
+			}
+			next.Body.Stock -= o.Quantity
+		case StatusAvailable:
+			next.Body.Stock += o.Quantity
+		}
+		next.Body.Status = StatusAvailable
+		if next.Body.Stock+next.Body.Expected == 0 {
+			next.Body.Status = StatusSold
+			for _, other := range s.Orders {
+				if other.ID != o.ID && other.Item == o.Item && other.active() {
+					next.Body.Status = StatusReserved
+				}
+			}
+			if status == StatusReserved {
+				next.Body.Status = StatusReserved
+			}
+		}
+		return n.publishStock(s, next)
 	}
 	ref := "shop/" + o.ID
 	if status == StatusReserved {
@@ -334,7 +452,7 @@ func receipt(ms []match, want uint64, depth int, old string, late bool) string {
 	if old == "depth reached" && (!ready || total < want) {
 		return "reversed, review"
 	}
-	if strings.Contains(old, "review") {
+	if strings.Contains(old, "review") && old != "partial, review amount" {
 		return old
 	}
 	if late && old != "depth reached" && old != "confirming" {

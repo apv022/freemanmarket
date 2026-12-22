@@ -17,6 +17,9 @@ async function call(path, body, key) {
   if (!r.ok) throw Error(data.error || 'Refresh and try again.');
   return data;
 }
+function terms(b) {
+  return b.mode ? `<p>${b.mode==='import'?'Incoming batch':'Shipping'} · ${esc(b.variant)} · ${b.stock||0} ready · ${b.expected||0} expected</p><p>${esc(b.terms)}</p>` : '<p>Meet in public. Inspect before paying.</p>';
+}
 function item(o) {
   const b = o.body;
   return `<a class="item card" href="#item/${o.id}">${b.photos?.length ? `<img alt="" src="/photos/${b.photos[0]}">` : `<div class="tile">${esc(b.category)}</div>`}
@@ -25,6 +28,7 @@ function item(o) {
 }
 function list() {
   screen.innerHTML = `<h1>${esc(catalog.name)}’s shop</h1>
+    <p class="muted">${catalog.reviews?`${(catalog.points/catalog.reviews).toFixed(1)} / 5 from ${catalog.reviews} completed orders · seller hosted, unverified`:'No feedback yet. Inspect before paying.'}</p>
     <input type="search" id="query" aria-label="Search this shop" placeholder="Search items, places and categories">
     <div class="grid" id="results"></div>`;
   const search = () => {
@@ -40,8 +44,8 @@ function listing(o) {
   const b = o.body;
   screen.innerHTML = `<article class="panel">${b.photos?.length ? `<img class="hero" alt="" src="/photos/${b.photos[0]}">` : ''}
     <h1>${esc(b.title)}</h1><div class="price">${esc(b.price_unit)} ${esc(b.price)}</div>
-    <p>${esc(b.area)} · ${esc(b.condition)}</p><p>${esc(b.description)}</p>
-    <form data-act="ask"><label>Ask ${esc(catalog.name)}<textarea name="Text" maxlength="1000" required placeholder="When could I see this?"></textarea></label>
+    <p>${esc(b.area)} · ${esc(b.condition)}</p><p>${esc(b.description)}</p>${terms(b)}
+    <form data-act="ask">${b.mode?`<label>Quantity<input type="number" min="1" max="${(b.stock||0)+(b.expected||0)}" name="Quantity" value="1"></label>`:''}<label>Ask ${esc(catalog.name)}<textarea name="Text" maxlength="1000" required placeholder="When could I see this?"></textarea></label>
     <p class="small muted">The seller hosts this conversation. This browser remembers your order. Clearing its data removes your access.</p>
     <button class="primary">Send request</button></form></article>`;
   active = {Item:o.id,Revision:o.rev};
@@ -51,6 +55,17 @@ function order(o) {
   active = o;
   const p = o.Invoice, open = o.State === 'accepted', requested = o.State === 'requested';
   const closed = ['complete','canceled'].includes(o.State);
+  const shipping = !!o.Offer.mode;
+  const ready = shipping ? o.delivery : o.Inspected;
+  const reported = o.State === 'seller reports handoff';
+  const dispute = o.State === 'disputed';
+  const delivery = shipping ? `
+    ${open&&!o.delivery&&!seller?'<form data-act="address"><label>Fictional shipping address only<textarea name="Text" maxlength="400" required></textarea></label><p>Only the seller can open it. Cleared here when the order ends. Copies may remain.</p><button>Share delivery details</button></form>':''}
+    ${open&&!o.delivery&&seller?'<p>Waiting for delivery details. Refresh after the buyer responds.</p>':''}
+    ${o.delivery?(seller?button('reveal','Show delivery address')+'<p id="address"></p>':'Delivery details shared with seller.'):''}
+    ${o.Tracking?`<p>Seller’s tracking reference · ${esc(o.Tracking)}. Delivery is unconfirmed until you acknowledge receipt.</p>`:''}
+    ${requested&&seller&&o.Offer.mode==='import' ? '<form data-act="arrive"><label>Newly inspected units<input name="Quantity" type="number" min="1" required></label><button>Record arrival</button></form>':''}
+    ${open&&seller&&p?.Status==='depth reached'?'<form data-act="handoff"><label>Tracking reference<input required name="Text" maxlength="160"></label><button>Report dispatch</button></form>':''}` : '';
   const pay = p ? `<section class="note"><b>${esc(p.Amount)} ${esc(p.Currency.toUpperCase())} · practice only</b>
     <p>Use an isolated regtest wallet only. Real wallets can lose funds. Direct payments cannot be undone.</p>
     <code id="destination">${esc(p.Address)}</code>
@@ -60,14 +75,22 @@ function order(o) {
   screen.innerHTML = `<div class="panel"><a href="#orders">‹ All orders</a><h1>${esc(o.Offer.title)}</h1>
     <p>${esc(o.Offer.price_unit)} ${esc(o.Offer.price)} · <strong id="stage">${esc(o.State)}</strong></p>
     ${requested&&!seller ? '<p>Waiting for the seller to accept. Refresh to check for a reply.</p>' : ''}
+    <p>Quantity · ${o.Quantity||1}</p>${terms(o.Offer)}${delivery}
+    ${open&&!shipping&&!ready?(seller?'<p>Wait for the buyer to inspect the item.</p>':button('inspect','I inspected the item')):''}
+    ${dispute?`<div class="note">Order paused. Discuss the problem here. Both must agree to proceed or cancel. No funds are held or returned by Freeman.
+      ${o.Proposal?`<p>${o.ProposedBySeller?'Seller':'Buyer'} proposes to ${o.Proposal==='end'?'cancel':'resume'}.</p>`:''}
+      ${button('resume','Agree to resume')}${button('end','Agree to cancel')}</div>`:''}
+    ${o.State==='complete'&&!seller&&!o.Stars?'<form data-act="review"><label>Rate this order<select name="Stars"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label><p>Contributes to the shop average. The seller sees this rating.</p><button>Leave feedback</button></form>':''}
+    ${o.Stars?`<p id="review">Feedback · ${o.Stars} / 5</p>`:''}
     ${pay}
     <div class="actions">
     ${seller&&requested ? button('accept','Accept request') : ''}
     ${!p&&(requested||open) ? button('cancel','Cancel request') : ''}
-    ${seller&&open&&p?.Status==='depth reached' ? button('handoff','Report handoff') : ''}
+    ${(open||reported)?button('dispute','Something went wrong'):''}
+    ${!shipping&&seller&&open&&p?.Status==='depth reached' ? button('handoff','Report handoff') : ''}
     ${!seller&&o.State==='seller reports handoff' ? button('receive','I received it') : ''}
     ${button('refresh','Refresh')}</div>
-    ${seller&&open&&!p ? `<form data-act="quote"><label>Test currency<select name="Currency"><option value="btc">Bitcoin</option><option value="xmr">Monero</option></select></label>
+    ${seller&&open&&!p&&ready ? `<form data-act="quote"><label>Test currency<select name="Currency"><option value="btc">Bitcoin</option><option value="xmr">Monero</option></select></label>
     <label>Agreed amount including delivery<input name="Amount" required inputmode="decimal"></label>
     <p>Use a fresh receiving address in <a href="/#/payments">Payments</a> for each order.</p><button>Request test payment</button></form>` : ''}
     <h2>Conversation</h2><div class="chat">${o.Chat.map(m => `<div class="bubble ${m.Seller===seller?'mine':''}"><small>${m.Seller?'Seller':'Buyer'}</small><br>${esc(m.Text)}</div>`).join('')}</div>
@@ -109,6 +132,8 @@ async function act(Action, values={}) {
   if (Action==='refresh') return route();
   busy = true;
   try {
+    if (Action==='reveal'&&seller) { get('address').textContent = await call('/api/shop/address/'+active.ID); return; }
+    for(const field of ['Stars','Quantity']) if(field in values) values[field]=Number(values[field]);
     const ask = Action==='ask';
     const keys = seller ? [] : secrets();
     const key = ask ? Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('') : keys[+location.hash.split('/')[1]];

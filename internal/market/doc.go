@@ -60,6 +60,12 @@ func (d *Doc) Key() string { return d.Kind + "/" + d.Author + "/" + d.ID }
 // ListingBody is the public content of a listing. Archived and deleted listings carry only
 // their status: the content is withdrawn from the network.
 type ListingBody struct {
+	Mode     string `json:"mode,omitempty"`
+	Stock    int    `json:"stock,omitempty"`
+	Expected int    `json:"expected,omitempty"`
+	Terms    string `json:"terms,omitempty"`
+	Variant  string `json:"variant,omitempty"`
+
 	Status      string   `json:"status"`
 	Title       string   `json:"title,omitempty"`
 	Description string   `json:"description,omitempty"`
@@ -195,9 +201,21 @@ func contains(list []string, s string) bool {
 
 // Validate checks a listing body.
 func (b *ListingBody) Validate() error {
+	if b.Mode != "" && b.Mode != "ship" && b.Mode != "import" {
+		return errors.New("choose pickup, shipping or import")
+	}
+	if b.Stock < 0 || b.Stock > 100000 || b.Expected < 0 || b.Expected > 100000 || !textOK(b.Terms, 800, b.Mode != "") || !textOK(b.Variant, 80, false) {
+		return errors.New("check stock and include delivery terms")
+	}
+	if b.Status == StatusAvailable && b.Mode != "" && b.Stock == 0 && (b.Mode != "import" || b.Expected == 0) {
+		return errors.New("enter available stock or an incoming batch")
+	}
+	if b.Mode != "import" && b.Expected != 0 || b.Mode == "" && b.Stock != 0 {
+		return errors.New("check stock for this delivery option")
+	}
 	switch b.Status {
 	case StatusArchived, StatusDeleted:
-		if b.Title != "" || b.Description != "" || len(b.Photos) > 0 || b.Area != "" || b.Price != "" {
+		if b.Mode != "" || b.Terms != "" || b.Stock != 0 || b.Expected != 0 || b.Variant != "" || b.Title != "" || b.Description != "" || len(b.Photos) > 0 || b.Area != "" || b.Price != "" {
 			return errors.New("a withdrawn listing carries no content")
 		}
 		return nil

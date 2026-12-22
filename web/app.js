@@ -75,8 +75,8 @@ async function viewBrowse(params) {
   app.innerHTML = `<h1>Browse</h1>
   ${S.peers === 0 ? `<section class="panel onboarding" aria-labelledby="first-peer">
     <h2 id="first-peer">Trade with someone you know</h2>
-    <p>There’s no public feed. Connect to another Freeman Market node to see each other’s listings, or post an item first.</p>
-    <div class="actions"><a class="btn primary" href="#/network">Connect to a peer</a><a class="btn" href="#/sell">List an item</a></div>
+    <p>Start with an item. Open Orders to find your shop link, or connect directly to a friend.</p>
+    <div class="actions"><a class="btn primary" href="#/network">Connect to a friend</a><a class="btn" href="#/sell">List an item</a></div>
   </section>` : ''}
   <form class="filters" id="f">
     <input class="q" name="q" placeholder="Search listings" value="${esc(q.get('q') || '')}">
@@ -178,7 +178,7 @@ function bindOwner(l) {
 
 // ---------- sell / edit ----------
 async function viewSell(id) {
-  let l = { title: '', description: '', category: '', condition: '', price: '', price_unit: 'CAD', area: (S.profile && S.profile.area) || '', photos: [], accepts: [] };
+  let l = { title: '', description: '', category: 'other', condition: 'good', price: '', price_unit: 'CAD', area: (S.profile && S.profile.area) || '', photos: [], accepts: [] };
   if (id) l = (await api('GET', `/api/listings/${S.pub}/${id}`)).listing;
   const photos = [...(l.photos || [])];
   const enabled = S.currencies.filter((c) => S.enabled[c.code]);
@@ -193,15 +193,31 @@ async function viewSell(id) {
     <div class="two"><div><label for="price">Price</label><input id="price" name="price" required inputmode="decimal" value="${esc(l.price)}" placeholder="40"></div>
       <div><label for="price_unit">Unit</label><input id="price_unit" name="price_unit" maxlength="8" value="${esc(l.price_unit)}" placeholder="CAD, XMR, BTC…"></div></div>
     <label for="area">Approximate pickup area</label><input id="area" name="area" required maxlength="80" value="${esc(l.area)}" placeholder="Neighbourhood or town, not your address">
+    <label for="mode">How will buyers get it?</label>
+    <select id="mode" name="mode"><option value="">Inspect and collect</option><option value="ship">Ship from stock</option><option value="import">Incoming batch</option></select>
+    <div id="shipping" hidden>
+      <label for="variant">Variation or stock code · list each separately</label><input id="variant" maxlength="80" value="${esc(l.variant)}">
+      <label for="stock">Inspected units available</label><input type="number" id="stock" min="0" max="100000" value="${l.stock??1}">
+      <div id="batch"><label for="expected">Units still expected</label><input type="number" id="expected" min="0" max="100000" value="${l.expected||0}"></div>
+      <label for="terms">Regions, shipping cost, handling, delivery window and returns</label>
+      <textarea id="terms" maxlength="800" placeholder="For imports include importer, duties, customs delays, safety and warranty.">${esc(l.terms)}</textarea>
+    </div>
     <label for="description">Description</label><textarea id="description" name="description" maxlength="5000">${esc(l.description)}</textarea>
-    <label>Photos (JPEG, PNG or GIF; location data is stripped)</label>
+    <label for="file">Photos · location metadata removed</label>
     <div class="thumbs" id="thumbs"></div>
     <input type="file" id="file" accept="image/jpeg,image/png,image/gif" multiple>
     <label>Payment you accept for this item</label>
     ${enabled.length ? enabled.map((c) => `<label class="inline"><input type="checkbox" name="accepts" value="${c.code}" ${(l.accepts || []).includes(c.code) ? 'checked' : ''}> ${esc(c.name)} </label>`).join('') : '<p class="small muted">No currencies turned on yet. Set them up on the <a href="#/payments">Payments</a> page, or arrange payment in messages.</p>'}
     <div class="actions"><button class="primary">${id ? 'Save and republish' : 'Publish'}</button>${id ? `<a class="btn" href="#/l/${S.pub}/${id}">Cancel</a>` : ''}</div>
-    <p class="small muted">Publishing signs the listing with your key and shares it with your peers. Only you can change or delete it.</p>
+    <p class="small muted">Your listing is public. Check photos for addresses and other private details before publishing.</p>
   </form>`;
+  $('#mode').value=l.mode||'';
+  $('#mode').onchange=()=>{
+    $('#shipping').hidden=!$('#mode').value;
+    $('#terms').required=!!$('#mode').value;
+    $('#batch').hidden=$('#mode').value!=='import';
+  };
+  $('#mode').onchange();
   const drawThumbs = () => {
     $('#thumbs').innerHTML = photos.map((h, i) => `<div class="t"><img src="/photos/${h}" alt=""><button type="button" data-rm="${i}">×</button></div>`).join('');
     $$('[data-rm]').forEach((b) => b.addEventListener('click', () => { photos.splice(+b.dataset.rm, 1); drawThumbs(); }));
@@ -218,7 +234,9 @@ async function viewSell(id) {
   $('#sf').addEventListener('submit', guard(async (e) => {
     e.preventDefault();
     const f = e.target;
-    const body = { title: f.title.value, description: f.description.value, category: f.category.value, condition: f.condition.value, price: f.price.value, price_unit: f.price_unit.value, area: f.area.value, photos, accepts: $$('input[name=accepts]:checked', f).map((x) => x.value) };
+    const mode=$('#mode').value;
+    const delivery=mode ? {mode,stock:+$('#stock').value,expected:mode==='import'?+$('#expected').value:0,terms:$('#terms').value,variant:$('#variant').value} : {};
+    const body = { ...delivery,title: f.title.value, description: f.description.value, category: f.category.value, condition: f.condition.value, price: f.price.value, price_unit: f.price_unit.value, area: f.area.value, photos, accepts: $$('input[name=accepts]:checked', f).map((x) => x.value) };
     if (id) { await api('PUT', `/api/listings/${S.pub}/${id}`, body); toast('Saved and republished'); location.hash = `#/l/${S.pub}/${id}`; }
     else { const r = await api('POST', '/api/listings', body); toast('Published'); location.hash = `#/l/${r.author}/${r.id}`; }
   }));

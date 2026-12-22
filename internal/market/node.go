@@ -175,7 +175,7 @@ func (n *Node) saveOwnListing(id string, edit func(o *OwnListing) error) (*OwnLi
 			}
 			o = &OwnListing{ID: randomID(12), Body: ListingBody{Status: StatusAvailable, Created: n.now()}}
 		}
-		if strings.HasPrefix(o.Reserved, "shop/") {
+		if st.held(id) || strings.HasPrefix(o.Reserved, "shop/") {
 			return false, errors.New("finish the shop order first")
 		}
 		next := *o
@@ -231,7 +231,7 @@ func (n *Node) deleteOwnListing(id string) error {
 		if !ok {
 			return false, errNotFound
 		}
-		if strings.HasPrefix(o.Reserved, "shop/") {
+		if st.held(id) || strings.HasPrefix(o.Reserved, "shop/") {
 			return false, errors.New("finish the shop order first")
 		}
 		d, err := SignDoc(n.id, KindListing, id, o.Rev+1, ListingBody{Status: StatusDeleted})

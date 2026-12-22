@@ -1,0 +1,110 @@
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// TestRegtestQuorum is a protocol experiment, not a service. All signing is
+// inside disposable Bitcoin Core wallets. Freeman has no signing RPC.
+func TestRegtestQuorum(t *testing.T) {
+	bin := os.Getenv("FM_BITCOIN_BIN")
+	if bin == "" {
+		t.Skip("set FM_BITCOIN_BIN for Bitcoin Core regtest")
+	}
+	b := startBTC(t, bin).(*btcNet)
+	b.cli(t, "createwallet", "mediator")
+	var keys []string
+	for _, name := range []string{"shop", "buyer", "mediator"} {
+		w := "-rpcwallet=" + name
+		var info struct{ Pubkey string }
+		decode(t, b.cli(t, w, "getaddressinfo", b.cli(t, w, "getnewaddress")), &info)
+		keys = append(keys, info.Pubkey)
+	}
+	var dest struct{ Address, Descriptor string }
+	decode(t, b.cli(t, "createmultisig", "2", asJSON(t, keys), "bech32"), &dest)
+	for i, tc := range []struct{ name, first, second, pay string }{
+		{"cooperative without mediator", "shop", "buyer", "shop"},
+		{"refund after dispute", "buyer", "mediator", "buyer"},
+		{"seller award", "mediator", "shop", "shop"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := b.cli(t, "-rpcwallet=buyer", "sendtoaddress", dest.Address, "1")
+			b.mine(t, 1)
+			var raw struct {
+				Vout []struct {
+					N            int
+					ScriptPubKey struct{ Address string }
+				}
+			}
+			decode(t, b.cli(t, "getrawtransaction", tx, "true", b.cli(t, "getbestblockhash")), &raw)
+			vout := -1
+			for _, x := range raw.Vout {
+				if x.ScriptPubKey.Address == dest.Address {
+					vout = x.N
+				}
+			}
+			if vout < 0 {
+				t.Fatal("funding output missing")
+			}
+			target := b.cli(t, "-rpcwallet="+tc.pay, "getnewaddress")
+			in := fmt.Sprintf(`[{"txid":"%s","vout":%d}]`, tx, vout)
+			psbt := b.cli(t, "createpsbt", in, asJSON(t, map[string]float64{target: 0.9999}))
+			psbt = b.cli(t, "utxoupdatepsbt", psbt, asJSON(t, []string{dest.Descriptor}))
+			var partial struct {
+				Psbt     string
+				Complete bool
+			}
+			decode(t, b.cli(t, "-rpcwallet="+tc.first, "walletprocesspsbt", psbt), &partial)
+			if partial.Complete {
+				t.Fatal("one signer was enough")
+			}
+			// A stopped signer and a missing mediator cannot complete a dispute.
+			// Recover the pending transfer independently of the second wallet.
+			file := filepath.Join(t.TempDir(), "pending.psbt")
+			if err := os.WriteFile(file, []byte(partial.Psbt), 0600); err != nil {
+				t.Fatal(err)
+			}
+			backup := filepath.Join(t.TempDir(), "wallet.bak")
+			b.cli(t, "-rpcwallet="+tc.second, "backupwallet", backup)
+			restored := fmt.Sprintf("restore%d", i)
+			b.cli(t, "restorewallet", restored, backup)
+			pending, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var signed struct {
+				Psbt     string
+				Complete bool
+			}
+			decode(t, b.cli(t, "-rpcwallet="+restored, "walletprocesspsbt", string(pending)), &signed)
+			if !signed.Complete {
+				t.Fatal("second signer could not finish")
+			}
+			var result struct{ Hex string }
+			decode(t, b.cli(t, "finalizepsbt", signed.Psbt), &result)
+			b.cli(t, "sendrawtransaction", result.Hex)
+			b.mine(t, 1)
+			if b.cli(t, "-rpcwallet="+tc.pay, "getreceivedbyaddress", target) != "0.99990000" {
+				t.Fatal("wrong award")
+			}
+		})
+	}
+}
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+func decode(t *testing.T, s string, v any) {
+	t.Helper()
+	if json.Unmarshal([]byte(s), v) != nil {
+		t.Fatal("invalid wallet response")
+	}
+}

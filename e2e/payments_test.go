@@ -189,7 +189,7 @@ func run(t *testing.T, name string, args ...string) string {
 	t.Helper()
 	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil {
-		t.Fatalf("%s %s: %v\n%s", filepath.Base(name), strings.Join(args, " "), err, out)
+		t.Fatalf("%s failed: %v", filepath.Base(name), err)
 	}
 	return strings.TrimSpace(string(out))
 }

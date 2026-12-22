@@ -2,7 +2,7 @@ const chrome = require('@sparticuz/chromium');
 const puppeteer = require('puppeteer-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const [owner, shop,cur] = process.argv.slice(2);
+const [owner, shop,cur,mode] = process.argv.slice(2);
 const shots = __dirname+'/shots/';
 fs.mkdirSync(shots,{recursive:true});
 const errors = [];
@@ -29,6 +29,15 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  await a.type('#title','Oak writing desk');
  await a.select('#category','furniture');await a.select('#condition','good');
  await a.type('#price','50');await a.type('#area','Surrey');
+ if(mode!=='pickup'){
+   await a.select('#mode',mode);
+   await a.type('#variant','Brass handles');
+   await a.type('#terms','Canada, CAD 5 postage, two weeks, 30 day returns. Seller handles customs and warranty.');
+   if(mode==='import'){
+     await a.click('#stock',{clickCount:3});await a.keyboard.type('0');
+     await a.click('#expected',{clickCount:3});await a.keyboard.type('200');
+   }
+ }
  await click(a,'#sf button.primary');
  await expect(a,'#del');assert(Date.now()-start<60000);
  await click(a,'a[href="/static/shop.html"]');
@@ -44,7 +53,27 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  await action(a,'refresh');await expect(a,'.line','Oak');await click(a,'.line');
  await expect(a,'.chat','Friday');assert.equal(await a.$('.chat svg'),null);
  await a.type('textarea','Yes, at noon.');await submit(a,'message');await expect(a,'.chat','noon');
+ if(mode==='import'){
+   await a.type('[name=Quantity]','120');await submit(a,'arrive');
+   await a.waitForFunction(()=>document.querySelector('[name=Quantity]').value==='');
+ }
  await action(a,'accept');await expect(a,'#stage','accepted');
+ await action(b,'refresh');await expect(b,'#stage','accepted');
+ if(mode==='pickup'){
+   await action(b,'dispute');await expect(b,'#stage','disputed');
+   await action(b,'resume');await expect(b,'.note','Buyer proposes');
+   await action(a,'refresh');await expect(a,'.note','Buyer proposes');
+   await action(a,'resume');await expect(a,'#stage','accepted');
+   await action(b,'refresh');await expect(b,'#stage','accepted');
+   await action(b,'inspect');await b.waitForFunction(()=>!document.querySelector('[data-do=inspect]'));
+ }else{
+   await b.type('[data-act=address] textarea','Practice address 8311');
+   await submit(b,'address');await expect(b,'#screen','Delivery details shared');
+ }
+ await action(a,'refresh');await expect(a,'[data-act=quote]');
+ if(mode!=='pickup'){
+   await action(a,'reveal');await expect(a,'#address','Practice address 8311');
+ }
  await a.select('[name=Currency]',cur);await a.type('[name=Amount]','0.25');
  await submit(a,'quote');await expect(a,'#destination');
  await action(b,'refresh');await expect(b,'#destination');await expect(b,'.chat','noon');
@@ -56,10 +85,18 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  await new Promise(resolve=>process.stdin.once('data',resolve));process.stdin.pause();
  await a.reload();await expect(a,'.note','buyer reported');
  await action(a,'check');await expect(a,'.note','depth reached');
- await action(a,'handoff');await expect(a,'#stage','seller reports');
+ if(mode==='pickup') await action(a,'handoff');
+ else{await a.type('[data-act=handoff] input','Practice-123');await submit(a,'handoff');}
+ await expect(a,'#stage','seller reports');
  await b.reload();await expect(b,'#stage','seller reports');
  await action(b,'receive');await expect(b,'#stage','complete');
- await action(a,'refresh');await expect(a,'#stage','complete');
+ await submit(b,'review');await expect(b,'#review','5 / 5');
+ await action(a,'refresh');await expect(a,'#stage','complete');await expect(a,'#review','5 / 5');
+ assert.equal(await a.$('[data-do=reveal]'),null);
+ const publicData=await (await fetch(shop+'/catalog')).text();
+ for(const secret of ['Practice address 8311','noon','Practice-123','delivery.key']) assert(!publicData.includes(secret));
+ assert.equal(JSON.parse(publicData).reviews,1);
+ if(mode==='import') assert.equal(JSON.parse(publicData).items[0].body.stock,119);
  assert.deepEqual(errors,[]);
  console.log('complete');
  }catch(e){

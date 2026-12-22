@@ -38,6 +38,7 @@ func (n *Node) apiMux(index func(token string) []byte, static http.Handler) http
 	})
 
 	api := http.NewServeMux()
+	api.HandleFunc("GET /api/shop/address/{id}", n.readAddress)
 	api.HandleFunc("GET /api/shop", n.ownerShop)
 	api.HandleFunc("POST /api/shop", n.ownerShop)
 	api.HandleFunc("GET /api/state", n.apiState)
@@ -228,6 +229,12 @@ func (n *Node) apiListing(w http.ResponseWriter, r *http.Request) {
 }
 
 type listingInput struct {
+	Mode     string `json:"mode,omitempty"`
+	Stock    int    `json:"stock,omitempty"`
+	Expected int    `json:"expected,omitempty"`
+	Terms    string `json:"terms,omitempty"`
+	Variant  string `json:"variant,omitempty"`
+
 	Title       string   `json:"title"`
 	Description string   `json:"description"`
 	Category    string   `json:"category"`
@@ -240,6 +247,7 @@ type listingInput struct {
 }
 
 func (in *listingInput) apply(b *ListingBody) {
+	b.Mode, b.Stock, b.Expected, b.Terms, b.Variant = in.Mode, in.Stock, in.Expected, strings.TrimSpace(in.Terms), strings.TrimSpace(in.Variant)
 	b.Title, b.Description, b.Category, b.Condition = strings.TrimSpace(in.Title), strings.TrimSpace(in.Description), in.Category, in.Condition
 	b.Price, b.PriceUnit, b.Area = strings.TrimSpace(in.Price), strings.ToUpper(strings.TrimSpace(in.PriceUnit)), strings.TrimSpace(in.Area)
 	b.Photos, b.Accepts = in.Photos, in.Accepts
@@ -837,6 +845,9 @@ func (n *Node) threadAction(key, action string, in map[string]string) (map[strin
 			if seller {
 				if own == nil {
 					return false, errors.New("this listing no longer exists")
+				}
+				if own.Body.Mode != "" || st.held(own.ID) {
+					return false, errors.New("use shop orders for this item")
 				}
 				if own.Reserved != "" && own.Reserved != key {
 					return false, errors.New("already reserved for another buyer; cancel that first")
