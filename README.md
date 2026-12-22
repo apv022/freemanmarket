@@ -1,113 +1,66 @@
 # Freeman Market
 
-<img src="web/logo.svg" width="64" alt="Hand of the Philosophers">
+Sell from your own computer. A visitor opens a shop link, searches, asks a question and follows an order in a browser. No buyer installation or server. This development branch includes pickup, shipping and incoming batches. It charges no fee.
 
-A local-first marketplace for people who buy and sell directly. Each person runs their own
-node: one Go binary with the web UI built in. There are no accounts, no central server and no
-cloud service. Listings are signed by their seller and passed from peer to peer. Pickup and
-direct payment are the default; there is no escrow or shipping.
+**Local rehearsal only. Use fictional details and disposable practice wallets.** No real money, live deployment, guarantees or escrow. The seller hosts the guest page and can read its messages. A direct payment can be lost. Your external wallet creates and keeps your spending keys on your equipment. Freeman cannot recover your wallet. Do not connect a funded wallet. Even an interface used only to read may have wider authority.
 
-> **Test networks only.** Never use real funds. Monero regtest uses mainnet-style addresses.
+## Try the shop
 
-## Quickstart
-
-Needs Go 1.24 or newer on Linux.
+Linux, Git and Go 1.24 or newer. No Node.js needed to run the app.
 
 ```sh
-sh scripts/demo.sh
+git clone --branch design/stranger-market https://github.com/apv022/freemanmarket.git
+cd freemanmarket
+sh scripts/build.sh
+FM_DEMO_UNPAIRED=1 sh scripts/demo.sh
 ```
 
-That builds `dist/freemanmarket` and starts two peers that already know each other:
+1. Open [Alice's workspace](http://127.0.0.1:7420/#/sell). List a desk in Surrey. Start with a title, price and town. Choose the correct condition and category. Review what the picture shows. Location metadata is stripped, a house number in the picture is still visible.
+2. On the same computer, open [Alice's public shop view](http://127.0.0.1:7422/) in a different browser window. Search for the desk, open it and send a request. Save the shop URL. **My orders** in this browser remembers access. Anyone with this browser profile may impersonate the buyer. Clearing site data loses access.
+3. In Alice's workspace open **Orders**, refresh, choose the desk, reply and accept. Refresh the buyer's page. Try **Something went wrong**. Both people must agree to resume or cancel. For pickup the buyer must inspect the item before a payment request. Agree on a public meeting window privately. Cancel a no-show before requesting funds.
+4. For actual practice settlement follow [the wallet rehearsal](docs/REHEARSAL.md). A seller requests the agreed amount, the buyer sends from a separate wallet, and the seller checks again before reporting handoff. The buyer acknowledges receipt and can leave one rating. A report of payment or dispatch is a claim. Disputes pause the workflow and cannot move or recover coins.
+5. Try **Ship from stock** with an item code, count, service area, postage, handling time and returns. List variations separately. Enter fictional delivery details as buyer after acceptance. The seller can open the label and enter a tracking reference. The order clears the label at completion or cancellation. Copies in backups or made by recipients may persist. For a problem before closure, report it, discuss a return and acknowledge any separate refund. There is no carrier or refund automation.
+6. Try **Incoming batch** with 0 inspected and 200 expected. Include delivery range, importer, duties, safety and warranty in the terms. Request one. In Orders record 120 inspected arrivals. Only then accept. Remaining offers show 119 ready and 80 expected. Negotiate changed terms through a new request. There is no split shipment or automatic customs check.
 
-- Alice: http://127.0.0.1:7420
-- Bob: http://127.0.0.1:7430
+**Stop** with Ctrl-C. Restart with the same command to keep both shops. Alice and Bob start independently with the environment flag on a fresh directory. Without it the demo also pairs the original private trading clients. The older Messages workflow has its own reserve and sold steps, signed revision exchange, encrypted direct messages and optional amount-tagged test requests. Its payment observations differ from the guest checkout. Use Orders for the new flow.
 
-List something as Alice, find it as Bob, send an inquiry, ask to reserve, then reserve and mark it
-sold as Alice. Stop with Ctrl-C and run the script again: everything is still there (data lives in
-`demo/alice` and `demo/bob`; delete `demo/` to start over).
+## Community boards
 
-To run a single node of your own:
+In Alice's **Community** copy a public listing invitation. Open [Bob's Community](http://127.0.0.1:7430/static/shop.html#board), paste it and review before selecting **Add to board**. Search [Bob's board](http://127.0.0.1:7432/#board). Follow saves a shortcut on that site's home page. Leave, block or report independently on each board. A reason-only report hides the offer there until curator review. The shop survives. Listings are signed snapshots. The curator supplies the destination and can omit, redirect or leave stale offers. Check the shop before ordering. Seller-hosted feedback can be manipulated. Do not rely on a rating as proof.
+
+Lawful offers only. Exploitation, weapons, drugs, stolen goods and fraud are prohibited. An English text filter and manual review cannot establish safety or legality. No commercial launch is authorized.
+
+## One owner and optional Sol
 
 ```sh
-sh scripts/build.sh                     # static binary at dist/freemanmarket
-./dist/freemanmarket -name "Your name"  # UI on http://127.0.0.1:7420
+./dist/freemanmarket -data "$HOME/.local/share/freemanmarket" -name "Practice shop" -shop 127.0.0.1:7422
 ```
 
-It prints an invite code (`fm1:<key>@http://host:port`). Paste someone's invite on the
-Network page to connect. To accept peers from your LAN, run with `-p2p 0.0.0.0:7421
--advertise http://<your-lan-ip>:7421`. `-connect <invite>` connects at start.
+Stop the demo first. Owner workspace uses port 7420. The shop is off unless specified. Keep the program running on your always-on computer to serve the catalog when another device sleeps. These links stay local. **Never publish the owner workspace, peer port, wallet ports or Sol API.** The dedicated shop listener is the only candidate for Sol's public service feature, subject to security and deployment review. No live service was published.
 
-## What it does
+[Sol setup and boundaries](docs/REHEARSAL.md) explain the optional connection. It reads your local identity and contact count privately, saves a chosen public listing to a signed feed and posts a notice to yourself. The original marketplace identity and private messages remain separate. No APK, automatic catalog merge or global person search.
 
-- **Listings:** create, view, search and filter, edit, archive (and republish), delete, mark
-  sold. Photos (re-encoded on upload, so location metadata is stripped), condition, category,
-  price and an approximate pickup area.
-- **People:** seller profiles, favorites (kept on your device), buyer inquiries as direct
-  encrypted messages, and blocking a seller (their listings and messages disappear).
-- **Reserve → sold or canceled:** the buyer asks, the seller reserves, then marks sold or either
-  side cancels. Each side checks the other's moves, so a buyer can't mark something sold.
-- **Private meetups:** exact pickup details are sent as a private message in the conversation,
-  never in the public listing.
-- **Ownership:** every listing is signed with the seller's key. Only the seller can edit, archive
-  or delete it. A deleted listing leaves a signed tombstone so an old copy can't come back, and an
-  archived listing is replaced by a signed empty version for the same reason.
-- **Discovery is opt-in:** peers only pass along your address if you turn that on, and you only
-  connect to peers-of-peers if you turn that on.
+## Back up, restore and update
 
-## Payments
-
-Monero and Bitcoin are built in. On the Payments page a seller turns on the currencies
-they accept, with their own receiving address. A listing can then say which it accepts.
-
-Once a buyer is reserved, the seller can send a payment request. It is a clearly labeled request
-with a small unique tail on the amount so the seller's wallet can tell payments apart. The buyer
-pays from their own wallet; "Open in my wallet" just opens a payment link and does **not** mark
-anything paid.
-
-Payment states: `requested` → `buyer_reported` (the buyer says they sent it, which is not proof)
-→ `seen` (the seller's wallet sees it) → `confirmed` (enough confirmations), or `received` (the
-seller confirms by hand), `canceled`, `expired`.
-
-Checking is read-only and optional: point Freeman Market at your own local `bitcoind`,
-or `monero-wallet-rpc`. It never holds keys or sends anything.
-
-| Currency | Networks allowed in this build |
-| --- | --- |
-| Bitcoin | regtest, signet, testnet |
-| Monero | regtest, stagenet, testnet |
-
-## Tests
+Stop the seller first. Use private, encrypted storage. Back up the **entire** data directory including identity.json, state.json, photos and delivery.key if present. Demo owners live in demo/alice and demo/bob. This example makes a private copy of Alice and opens it on different ports. Choose a new target and keep the original stopped. A different origin does not restore a guest browser's keys.
 
 ```sh
-go test ./...        # unit tests and the two-peer end-to-end test
+umask 077
+backup=$(mktemp -d "$HOME/freeman-backup.XXXXXXXX")
+cp -a demo/alice "$backup/alice"
+restore=$(mktemp -d "$HOME/freeman-restore.XXXXXXXX")
+cp -a "$backup/alice" "$restore/alice"
+./dist/freemanmarket -data "$restore/alice" -ui 127.0.0.1:7620 -p2p 127.0.0.1:7621 -shop 127.0.0.1:7622
 ```
 
-The two-peer test starts two real nodes and checks publish → discover → inquire → reserve → sold,
-a restart of both, that a peer can't edit or delete someone else's listing (through the API or by
-pushing a forged signed copy), that archived and deleted listings stay gone after a peer
-reconnects, and blocking.
+Compare your listings and order history at [the restored workspace](http://127.0.0.1:7620/). Never run two writers for one shop. Reconcile all transactions independently after rollback. Returning to the original guest origin is necessary for browser access. Wallet backups, Sol registration and Sol device recovery are separate. Follow the wallet's own recovery procedure on clean equipment. Never put a seed or view key in Freeman.
 
-To test the first-run invite flow instead of pairing on startup, use a fresh demo directory
-and run `FM_DEMO_UNPAIRED=1 sh scripts/demo.sh`. Copy Alice’s invite from **Network** and
-paste it into Bob’s **Network** page. The optional browser smoke test exercises this flow
-when started with the same environment flag.
+For updates inspect the incoming revision and its source, stop the service, make a fresh backup, then run `git pull --ff-only` and `sh scripts/build.sh` in a clean checkout. Start on a copy first. The pilot directory upgrades on open, retaining identity and supported history and dropping unsupported payment configuration. Unsupported local offers get a new signed revision. Older peers can reject extended listing fields. Roll back only by restoring the matching binary and untouched backup. A backup may contain chat, wallet connection secrets and past labels. Limit retention and access.
 
-The payment test runs each currency on its own regtest. Point it at the wallet binaries:
+## Verify
 
-```sh
-FM_BITCOIN_BIN=/path/to/bitcoin/bin FM_MONERO_BIN=/path/to/monero/bin \
-go test -run TestPayments -v ./e2e
-```
+`go test -race ./...` runs the default tests. Live binary adapters and browsers are opt-in. For the complete isolated run use a **fresh checkout** and [these exact requirements](docs/REHEARSAL.md). See [the work ledger](TASKS.md), [vision](docs/VISION.md), [evidence](docs/RESEARCH.md), [plan](docs/PLAN.md), [decisions](docs/DECISIONS.md) and [threats](docs/THREAT_MODEL.md).
 
-`e2e/ui` holds an optional headless-browser click-through of the demo peers (Node, `npm ci && node smoke.js`).
+## License
 
-## Layout
-
-- `cmd/freemanmarket` – the binary
-- `internal/market` – signing, storage, peer sync, messages, payments, local API
-- `web` – the embedded UI (plain HTML, CSS and JavaScript)
-- `e2e` – end-to-end tests
-
-## License and source
-
-Freeman Market is licensed under [GNU AGPL version 3 only](LICENSE) (SPDX AGPL-3.0-only). Hosts must provide users interacting over a network a prominent offer of the corresponding source for their running version. See [provenance](docs/LICENSES.md).
+[AGPL-3.0-only](LICENSE). A host must offer corresponding source for the version people interact with, including changes. The development UI links to this branch. Replace that link with the exact corresponding source when hosting a modified build. See [provenance](docs/LICENSES.md).

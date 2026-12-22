@@ -101,3 +101,7 @@ header.top{display:block;padding:12px 14px 6px;position:static}
 .top nav{flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;padding:5px 2px}
 .top nav a{font-size:.91rem}
 }
+/* Give native list text its full line box even on headless/mobile builds. */
+select,#screen .actions select{height:46px;padding-block:0;font-family:Arial,sans-serif;line-height:1.5}
+.filters>*{min-width:0}
+@media(max-width:780px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.filters .q{grid-column:1/-1}}

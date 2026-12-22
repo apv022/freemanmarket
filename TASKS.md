@@ -6,8 +6,10 @@
 - [x] Six browser journeys through feedback. Buyer inspection and mutual dispute pause, stock and shipping. Separate Core quorum and recovery experiment only.
 - [x] Two independent boards and report, block, search and restore tested. External Sol owner identity, contact count, signed feed export and inbox tested on loopback.
 - [ ] Full Sol native integration, signed contact exchanges, multi-device merge and real Anchor link test.
-- [ ] Clean-clone verification and newcomer runbook.
+- [x] Clean-clone verification and newcomer runbook.
 - [ ] External gates remain closed. No live funds, wallet signing, escrow, release or real customer data.
 - [x] Seller-side regtest split, late, extra and rollback checks with restored marketplace data. Monero incoming-only recovery tested. Atomic stock rollback on failed order save. Guest browser accessibility tree assertions and pilot log cleanup.
 - [ ] Do not infer real-world readiness. Still need physical devices, assistive technology validation, production wallet least-privilege enforcement and recovery/crash matrix for every phase.
 - [x] Buyer and seller return/refund statements, guard against restocking an undelivered parcel. Test acknowledgement and cancellation roles.
+- [x] Core regtest quorum recovery with abrupt daemon stops at controlled boundaries (see docs/REHEARSAL.md). Manual Bitcoin setup through the Payments screen and separate CLI send tested.
+- [x] Newcomer runbook, restore and update guidance, native select rendering adjustment. First clean suite passed at 9f454ee. Re-run scripts/check.sh on every revision before pushing.

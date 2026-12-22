@@ -194,7 +194,7 @@ func run(t *testing.T, name string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func startDaemon(t *testing.T, logPath, name string, args ...string) {
+func startDaemon(t *testing.T, logPath, name string, args ...string) *exec.Cmd {
 	f, _ := os.Create(logPath)
 	cmd := exec.Command(name, args...)
 	cmd.Stdout, cmd.Stderr = f, f
@@ -212,27 +212,26 @@ func startDaemon(t *testing.T, logPath, name string, args ...string) {
 		}
 		f.Close()
 	})
+	return cmd
 }
 
 // ---- Bitcoin Core regtest ----
 
 type btcNet struct {
+	process   *exec.Cmd
 	bin, dir  string
 	port      int
 	shop, buy string
 }
 
 func (b *btcNet) cli(t *testing.T, args ...string) string {
+	t.Helper()
 	return run(t, filepath.Join(b.bin, "bitcoin-cli"), append([]string{"-regtest", "-datadir=" + b.dir, fmt.Sprintf("-rpcport=%d", b.port)}, args...)...)
 }
 
 func startBTC(t *testing.T, bin string) wallet {
 	b := &btcNet{bin: bin, dir: t.TempDir(), port: freePort(t)}
-	startDaemon(t, filepath.Join(b.dir, "log"), filepath.Join(bin, "bitcoind"), "-regtest", "-datadir="+b.dir, fmt.Sprintf("-rpcport=%d", b.port), "-listen=0", "-server", "-fallbackfee=0.0002", "-txindex=0")
-	Eventually(t, "bitcoind up", func() bool {
-		_, err := exec.Command(filepath.Join(bin, "bitcoin-cli"), "-regtest", "-datadir="+b.dir, fmt.Sprintf("-rpcport=%d", b.port), "getblockcount").Output()
-		return err == nil
-	})
+	b.start(t)
 	b.cli(t, "createwallet", "shop")
 	b.cli(t, "createwallet", "buyer")
 	b.shop = b.cli(t, "-rpcwallet=shop", "getnewaddress")
@@ -326,4 +325,13 @@ func (x *xmrNet) pay(t *testing.T, addr, amount string) {
 }
 func (x *xmrNet) mine(t *testing.T, n int) {
 	xmrCall(t, x.daemon, "/json_rpc", "generateblocks", map[string]any{"amount_of_blocks": n, "wallet_address": x.buy})
+}
+
+func (b *btcNet) start(t *testing.T) {
+	bin := b.bin
+	b.process = startDaemon(t, filepath.Join(b.dir, "log"), filepath.Join(bin, "bitcoind"), "-regtest", "-datadir="+b.dir, fmt.Sprintf("-rpcport=%d", b.port), "-listen=0", "-server", "-fallbackfee=0.0002", "-txindex=0")
+	Eventually(t, "bitcoind up", func() bool {
+		_, err := exec.Command(filepath.Join(bin, "bitcoin-cli"), "-regtest", "-datadir="+b.dir, fmt.Sprintf("-rpcport=%d", b.port), "getblockcount").Output()
+		return err == nil
+	})
 }

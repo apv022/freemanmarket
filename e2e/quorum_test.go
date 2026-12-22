@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -17,6 +18,28 @@ func TestRegtestQuorum(t *testing.T) {
 	}
 	b := startBTC(t, bin).(*btcNet)
 	b.cli(t, "createwallet", "mediator")
+	// Kill only this test's isolated Core daemon. The test runner retains
+	// the negotiated terms and each transaction artifact across crashes.
+	crash := func() {
+		t.Helper()
+		height := b.cli(t, "getblockcount")
+		b.cli(t, "gettxoutsetinfo")
+		if err := b.process.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		b.process.Wait()
+		b.start(t)
+		if after := b.cli(t, "getblockcount"); after != height {
+			t.Fatalf("chain restart %s expected %s", after, height)
+		}
+		var loaded []string
+		decode(t, b.cli(t, "listwallets"), &loaded)
+		for _, name := range []string{"buyer", "shop", "mediator"} {
+			if !slices.Contains(loaded, name) {
+				b.cli(t, "loadwallet", name)
+			}
+		}
+	}
 	var keys []string
 	for _, name := range []string{"shop", "buyer", "mediator"} {
 		w := "-rpcwallet=" + name
@@ -26,6 +49,7 @@ func TestRegtestQuorum(t *testing.T) {
 	}
 	var dest struct{ Address, Descriptor string }
 	decode(t, b.cli(t, "createmultisig", "2", asJSON(t, keys), "bech32"), &dest)
+	crash()
 	for i, tc := range []struct{ name, first, second, pay string }{
 		{"cooperative without mediator", "shop", "buyer", "shop"},
 		{"refund after dispute", "buyer", "mediator", "buyer"},
@@ -34,6 +58,7 @@ func TestRegtestQuorum(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tx := b.cli(t, "-rpcwallet=buyer", "sendtoaddress", dest.Address, "1")
 			b.mine(t, 1)
+			crash()
 			var raw struct {
 				Vout []struct {
 					N            int
@@ -54,6 +79,7 @@ func TestRegtestQuorum(t *testing.T) {
 			in := fmt.Sprintf(`[{"txid":"%s","vout":%d}]`, tx, vout)
 			psbt := b.cli(t, "createpsbt", in, asJSON(t, map[string]float64{target: 0.9999}))
 			psbt = b.cli(t, "utxoupdatepsbt", psbt, asJSON(t, []string{dest.Descriptor}))
+			crash()
 			var partial struct {
 				Psbt     string
 				Complete bool
@@ -70,6 +96,7 @@ func TestRegtestQuorum(t *testing.T) {
 			}
 			backup := filepath.Join(t.TempDir(), "wallet.bak")
 			b.cli(t, "-rpcwallet="+tc.second, "backupwallet", backup)
+			crash()
 			restored := fmt.Sprintf("restore%d", i)
 			b.cli(t, "restorewallet", restored, backup)
 			pending, err := os.ReadFile(file)
@@ -84,9 +111,18 @@ func TestRegtestQuorum(t *testing.T) {
 			if !signed.Complete {
 				t.Fatal("second signer could not finish")
 			}
+			crash()
 			var result struct{ Hex string }
 			decode(t, b.cli(t, "finalizepsbt", signed.Psbt), &result)
-			b.cli(t, "sendrawtransaction", result.Hex)
+			txid := b.cli(t, "sendrawtransaction", result.Hex)
+			crash()
+			// The mempool need not survive a crash. Re-submit the same transaction
+			// only if absent rather than constructing a second payout.
+			var pool []string
+			decode(t, b.cli(t, "getrawmempool"), &pool)
+			if !slices.Contains(pool, txid) {
+				b.cli(t, "sendrawtransaction", result.Hex)
+			}
 			b.mine(t, 1)
 			if b.cli(t, "-rpcwallet="+tc.pay, "getreceivedbyaddress", target) != "0.99990000" {
 				t.Fatal("wrong award")
