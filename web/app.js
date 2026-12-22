@@ -73,6 +73,11 @@ function bindFavs(root, after) {
 async function viewBrowse(params) {
   const q = new URLSearchParams(params || '');
   app.innerHTML = `<h1>Browse</h1>
+  ${S.peers === 0 ? `<section class="panel onboarding" aria-labelledby="first-peer">
+    <h2 id="first-peer">Trade with someone you know</h2>
+    <p>There’s no public feed. Connect to another Freeman Market node to see each other’s listings, or post an item first.</p>
+    <div class="actions"><a class="btn primary" href="#/network">Connect to a peer</a><a class="btn" href="#/sell">List an item</a></div>
+  </section>` : ''}
   <form class="filters" id="f">
     <input class="q" name="q" placeholder="Search listings" value="${esc(q.get('q') || '')}">
     <select name="category"><option value="">Any category</option>${S.categories.map((c) => `<option ${q.get('category') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
@@ -88,7 +93,7 @@ async function viewBrowse(params) {
     history.replaceState(null, '', '#/' + (fd.toString() ? '?' + fd : ''));
     const list = await api('GET', '/api/listings?' + fd);
     const res = $('#res');
-    res.innerHTML = list.length ? list.map(card).join('') : `<div class="panel muted">No listings yet. ${S.peers ? 'Try another search.' : 'Connect to a peer on the <a href="#/network">Network</a> page to see their listings.'}</div>`;
+    res.innerHTML = list.length ? list.map(card).join('') : `<div class="panel muted">No matching listings. ${fd.size ? 'Try changing your filters.' : (S.peers ? 'New listings appear here as your peers share them.' : 'Connect or post an item to get started.')}</div>`;
     bindFavs(res);
   });
   $('#f').addEventListener('input', () => { clearTimeout(run.t); run.t = setTimeout(run, 250); });
@@ -390,15 +395,73 @@ async function viewProfile() {
 async function viewNetwork() {
   const [peers, blocks] = await Promise.all([api('GET', '/api/peers'), api('GET', '/api/blocks')]);
   app.innerHTML = `<h1>Network</h1>
-  <form id="af" class="panel"><label for="invite">Connect with an invite code</label><div class="row"><input id="invite" name="invite" placeholder="fm1:…@http://…" required><button class="primary">Connect</button></div>
-  <p class="small muted">Your invite: <span class="mono">${esc(S.invite)}</span> <button type="button" data-copy="${esc(S.invite)}">Copy</button></p></form>
+  <p class="muted">Connect directly to someone you know. Both nodes must be running and able to reach each other.</p>
+  <div class="invite-grid">
+    <section class="panel" aria-labelledby="share-invite"><h2 id="share-invite">Share your invite</h2>
+      <p class="small muted" id="share-hint">Share this privately with someone you want to trade with. It includes your node’s address and public key.</p>
+      <label for="own-invite">Your invite code</label><input class="mono" id="own-invite" value="${esc(S.invite)}" readonly aria-describedby="share-hint">
+      <div class="actions"><button type="button" id="copy-invite">Copy invite</button></div>
+      <p class="small" id="copy-result" role="status"></p>
+    </section>
+    <form id="af" class="panel" aria-labelledby="connect-invite"><h2 id="connect-invite">Connect with an invite</h2>
+      <label for="invite">Their invite code</label>
+      <input class="mono" id="invite" name="invite" placeholder="fm1:…@http://…" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="connect-hint" required>
+      <p class="small muted" id="connect-hint">Paste the complete code. If their address starts with localhost or 127.0.0.1, it will only work on their computer. Ask them for an address you can reach.</p>
+      <div class="actions"><button type="submit" class="primary">Connect</button></div>
+      <p class="small" id="connect-result" role="alert"></p>
+    </form>
+  </div>
   <div class="panel"><b>Discovery</b> <span class="small muted">(off unless you turn it on)</span><div>
     <label class="inline"><input type="checkbox" id="disc" ${S.settings.discoverable ? 'checked' : ''}> Let peers share my address with their peers</label>
     <label class="inline"><input type="checkbox" id="find" ${S.settings.find_peers ? 'checked' : ''}> Connect to discoverable peers my peers know</label></div></div>
   <div class="panel"><div class="row between"><b>Peers (${peers.length})</b><button id="sync">Sync now</button></div>
-  ${peers.length ? `<table><tr><th>Peer</th><th>Address</th><th>Last sync</th><th></th></tr>${peers.map((p) => `<tr><td>${esc(p.name || '?')}<div class="small mono muted">${esc(p.short)}</div></td><td class="mono">${esc(p.endpoint)}<div class="small muted">${esc(p.source)}${p.discoverable ? ' · discoverable' : ''}</div></td><td class="small">${p.last_err ? `<span class="muted">${esc(p.last_err)}</span>` : ago(p.last_ok)}</td><td><button data-rm="${esc(p.endpoint)}">Remove</button></td></tr>`).join('')}</table>` : '<p class="muted">No peers yet.</p>'}</div>
+  ${peers.length ? `<ul class="peer-list">${peers.map((p) => `<li class="peer-card"><div>
+      <strong>${esc(p.name || 'Unnamed peer')}</strong><span class="small muted"> · ${esc(p.short)}</span>
+      <div class="mono">${esc(p.endpoint)}</div>
+      <div class="small muted">${p.last_err ? `Couldn’t sync: ${esc(p.last_err)}` : (p.last_ok ? `Last contact ${ago(p.last_ok)}` : 'Waiting for first contact')}${p.discoverable ? ' · discoverable' : ''}</div>
+    </div><button type="button" data-rm="${esc(p.endpoint)}">Remove<span class="sr-only"> ${esc(p.name || 'peer')}</span></button></li>`).join('')}</ul>` : '<p class="muted">No peers yet. Share your invite or enter one above.</p>'}</div>
   <div class="panel"><b>Blocked sellers (${blocks.length})</b>${blocks.length ? `<table>${blocks.map((b) => `<tr><td>${esc(b.name || '?')}<div class="small mono muted">${esc(b.pub)}</div></td><td class="small muted">${esc(b.reason)}</td><td><button data-unblock="${b.pub}">Unblock</button></td></tr>`).join('')}</table>` : '<p class="small muted">Nobody blocked.</p>'}</div>`;
-  $('#af').addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/api/peers', { invite: e.target.invite.value }); toast('Connected'); await refreshState(); route(); }));
+  $('#copy-invite').addEventListener('click', async () => {
+    const field = $('#own-invite');
+    const result = $('#copy-result');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      result.textContent = 'Invite copied.';
+    } catch {
+      field.focus(); field.select();
+      result.textContent = 'Invite selected. Copy it with your browser or keyboard.';
+    }
+  });
+  $('#af').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget, field = $('#invite'), result = $('#connect-result');
+    const button = f.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    const invite = field.value.trim();
+    result.textContent = '';
+    field.removeAttribute('aria-invalid');
+    if (!/^fm1:[^@\s]+@https?:\/\/\S+$/.test(invite)) {
+      field.setAttribute('aria-invalid', 'true');
+      result.textContent = 'Paste the full invite code, including fm1: and the address.';
+      field.focus();
+      return;
+    }
+    button.disabled = true;
+    button.textContent = 'Connecting…';
+    result.textContent = 'Contacting the other node…';
+    try {
+      await api('POST', '/api/peers', { invite });
+    } catch (error) {
+      result.textContent = 'Could not connect. ' + error.message;
+      field.focus();
+      return;
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Connect';
+    }
+    await route();
+    if (location.hash === '#/network') toast('Peer connected. Listings will appear as they sync.');
+  });
   $('#sync').addEventListener('click', guard(async () => { await api('POST', '/api/sync'); toast('Synced'); route(); }));
   $('#disc').addEventListener('change', guard(async (e) => { await api('PUT', '/api/settings', { discoverable: e.target.checked }); await refreshState(); }));
   $('#find').addEventListener('change', guard(async (e) => { await api('PUT', '/api/settings', { find_peers: e.target.checked }); await refreshState(); }));
