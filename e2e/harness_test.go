@@ -50,22 +50,23 @@ func freePort(t *testing.T) int {
 
 // Peer is one running node.
 type Peer struct {
-	t       *testing.T
-	Name    string
-	Data    string
-	UIPort  int
-	P2PPort int
-	cmd     *exec.Cmd
-	UI      string
-	P2P     string
-	Pub     string
-	Invite  string
-	token   string
-	log     *bytes.Buffer
+	t        *testing.T
+	Name     string
+	Data     string
+	UIPort   int
+	ShopPort int
+	P2PPort  int
+	cmd      *exec.Cmd
+	UI       string
+	P2P      string
+	Pub      string
+	Invite   string
+	token    string
+	log      *bytes.Buffer
 }
 
 func NewPeer(t *testing.T, name string) *Peer {
-	p := &Peer{t: t, Name: name, Data: t.TempDir(), UIPort: freePort(t), P2PPort: freePort(t)}
+	p := &Peer{t: t, Name: name, Data: t.TempDir(), UIPort: freePort(t), ShopPort: freePort(t), P2PPort: freePort(t)}
 	p.Start()
 	t.Cleanup(p.Stop)
 	return p
@@ -76,7 +77,7 @@ var lineRe = regexp.MustCompile(`^\s+(UI|peers|key|invite):\s+(\S+)`)
 func (p *Peer) Start() {
 	p.log = &bytes.Buffer{}
 	p.cmd = exec.Command(binPath, "-data", p.Data, "-name", p.Name,
-		"-ui", fmt.Sprintf("127.0.0.1:%d", p.UIPort), "-p2p", fmt.Sprintf("127.0.0.1:%d", p.P2PPort), "-sync", "1s")
+		"-shop", fmt.Sprintf("127.0.0.1:%d", p.ShopPort), "-ui", fmt.Sprintf("127.0.0.1:%d", p.UIPort), "-p2p", fmt.Sprintf("127.0.0.1:%d", p.P2PPort), "-sync", "1s")
 	out, _ := p.cmd.StdoutPipe()
 	p.cmd.Stderr = p.log
 	if err := p.cmd.Start(); err != nil {

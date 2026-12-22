@@ -16,8 +16,9 @@ import (
 
 // A match is a payment the seller's wallet sees for a request's address and exact amount.
 type match struct {
-	ID    string
-	Confs int
+	Amount uint64
+	ID     string
+	Confs  int
 }
 
 // findMatches asks the seller's own wallet or node, read-only, for incoming payments to the
@@ -101,16 +102,19 @@ func btcMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, e
 	if resp.Error != nil {
 		return nil, 0, errors.New("bitcoind: " + resp.Error.Message)
 	}
+	if p.Amount == 0 && len(resp.Result) >= 1000 {
+		return nil, 0, errors.New("wallet history incomplete")
+	}
 	var out []match
 	for _, t := range resp.Result {
 		if t.Category != "receive" || t.Address != p.Address {
 			continue
 		}
 		amt, err := ParseAmount(t.Amount.String(), 8)
-		if err != nil || amt != p.Amount {
+		if err != nil || (p.Amount != 0 && amt != p.Amount) {
 			continue
 		}
-		out = append(out, match{ID: fmt.Sprintf("%s:%d", t.TxID, t.Vout), Confs: t.Confirmations})
+		out = append(out, match{Amount: amt, ID: fmt.Sprintf("%s:%d", t.TxID, t.Vout), Confs: t.Confirmations})
 	}
 	return out, 0, nil
 }
@@ -122,8 +126,10 @@ func xmrMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, e
 		Address       string `json:"address"`
 		Confirmations int    `json:"confirmations"`
 	}
-	var refresh struct{}
-	rpcPost(ctx, strings.TrimRight(v.URL, "/")+"/json_rpc", v.User, v.Password, map[string]any{"jsonrpc": "2.0", "id": "0", "method": "refresh"}, &refresh)
+	var refresh struct{ Error any }
+	if err := rpcPost(ctx, strings.TrimRight(v.URL, "/")+"/json_rpc", v.User, v.Password, map[string]any{"jsonrpc": "2.0", "id": "0", "method": "refresh"}, &refresh); err != nil || refresh.Error != nil {
+		return nil, 0, errors.New("wallet refresh failed")
+	}
 	var resp struct {
 		Result struct {
 			In   []tr `json:"in"`
@@ -142,8 +148,8 @@ func xmrMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, e
 	}
 	var out []match
 	for _, t := range append(resp.Result.In, resp.Result.Pool...) {
-		if t.Address == p.Address && t.Amount == p.Amount {
-			out = append(out, match{ID: t.TxID, Confs: t.Confirmations})
+		if t.Address == p.Address && (p.Amount == 0 || t.Amount == p.Amount) {
+			out = append(out, match{Amount: t.Amount, ID: t.TxID, Confs: t.Confirmations})
 		}
 	}
 	return out, 0, nil

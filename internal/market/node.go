@@ -25,6 +25,7 @@ import (
 // Config is how a node starts.
 type Config struct {
 	DataDir      string
+	ShopAddr     string
 	UIAddr       string        // local UI and API, loopback only
 	P2PAddr      string        // where peers connect
 	Advertise    string        // endpoint published in the profile (defaults to http://P2PAddr)
@@ -43,13 +44,14 @@ type Node struct {
 	token  string
 	logf   func(string, ...any)
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	kick   chan struct{}
-	srv    []*http.Server
-	UIURL  string
-	P2PURL string
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	kick    chan struct{}
+	srv     []*http.Server
+	ShopURL string
+	UIURL   string
+	P2PURL  string
 }
 
 // NewNode opens (or creates) the data directory.
@@ -173,6 +175,9 @@ func (n *Node) saveOwnListing(id string, edit func(o *OwnListing) error) (*OwnLi
 			}
 			o = &OwnListing{ID: randomID(12), Body: ListingBody{Status: StatusAvailable, Created: n.now()}}
 		}
+		if strings.HasPrefix(o.Reserved, "shop/") {
+			return false, errors.New("finish the shop order first")
+		}
 		next := *o
 		next.Body.Photos = append([]string(nil), o.Body.Photos...)
 		next.Body.Accepts = append([]string(nil), o.Body.Accepts...)
@@ -225,6 +230,9 @@ func (n *Node) deleteOwnListing(id string) error {
 		o, ok := st.Own[id]
 		if !ok {
 			return false, errNotFound
+		}
+		if strings.HasPrefix(o.Reserved, "shop/") {
+			return false, errors.New("finish the shop order first")
 		}
 		d, err := SignDoc(n.id, KindListing, id, o.Rev+1, ListingBody{Status: StatusDeleted})
 		if err != nil {

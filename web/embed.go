@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-//go:embed index.html app.js style.css logo.svg favicon.svg
+//go:embed shop.html shop.js shop.css index.html app.js style.css logo.svg favicon.svg
 var files embed.FS
 
 // Index returns the page with the per-run API token filled in.
