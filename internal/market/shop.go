@@ -17,11 +17,12 @@ import (
 // Order is private to this host. The ID is a hash of a browser-generated
 // capability, never a credential that can be used to read the order.
 type Order struct {
-	ID, Item, State             string
-	Quantity, Stars             int
-	Tracking, Before, Proposal  string
-	ProposedBySeller, Inspected bool
-	Delivery                    []byte `json:"delivery,omitempty"`
+	ID, Item, State                                        string
+	Quantity, Stars                                        int
+	Tracking, Before, Proposal                             string
+	ProposedBySeller, Inspected                            bool
+	ReturnClaim, Returned, RefundClaim, RefundAcknowledged bool
+	Delivery                                               []byte `json:"delivery,omitempty"`
 
 	Version, Revision uint64
 	Offer             ListingBody
@@ -323,7 +324,40 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 		}
 		o.Before = o.State
 		o.State = "disputed"
+	case "return", "returned", "refund", "refund_received":
+		if o.State != "disputed" || o.Invoice == nil {
+			return wrongStep
+		}
+		switch c.Action {
+		case "return":
+			if owner || o.Before != "seller reports handoff" || o.ReturnClaim {
+				return wrongStep
+			}
+			o.ReturnClaim = true
+		case "returned":
+			if !owner || !o.ReturnClaim || o.Returned {
+				return wrongStep
+			}
+			o.Returned = true
+		case "refund":
+			if !owner || o.RefundClaim {
+				return wrongStep
+			}
+			o.RefundClaim = true
+		case "refund_received":
+			if owner || !o.RefundClaim || o.RefundAcknowledged {
+				return wrongStep
+			}
+			o.RefundAcknowledged = true
+		}
+		o.Proposal = ""
 	case "resume", "end":
+		if c.Action == "resume" && (o.RefundClaim || o.ReturnClaim) {
+			return wrongStep
+		}
+		if c.Action == "end" && o.Invoice != nil && (o.Invoice.Status == "depth reached" || o.RefundClaim) && !o.RefundAcknowledged {
+			return errors.New("buyer must acknowledge the refund first")
+		}
 		if o.State != "disputed" {
 			return wrongStep
 		}
@@ -332,7 +366,13 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 			o.ProposedBySeller = owner
 		} else {
 			if c.Action == "end" {
-				if err := n.hold(s, o, StatusAvailable); err != nil {
+				// A lost parcel cannot go back on the shelf. Only restock a
+				// dispatched item once its return is acknowledged by the seller.
+				status := StatusAvailable
+				if o.Before == "seller reports handoff" && !o.Returned {
+					status = StatusSold
+				}
+				if err := n.hold(s, o, status); err != nil {
 					return err
 				}
 				o.State = "canceled"

@@ -120,3 +120,40 @@ func TestSellerDisputeRecovery(t *testing.T) {
 }
 
 func safelySave(n *Node) error { return n.store.Do(func(s *State) (bool, error) { return true, nil }) }
+
+func TestRefundRequiresBothPeople(t *testing.T) {
+	n, err := NewNode(Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, returned := range []bool{false, true} {
+		s := newState()
+		id := randomID(8)
+		b := ListingBody{Mode: "ship", Terms: "Canada", Status: StatusReserved, Title: "Desk", Category: "home", Price: "25", Area: "Surrey", Condition: "good"}
+		s.Own[id] = &OwnListing{ID: id, Body: b, Rev: 2}
+		o := &Order{ID: "abc", Item: id, State: "seller reports handoff", Offer: b, Quantity: 1, Invoice: &Invoice{Status: "depth reached"}}
+		s.Orders[o.ID] = o
+		step := func(act string, seller, valid bool) {
+			t.Helper()
+			if (n.move(s, o, change{Action: act}, seller, nil) == nil) != valid {
+				t.Fatalf("unexpected decision for %s", act)
+			}
+		}
+		step("dispute", false, true)
+		step("end", true, false)
+		if returned {
+			step("return", false, true)
+			step("returned", true, true)
+		}
+		step("refund", true, true)
+		step("refund_received", true, false)
+		step("end", true, false)
+		step("refund_received", false, true)
+		step("resume", true, false)
+		step("end", false, true)
+		step("end", true, true)
+		if o.State != "canceled" || (s.Own[id].Body.Stock == 1) != returned {
+			t.Fatal("return stock mismatch")
+		}
+	}
+}

@@ -58,6 +58,15 @@ func (n *Node) boardAdmin(w http.ResponseWriter, r *http.Request) {
 		switch input.Action {
 		case "add":
 			d := input.Offer
+			// Browser JSON.stringify preserves field order but unescapes HTML.
+			// Restore the encoding used by SignDoc before checking the signature.
+			if d != nil {
+				b, err := json.Marshal(d.Body)
+				if err != nil {
+					return false, err
+				}
+				d.Body = b
+			}
 			if d == nil || d.Kind != KindListing || d.Verify() != nil || listingStatus(d) != StatusAvailable || !shopOrigin(input.Link) {
 				return false, errors.New("choose a signed available offer and a shop origin without a path")
 			}

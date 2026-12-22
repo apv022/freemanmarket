@@ -80,7 +80,9 @@ function order(o) {
     ${open&&!shipping&&!ready?(seller?'<p>Wait for the buyer to inspect the item.</p>':button('inspect','I inspected the item')):''}
     ${dispute?`<div class="note">Order paused. Discuss the problem here. Both must agree to proceed or cancel. No funds are held or returned by Freeman.
       ${o.Proposal?`<p>${o.ProposedBySeller?'Seller':'Buyer'} proposes to ${o.Proposal==='end'?'cancel':'resume'}.</p>`:''}
-      ${button('resume','Agree to resume')}${button('end','Agree to cancel')}</div>`:''}
+      ${o.Before==='seller reports handoff'?o.Returned?'Seller acknowledges return.':o.ReturnClaim?`Buyer reports return. ${seller?button('returned','I got the item back'):''}`:!seller?button('return','I returned the item'):'' : ''}
+      ${p?o.RefundAcknowledged?'Buyer acknowledges refund.':o.RefundClaim?`Seller reports refund. ${!seller?button('refund_received','I got the refund'):''}`:seller?button('refund','I sent a refund separately'):'' : ''}
+      ${!o.ReturnClaim&&!o.RefundClaim?button('resume','Agree to resume'):''}${button('end','Agree to cancel')}</div>`:''}
     ${o.State==='complete'&&!seller&&!o.Stars?'<form data-act="review"><label>Rate this order<select name="Stars"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label><p>Contributes to the shop average. The seller sees this rating.</p><button>Leave feedback</button></form>':''}
     ${o.Stars?`<p id="review">Feedback · ${o.Stars} / 5</p>`:''}
     ${pay}

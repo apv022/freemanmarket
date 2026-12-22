@@ -10,3 +10,4 @@
 - [ ] External gates remain closed. No live funds, wallet signing, escrow, release or real customer data.
 - [x] Seller-side regtest split, late, extra and rollback checks with restored marketplace data. Monero incoming-only recovery tested. Atomic stock rollback on failed order save. Guest browser accessibility tree assertions and pilot log cleanup.
 - [ ] Do not infer real-world readiness. Still need physical devices, assistive technology validation, production wallet least-privilege enforcement and recovery/crash matrix for every phase.
+- [x] Buyer and seller return/refund statements, guard against restocking an undelivered parcel. Test acknowledgement and cancellation roles.
