@@ -5,19 +5,42 @@ const chromium = require('@sparticuz/chromium');
 const puppeteer = require('puppeteer-core');
 const A = 'http://127.0.0.1:7420', B = 'http://127.0.0.1:7430';
 const errors = [];
+const manualPair = process.env.FM_DEMO_UNPAIRED === '1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args: chromium.args, headless: true });
-  const page = async (base) => {
+  const system = process.env.FM_CHROMIUM;
+  const browser = await puppeteer.launch({ executablePath: system || await chromium.executablePath(), args: system ? ['--no-sandbox'] : chromium.args, headless: true });
+  const page = async (base, mobile = false) => {
     const p = await browser.newPage();
-    await p.setViewport({ width: 1100, height: 900 });
+    await p.setViewport(mobile ? { width: 390, height: 844, isMobile: true, hasTouch: true } : { width: 1100, height: 900 });
     p.on('pageerror', (e) => errors.push(base + ' pageerror: ' + e.message));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(base + ' console: ' + m.text()); });
     await p.goto(base + '/', { waitUntil: 'networkidle0' });
     return p;
   };
-  const a = await page(A), b = await page(B);
+  const a = await page(A), b = await page(B, manualPair);
   const go = async (p, h) => { await p.evaluate((h) => { location.hash = h; }, h); await sleep(600); };
+  if (manualPair) {
+    await b.waitForSelector('.onboarding');
+    await b.screenshot({ path: require('path').join(__dirname, 'shots', '0-bob-start.png') });
+    await b.click('.onboarding a.primary');
+    await b.waitForSelector('#invite');
+    await b.type('#invite', 'not an invite');
+    await b.click('#af button.primary');
+    await b.waitForFunction(() => document.querySelector('#invite').getAttribute('aria-invalid') === 'true' && document.querySelector('#connect-result').textContent.includes('full invite'));
+    await go(a, '#/network');
+    await a.waitForSelector('#own-invite');
+    const invite = await a.$eval('#own-invite', (x) => x.value);
+    await b.$eval('#invite', (x) => { x.value = ''; });
+    await b.type('#invite', invite);
+    await b.click('#af button.primary');
+    await b.waitForFunction(() => document.querySelector('.peer-list')?.textContent.includes('Alice'));
+    const fits = await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    if (!fits) throw new Error('Network overflows at phone width');
+    const discoveryOff = await b.$eval('#disc', (x) => !x.checked) && await b.$eval('#find', (x) => !x.checked);
+    if (!discoveryOff) throw new Error('Pairing changed discovery defaults');
+    await b.screenshot({ path: require('path').join(__dirname, 'shots', '0-bob-connected.png'), fullPage: true });
+  }
   // Alice lists a bike with a photo
   await go(a, '#/sell');
   await a.type('#title', 'Commuter bike');
