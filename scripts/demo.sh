@@ -18,7 +18,9 @@ while ! grep -q "invite:" demo/alice.log 2>/dev/null; do
 	sleep 0.2
 done
 INVITE=$(sed -n 's/^ *invite: *//p' demo/alice.log)
-"$BIN" -data demo/bob -name Bob -ui 127.0.0.1:7430 -p2p 127.0.0.1:7431 -connect "$INVITE" > demo/bob.log 2>&1 &
+set -- "$BIN" -data demo/bob -name Bob -ui 127.0.0.1:7430 -p2p 127.0.0.1:7431
+[ "${FM_DEMO_UNPAIRED:-0}" = 1 ] || set -- "$@" -connect "$INVITE"
+"$@" > demo/bob.log 2>&1 &
 BOB=$!
 sleep 1
 echo "Freeman Market demo (test networks only, no real payments)"

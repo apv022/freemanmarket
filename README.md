@@ -89,6 +89,11 @@ a restart of both, that a peer can't edit or delete someone else's listing (thro
 pushing a forged signed copy), that archived and deleted listings stay gone after a peer
 reconnects, and blocking.
 
+To test the first-run invite flow instead of pairing on startup, use a fresh demo directory
+and run `FM_DEMO_UNPAIRED=1 sh scripts/demo.sh`. Copy Alice’s invite from **Network** and
+paste it into Bob’s **Network** page. The optional browser smoke test exercises this flow
+when started with the same environment flag.
+
 The payment test runs each currency on its own regtest. Point it at the wallet binaries:
 
 ```sh

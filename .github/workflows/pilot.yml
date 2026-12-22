@@ -1,0 +1,49 @@
+name: Local marketplace pilot
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  peer-and-phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: e2e/ui/package-lock.json
+      - name: Pair two nodes and trade through the phone UI
+        env:
+          FM_DEMO_UNPAIRED: '1'
+        run: |
+          set -eu
+          sh scripts/build.sh
+          sh scripts/demo.sh > /tmp/freeman-pilot.log 2>&1 &
+          demo=$!
+          trap 'kill "$demo" 2>/dev/null || true' EXIT
+          for port in 7420 7430; do
+            curl --fail --silent --output /dev/null --retry 10 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$port/"
+          done
+          inittest() { cd e2e/ui && npm ci && npm run smoke; }
+          inittest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pilot-browser-evidence
+          if-no-files-found: ignore
+          path: |
+            e2e/ui/shots/
+            /tmp/freeman-pilot.log
