@@ -79,10 +79,14 @@ func NewPeer(t *testing.T, name string) *Peer {
 
 var lineRe = regexp.MustCompile(`^\s+(UI|peers|key|invite):\s+(\S+)`)
 
-func (p *Peer) Start() {
+func (p *Peer) Start() { p.startBinary("") }
+func (p *Peer) startBinary(pilot string) {
 	p.log = &bytes.Buffer{}
 	p.cmd = exec.Command(binPath, "-sol-orders", p.SolOrders, "-sol-connection", p.SolFile, "-data", p.Data, "-name", p.Name,
 		"-shop", fmt.Sprintf("127.0.0.1:%d", p.ShopPort), "-ui", fmt.Sprintf("127.0.0.1:%d", p.UIPort), "-p2p", fmt.Sprintf("127.0.0.1:%d", p.P2PPort), "-sync", "1s")
+	if pilot != "" {
+		p.cmd = exec.Command(pilot, "-data", p.Data, "-name", p.Name, "-ui", fmt.Sprintf("127.0.0.1:%d", p.UIPort), "-p2p", fmt.Sprintf("127.0.0.1:%d", p.P2PPort))
+	}
 	out, _ := p.cmd.StdoutPipe()
 	p.cmd.Stderr = p.log
 	if err := p.cmd.Start(); err != nil {

@@ -18,3 +18,4 @@
 - [x] Device orders view with mobile accept, connection state, private chat and expired or declined requests. Guest form warns about linked devices.
 - [x] Removed wallet logins and RPC paths from Market. Private address-scoped receipt reader. Tested Core watch-only descriptor, method restrictions, fresh Monero incoming-only recovery and both regtests. Manual Core script exercised. The shared test account is not a production isolation boundary.
 - [x] Buyer inspection decline, safer invoice cancellation and separate Core refund journey through both browsers. A disputed transfer needs buyer refund acknowledgment and agreement. Disputed unshipped orders with no transfer require a fresh empty check to cancel.
+- [x] Upgrade a copy created by the actual 0656c88 pilot, decline after inspection in Chromium, restore again on a clean directory and verify inventory, identity, canceled order and untouched backup.

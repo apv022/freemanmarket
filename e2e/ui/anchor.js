@@ -35,6 +35,20 @@ const assert=require('node:assert/strict');
    await p.locator('a.line').click(); await p.waitForSelector('#reply');
    await layout(p); await p.click('[data-remote=accept]');
    await p.waitForFunction(()=>document.body.innerText.includes('Waiting for Anchor')||document.body.innerText.includes('Applied by Anchor'));
+  }else if(mode==='upgrade'){
+   const buyer=await open(first,360),seller=await open(second+'/static/shop.html',1280);
+   await buyer.locator('.item').click();
+   await buyer.locator('[data-act=ask] textarea').fill('Checking at noon');
+   await buyer.click('[data-act=ask] button');await buyer.waitForSelector('[data-act=message]');
+   await seller.reload();await seller.locator('.line').click();
+   await seller.locator('[data-do=accept]').click();
+   await seller.waitForSelector('[data-do=dispute]');
+   assert.equal(await seller.$('[data-act=quote]'),null);
+   await buyer.reload();await buyer.locator('[data-do=decline_inspection]').click();
+   await buyer.waitForFunction(()=>document.querySelector('#stage')?.textContent==='canceled');
+   assert.equal(await buyer.$('#destination'),null);
+   await seller.reload();await seller.waitForFunction(()=>document.querySelector('#stage')?.textContent==='canceled');
+   await layout(buyer);await layout(seller);
  }else if(mode==='stranger'){
    const buyer=await open(first+'/#board',360);
    await buyer.locator('.panel a').click();
