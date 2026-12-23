@@ -13,9 +13,22 @@ export function renderInPersonView(container, app) {
   let checking = false;
   let planBInvoice = null;
   let destroyed = false;
+  let wakeLock = null;
+
+  async function acquireWakeLock() {
+    if (destroyed || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+    } catch { /* optional browser capability */ }
+  }
+  const onVis = () => { if (document.visibilityState === 'visible') acquireWakeLock(); };
+  document.addEventListener('visibilitychange', onVis);
+  acquireWakeLock();
 
   const cleanup = () => {
     destroyed = true;
+    document.removeEventListener('visibilitychange', onVis);
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     unsub();
   };
 
@@ -172,7 +185,7 @@ export function renderInPersonView(container, app) {
       ),
       el('p', { class: 'small muted' }, app.inPersonState.qrMode === 'wallet'
         ? t('inperson.planBHint')
-        : 'Point any iPhone camera at this QR code—opens straight in Safari with no install.'),
+        : 'Point any iPhone or Android camera at this QR code—opens straight in the browser with no install.'),
       el('div', { class: 'actions' },
         el('button', { type: 'button', class: 'small', dataset: { testid: 'copy-share-url' }, onClick: () => copyText(shareUrl) }, 'Copy buyer link'),
         el('button', {

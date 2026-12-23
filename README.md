@@ -1,6 +1,6 @@
 # Freeman Market
 
-Peer-to-peer marketplace on Nostr. Scan a QR code on any iPhone, see the item and price, tap **Pay**, and watch both phones turn **Paid** — with no middleman, no account, no app store, and no custody.
+Peer-to-peer marketplace on Nostr. Scan a QR code on any iPhone or Android phone, see the item and price, tap **Pay**, and watch both phones turn **Paid** — with no middleman, no account, no app store, and no custody.
 
 **Payments are direct and final.** Money goes straight from the buyer's own external wallet (Bitcoin Lightning, Bitcoin on-chain, or Monero) to the seller's wallet. There is **no refund button, no escrow, and no custody**. Freeman Market never asks for wallet seeds and refuses any wallet connection that can spend. Meet in person and inspect before paying, or only send what you can afford to lose. Automated tests use regtest, signet, stagenet, or fakes only.
 
@@ -12,7 +12,7 @@ Static HTML/CSS/JS PWA with zero required server, zero third-party CDNs, strict 
 cd app
 npm ci --ignore-scripts
 npm run build        # emits app/dist + SHA-256 BUILD_HASH.json (<100 KB gzip first load)
-npm test             # unit + crypto vectors + Shopstr interop + 2-relay chaos + Chromium & WebKit iPhone E2E
+npm test             # unit + crypto vectors + Shopstr interop + 2-relay chaos + Chromium (iPhone & Android) & WebKit E2E
 ```
 
 Host `app/dist/` on any static HTTPS server (or serve locally to test), open **Sell in person**, and follow [the January 3 demo playbook](docs/DEMO.md). See [the Nostr architecture plan](docs/NOSTR_PLAN.md) for event schemas, payment flows, threat model, and sovereignty controls (bring-your-own relay hints & zero-relay signed listing links).

@@ -124,16 +124,30 @@ export function renderIdentityView(container, app) {
         }, t('identity.nip07Btn')),
         el('button', {
           type: 'button',
+          dataset: { testid: 'nostrconnect-btn' },
           onClick: () => {
-            nostrConnectSession = buildNostrConnectSession({ relays: app.settings.relays, url: location.origin });
+            const session = buildNostrConnectSession({ relays: app.settings.relays, url: location.origin });
+            nostrConnectSession = session;
             render();
+            app.identity.connectNip46NostrConnect(session, app.pool)
+              .then((rec) => {
+                if (nostrConnectSession !== session) return;
+                nostrConnectSession = null;
+                app.restartDmSubscription();
+                showToast(`Connected mobile signer: ${rec.npub.slice(0, 14)}…`);
+                render();
+              })
+              .catch((err) => {
+                if (nostrConnectSession === session) showToast(err.message, true);
+              });
           },
         }, t('identity.nip46GenerateBtn'))
       ),
       nostrConnectSession
         ? el('div', { class: 'qr-stage' },
           el('div', { class: 'qr-box' }, trustedSvg(renderQrSvg(nostrConnectSession.uri, { label: 'Nostr Connect QR' }))),
-          el('a', { class: 'btn small', href: nostrConnectSession.uri }, 'Open signer app'),
+          el('p', { class: 'small muted' }, 'Tap Open signer app (works with Amber on Android and NIP-46 signers on iPhone) or scan this QR. Waiting for approval…'),
+          el('a', { class: 'btn primary small', href: nostrConnectSession.uri }, 'Open signer app'),
           el('button', { type: 'button', class: 'small', onClick: () => copyText(nostrConnectSession.uri) }, 'Copy nostrconnect:// link')
         )
         : null,

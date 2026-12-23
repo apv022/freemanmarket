@@ -197,7 +197,8 @@ a:hover { text-decoration-thickness: 2px; }
   }
   .brand { padding: 0 4px; }
   .top .more { display: flex; justify-self: end; width: 44px; min-height: 44px; padding: 0; }
-  #appearance, .top nav { grid-column: 1 / -1; }
+  #appearance, .top nav, .install-btn { grid-column: 1 / -1; }
+  .install-btn { width: 100%; }
   .top:not(.expanded) :is(nav, #appearance) { display: none; }
   .top.expanded nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .top.expanded nav a { margin: 0; padding: 10px; gap: 8px; font-size: 0.9rem; }

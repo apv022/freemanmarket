@@ -256,7 +256,31 @@ def run_suite_for_engine(p, engine_name, relay_url, harness):
         buyer.keyboard.press("Escape")
         assert buyer.locator('#menu-toggle').get_attribute("aria-expanded") == "false"
 
-        print(f"PASSED {engine_name}: Pen demo, NWC spend-refusal, BTC xprv-refusal, reload/resume, shipping+address erase, Monero lazy-load, NIP-49 backup, XSS, 320px dark/light keyboard!")
+        # --- 9. Android Chrome specifics: 360x800 touch viewport, beforeinstallprompt Install button & Amber nostrconnect:// ---
+        if engine_name == "chromium":
+            android_ctx = browser.new_context(
+                viewport={"width": 360, "height": 800},
+                is_mobile=True,
+                has_touch=True,
+                user_agent="Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+            )
+            ap = android_ctx.new_page()
+            ap.goto(app_url + "#/identity")
+            ap.locator('[data-testid="nostrconnect-btn"]').wait_for(state="visible", timeout=5000)
+            ap.locator('[data-testid="nostrconnect-btn"]').click()
+            signer_href = ap.locator('a', has_text="Open signer app").get_attribute("href")
+            assert signer_href and signer_href.startswith("nostrconnect://"), f"Bad nostrconnect URI: {signer_href}"
+            # Verify Android beforeinstallprompt reveals the Install app button
+            ap.evaluate("""() => {
+                const ev = new Event('beforeinstallprompt');
+                ev.prompt = () => {};
+                ev.userChoice = Promise.resolve({ outcome: 'accepted' });
+                window.dispatchEvent(ev);
+            }""")
+            assert ap.locator('[data-testid="install-pwa-btn"]').is_visible(), "Android Install app button should appear on beforeinstallprompt"
+            android_ctx.close()
+
+        print(f"PASSED {engine_name}: Pen demo, NWC spend-refusal, BTC xprv-refusal, reload/resume, shipping+address erase, Monero lazy-load, NIP-49 backup, XSS, 320px dark/light keyboard" + (" + Android Chrome PWA/Amber!" if engine_name == "chromium" else "!"))
     finally:
         browser.close()
 
@@ -281,7 +305,7 @@ def main():
                             proc.wait(timeout=3)
                         except Exception:
                             proc.kill()
-    print("\nALL CHROMIUM + WEBKIT iPHONE E2E TESTS PASSED!")
+    print("\nALL CHROMIUM (DESKTOP/ANDROID) + WEBKIT (iPHONE) E2E TESTS PASSED!")
 
 
 if __name__ == "__main__":

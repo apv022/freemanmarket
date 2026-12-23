@@ -207,3 +207,70 @@ test('Trust facts ignore self-reviews, support WoT + newcomer discovery, and che
   assert.equal(filterListingsForFeed([newcomer], { wotOnly: true }).length, 0);
   assert.equal(filterListingsForFeed([newcomer], { mutedPubkeys: new Set([sellerPk]) }).length, 0);
 });
+
+test('NIP-46 client-initiated nostrconnect:// (Amber/Android): rejects wrong secret, completes valid handshake', async () => {
+  const { buildNostrConnectSession, Nip46Signer } = await import('../../src/domain/identity.js');
+  const session = buildNostrConnectSession({ relays: ['ws://127.0.0.1:9999'], name: 'Freeman Market' });
+  assert.ok(session.uri.startsWith(`nostrconnect://${session.clientPubkey}?`));
+  assert.ok(session.uri.includes(`secret=${session.secret}`));
+
+  const remoteSk = generateSecretKey();
+  const remotePk = getPublicKey(remoteSk);
+  const attackerSk = generateSecretKey();
+  const userPk = getPublicKey(generateSecretKey());
+
+  // Lightweight in-memory mock pool dispatching kind:24133 events
+  const subs = [];
+  const mockPool = {
+    subscribe(_filters, { onEvent }) {
+      subs.push(onEvent);
+      return { close: () => {} };
+    },
+    async publish(ev) {
+      // Simulate Amber responding to get_public_key
+      const plain = JSON.parse((await import('../../src/core/crypto.js')).nip44Decrypt(ev.content, remoteSk, ev.pubkey));
+      if (plain.method === 'get_public_key') {
+        const resp = finalizeEvent({
+          kind: 24133,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [['p', ev.pubkey]],
+          content: nip44Encrypt(JSON.stringify({ id: plain.id, result: userPk }), remoteSk, ev.pubkey),
+        }, remoteSk);
+        setTimeout(() => subs.forEach((fn) => fn(resp)), 5);
+      }
+      return { ok: true, accepted: 1, total: 1 };
+    },
+  };
+
+  const signer = new Nip46Signer({
+    clientSkHex: session.clientSkHex,
+    remotePubkey: null,
+    relays: session.relays,
+    pool: mockPool,
+  });
+
+  const waitPromise = signer.waitForNostrConnectResponse(session.secret, 2000);
+  // 1. Attacker sends spoofed connect response with WRONG secret -> MUST be ignored!
+  const spoofEv = finalizeEvent({
+    kind: 24133,
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [['p', session.clientPubkey]],
+    content: nip44Encrypt(JSON.stringify({ id: '1', result: 'wrong-secret' }), attackerSk, session.clientPubkey),
+  }, attackerSk);
+  subs.forEach((fn) => fn(spoofEv));
+
+  // 2. Real Amber signer returns exact session.secret -> accepted & fetches userPubkey!
+  const realEv = finalizeEvent({
+    kind: 24133,
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [['p', session.clientPubkey]],
+    content: nip44Encrypt(JSON.stringify({ id: '2', result: session.secret }), remoteSk, session.clientPubkey),
+  }, remoteSk);
+  subs.forEach((fn) => fn(realEv));
+
+  const resolvedUserPk = await waitPromise;
+  assert.equal(resolvedUserPk, userPk);
+  assert.equal(signer.remotePubkey, remotePk);
+  signer.close();
+});
+

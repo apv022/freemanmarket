@@ -250,6 +250,57 @@ export class Nip46Signer {
     return pk;
   }
 
+  /**
+   * Client-initiated NIP-46 (`nostrconnect://`) handshake (e.g. Amber on Android or mobile signers):
+   * Waits for remote signer's connect response, validates the random `secret` to prevent spoofing,
+   * learns `remotePubkey` from the response author, and fetches `userPubkey`.
+   */
+  async waitForNostrConnectResponse(expectedSecret, timeoutMs = 120000) {
+    if (!expectedSecret) throw new Error('nostrconnect:// requires a non-empty secret');
+    if (!this.pool) throw new Error('No relay pool available for nostrconnect');
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        sub.close();
+        reject(new Error('Timed out waiting for mobile signer approval.'));
+      }, timeoutMs);
+
+      const sub = this.pool.subscribe(
+        [{ kinds: [24133], '#p': [this.clientPubkey], since: Math.floor(Date.now() / 1000) - 30 }],
+        {
+          relays: this.relays,
+          onEvent: async (ev) => {
+            if (settled || !ev || ev.kind !== 24133 || !verifyEvent(ev)) return;
+            let msg;
+            try {
+              const plain = nip44Decrypt(ev.content, this.clientSk, ev.pubkey);
+              msg = JSON.parse(plain);
+            } catch {
+              return; // ignore unrelated or invalid payloads
+            }
+            if (!msg || msg.error) return;
+            // Per NIP-46: client MUST validate returned secret to prevent connection spoofing!
+            if (msg.result !== expectedSecret) return;
+            settled = true;
+            clearTimeout(timer);
+            sub.close();
+            this.remotePubkey = ev.pubkey;
+            this.startListening();
+            try {
+              const pk = await this.getPublicKey();
+              resolve(pk);
+            } catch (err) {
+              this.close();
+              reject(err);
+            }
+          },
+        }
+      );
+    });
+  }
+
   async getPublicKey() {
     if (this.userPubkey) return this.userPubkey;
     this.userPubkey = await this.rpc('get_public_key', []);
@@ -497,6 +548,37 @@ export class IdentityManager {
       name: 'Remote Signer',
       type: SIGNER_TYPES.NIP46,
       nip46: { clientSkHex, remotePubkey, relays: signer.relays },
+      backedUp: true,
+      isExistingPublicProfile: true,
+      publicWarningDismissed: false,
+      createdAt: Math.floor(Date.now() / 1000),
+    };
+    this.identities = this.identities.filter((i) => i.id !== pubkey);
+    this.identities.push(rec);
+    this.activeId = rec.id;
+    this.unlockedSigners.set(rec.id, signer);
+    await this.persist();
+    return rec;
+  }
+
+  /**
+   * Path 3b-ii: Client-initiated NIP-46 (`nostrconnect://`) for Amber (Android) and mobile signers.
+   */
+  async connectNip46NostrConnect(session, pool, timeoutMs = 120000) {
+    const signer = new Nip46Signer({
+      clientSkHex: session.clientSkHex,
+      remotePubkey: null,
+      relays: session.relays,
+      pool,
+    });
+    const pubkey = await signer.waitForNostrConnectResponse(session.secret, timeoutMs);
+    const rec = {
+      id: pubkey,
+      pubkey,
+      npub: npubFromHex(pubkey),
+      name: 'Mobile Signer',
+      type: SIGNER_TYPES.NIP46,
+      nip46: { clientSkHex: session.clientSkHex, remotePubkey: signer.remotePubkey, relays: signer.relays },
       backedUp: true,
       isExistingPublicProfile: true,
       publicWarningDismissed: false,

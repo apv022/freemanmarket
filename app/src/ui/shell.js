@@ -90,6 +90,32 @@ export function mountShell() {
     if (e.key === THEME_KEY || e.key === null) applyTheme(e.newValue);
   });
 
+  // Native 1-tap PWA install prompt on Android Chrome / Edge / Brave (iOS uses Share > Add to Home Screen)
+  let deferredInstall = null;
+  const installBtn = el('button', {
+    type: 'button',
+    class: 'small install-btn hidden',
+    dataset: { testid: 'install-pwa-btn' },
+    onClick: async () => {
+      if (!deferredInstall) return;
+      deferredInstall.prompt();
+      try { await deferredInstall.userChoice; } catch { /* ignore */ }
+      deferredInstall = null;
+      installBtn.classList.add('hidden');
+    },
+  }, t('common.installApp'));
+  head.appendChild(installBtn);
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    installBtn.classList.remove('hidden');
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstall = null;
+    installBtn.classList.add('hidden');
+  });
+
   return {
     setRoute(route) {
       document.documentElement.dataset.page = route;
