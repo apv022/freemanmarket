@@ -19,7 +19,7 @@ export function renderIdentityView(container, app) {
 
     container.append(
       el('h1', {}, t('identity.title')),
-      el('p', { class: 'note' }, t('identity.browseNote'))
+      ...(app.identity.identities.length ? [] : [el('p', { class: 'muted' }, t('identity.browseNote'))])
     );
 
     // Current active identities switcher
@@ -33,11 +33,11 @@ export function renderIdentityView(container, app) {
             ' ',
             rec.type === SIGNER_TYPES.VIEW_ONLY
               ? el('span', { class: 'pill warn', dataset: { testid: 'view-only-badge' } }, t('identity.viewOnlyBadge'))
-              : el('span', { class: 'pill' }, rec.type),
-            el('div', { class: 'small muted mono' }, `${rec.npub.slice(0, 22)}…`)
+              : null,
+            el('button', { type: 'button', class: 'link small mono', onClick: () => copyText(rec.npub) }, `${rec.npub.slice(0, 18)}…`)
           ),
           isCur
-            ? el('span', { class: 'pill ok' }, 'Active')
+            ? el('span', { class: 'pill ok' }, t('identity.inUse'))
             : el('button', {
               type: 'button', class: 'small',
               onClick: async () => {
@@ -46,7 +46,7 @@ export function renderIdentityView(container, app) {
                 showToast(`Switched to ${rec.name}`);
                 render();
               },
-            }, 'Use')
+            }, t('identity.use'))
         ));
       }
       container.appendChild(el('section', { class: 'panel stack' },
@@ -57,7 +57,7 @@ export function renderIdentityView(container, app) {
 
     // NIP-49 Encrypted Backup for local accounts
     if (active && active.type === SIGNER_TYPES.LOCAL) {
-      const passIn = el('input', { type: 'password', placeholder: 'Strong backup passphrase', dataset: { testid: 'backup-pass-input' } });
+      const passIn = el('input', { type: 'password', autocomplete: 'new-password', minlength: '8', placeholder: '', dataset: { testid: 'backup-pass-input' } });
       container.appendChild(el('section', { class: 'panel stack' },
         el('h2', {}, t('identity.backupTitle')),
         el('p', { class: 'small muted' }, t('sell.backupPromptBody')),
@@ -67,15 +67,17 @@ export function renderIdentityView(container, app) {
           onClick: async () => {
             try {
               exportedBackup = await app.identity.exportNip49Backup(passIn.value);
-              showToast('Encrypted ncryptsec backup ready.');
-              render();
+                            render();
             } catch (err) { showToast(err.message, true); }
           },
         }, t('identity.exportBackupBtn')),
         exportedBackup
           ? el('div', { class: 'note ok stack', dataset: { testid: 'exported-ncryptsec' } },
+            el('strong', {}, t('identity.backupReady')),
             el('code', { class: 'mono small' }, exportedBackup),
-            el('button', { type: 'button', class: 'small', onClick: () => copyText(exportedBackup) }, 'Copy ncryptsec')
+            el('div', { class: 'pair' },
+              el('button', { type: 'button', onClick: () => copyText(exportedBackup) }, t('common.copy')),
+              el('button', { type: 'button', onClick: () => saveFile(`freeman-backup-${active.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.txt`, exportedBackup) }, t('identity.saveFile')))
           )
           : null,
         el('p', { class: 'small muted' }, t('identity.storageHonesty'))
@@ -89,10 +91,8 @@ export function renderIdentityView(container, app) {
       onSubmit: async (e) => {
         e.preventDefault();
         try {
-          const rec = await app.identity.createNewSeller(nameIn.value);
-          await app.publishProfile({ name: rec.name });
-          app.restartDmSubscription();
-          showToast(`Account created: ${rec.name}`);
+          const rec = await app.openShop(nameIn.value);
+          showToast(t('identity.made', { name: rec.name }));
           render();
         } catch (err) { showToast(err.message, true); }
       },
@@ -108,8 +108,8 @@ export function renderIdentityView(container, app) {
     const secPassIn = el('input', { type: 'password', placeholder: 'Passphrase (for ncryptsec backup)', dataset: { testid: 'nsec-pass-input' } });
     const npubIn = el('input', { type: 'text', placeholder: 'npub1…', dataset: { testid: 'npub-input' } });
 
-    const existingPanel = el('section', { class: 'panel stack' },
-      el('h2', {}, t('identity.existingTitle')),
+    const existingPanel = el('details', { class: 'disclosure', open: Boolean(nostrConnectSession), dataset: { testid: 'existing-panel' } },
+      el('summary', {}, t('identity.existingTitle')),
       el('div', { class: 'actions' },
         el('button', {
           type: 'button', class: 'primary', dataset: { testid: 'nip07-btn' },
@@ -165,7 +165,7 @@ export function renderIdentityView(container, app) {
       }, t('identity.nip46ConnectBtn')),
 
       el('details', { class: 'disclosure' },
-        el('summary', {}, 'Restore ncryptsec backup or paste nsec (last choice)'),
+        el('summary', {}, t('identity.restoreTitle')),
         el('p', { class: 'note warn' }, t('identity.nsecWarning')),
         el('label', {}, t('identity.nsecLabel'), secIn),
         el('label', {}, t('identity.nsecPasswordLabel'), secPassIn),
@@ -183,7 +183,7 @@ export function renderIdentityView(container, app) {
       ),
 
       el('details', { class: 'disclosure' },
-        el('summary', {}, 'Browse a profile with npub (view-only)'),
+        el('summary', {}, t('identity.lookTitle')),
         el('label', {}, t('identity.npubLabel'), npubIn),
         el('button', {
           type: 'button', dataset: { testid: 'open-npub-btn' },
@@ -203,4 +203,13 @@ export function renderIdentityView(container, app) {
 
   render();
   return () => {};
+}
+
+function saveFile(name, text) {
+  const url = URL.createObjectURL(new Blob([`${text}\n`], { type: 'text/plain' }));
+  const a = el('a', { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
