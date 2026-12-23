@@ -144,7 +144,7 @@ export function renderIdentityView(container, app) {
         }, t('identity.nip46GenerateBtn'))
       ),
       nostrConnectSession
-        ? el('div', { class: 'qr-stage' },
+        ? el('div', { class: 'stack center' },
           el('div', { class: 'qr-box' }, trustedSvg(renderQrSvg(nostrConnectSession.uri, { label: 'Nostr Connect QR' }))),
           el('p', { class: 'small muted' }, 'Tap Open signer app (works with Amber on Android and NIP-46 signers on iPhone) or scan this QR. Waiting for approval…'),
           el('a', { class: 'btn primary small', href: nostrConnectSession.uri }, 'Open signer app'),

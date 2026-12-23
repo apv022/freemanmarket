@@ -81,7 +81,7 @@ test('Two real relays (Go + Node): kill mid-order, lie, replay old events, drop,
       status: 'active',
       quantity: 1,
     }, { nowSec: t0 }), seller.exportRawSecret());
-    const pub1 = await sellerPool.publish(listingV1);
+    const pub1 = await (await sellerPool.publish(listingV1)).settled;
     assert.equal(pub1.accepted, 2, 'Both Go and Node relays accepted v1 listing');
 
     // 2. Publish newer v2 listing (sold)
@@ -109,9 +109,13 @@ test('Two real relays (Go + Node): kill mid-order, lie, replay old events, drop,
     await setChaos(nodeRelay.info.http, { replayStale: false, duplicateCount: 1, floodCount: 0, lie: true });
     const freshBuyerPool = new RelayPool({ relays: [goRelay.info.url, nodeRelay.info.url], WebSocketImpl: WebSocket });
     await freshBuyerPool.queryOnce([{ kinds: [30402], authors: [seller.pubkey] }], { timeoutMs: 2000 });
-    assert.ok(freshBuyerPool.store.rejected.badSig > 0, 'Tampered event from lying relay was rejected');
     assert.equal(parseListingEvent(freshBuyerPool.store.getAddressable(30402, seller.pubkey, 'chaos-pen')).title, 'Chaos-Tested Pen');
     freshBuyerPool.closeAll();
+    const liedToPool = new RelayPool({ relays: [nodeRelay.info.url], WebSocketImpl: WebSocket });
+    const lies = await liedToPool.queryOnce([{ kinds: [30402], authors: [seller.pubkey] }], { timeoutMs: 2000 });
+    liedToPool.closeAll();
+    assert.equal(lies.length, 0, 'Nothing from a relay that only lies gets through');
+    assert.ok(liedToPool.store.rejected.badSig > 0, 'Tampered event from lying relay was rejected');
 
     // 5. Turn Node relay into silent DROP mode -> Go relay still carries order creation!
     await setChaos(nodeRelay.info.http, { lie: false, dropPublishes: true });

@@ -27,7 +27,8 @@ export const FORBIDDEN_SPEND_METHODS = [
   'pay_keysend',
   'multi_pay_keysend',
   'pay_bolt12_offer',
-  'sign_message',
+  'make_hold_invoice', // can lock a buyer's money instead of just receiving it
+  'create_connection', // can mint a new connection that spends
 ];
 
 export const REQUIRED_RECEIVE_METHODS = ['make_invoice', 'lookup_invoice'];
@@ -320,10 +321,34 @@ export function resolveLud16Url(lud16) {
   return `${proto}://${domain}/.well-known/lnurlp/${encodeURIComponent(user)}`;
 }
 
+/** GET JSON with a deadline. A wallet server that never answers must not freeze a sale. */
+async function getJson(url, fetchImpl, timeoutMs = 7000) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    let res;
+    try {
+      // No custom headers: anything extra makes the browser ask the server for permission first.
+      res = await fetchImpl(url, { signal: ac.signal, cache: 'no-store', referrerPolicy: 'no-referrer' });
+    } catch (err) {
+      const e = new Error(ac.signal.aborted ? 'The wallet server took too long to answer.' : 'Could not reach the wallet server.');
+      e.code = 'unreachable';
+      e.cause = err;
+      throw e;
+    }
+    if (res.status === 404) {
+      const e = new Error('The wallet server does not know that address.');
+      e.code = 'not_found';
+      throw e;
+    }
+    try { return await res.json(); }
+    catch { throw new Error('The wallet server sent an answer Freeman Market could not read.'); }
+  } finally { clearTimeout(timer); }
+}
+
 export async function fetchLud16Metadata(lud16, { fetchImpl = globalThis.fetch } = {}) {
   const url = resolveLud16Url(lud16);
-  const res = await fetchImpl(url, { headers: { Accept: 'application/json' } });
-  const data = await res.json();
+  const data = await getJson(url, fetchImpl);
   if (data?.status === 'ERROR') throw new Error(data.reason || 'LNURL error');
   if (data?.tag !== 'payRequest' || !isSafeHttpUrl(data?.callback)) {
     throw new Error('Invalid LNURL-pay endpoint response');
@@ -336,6 +361,7 @@ export async function fetchLud16Metadata(lud16, { fetchImpl = globalThis.fetch }
     allowsNostr: Boolean(data.allowsNostr),
     nostrPubkey: isHex64(data.nostrPubkey) ? data.nostrPubkey : null,
     metadata: data.metadata || '[]',
+    commentAllowed: Math.max(0, Math.min(1000, Number(data.commentAllowed) || 0)),
   };
 }
 
@@ -352,12 +378,12 @@ export async function requestLud16Invoice(lud16, {
   }
   const cb = new URL(meta.callback);
   cb.searchParams.set('amount', amountMsat.toString());
-  if (comment) cb.searchParams.set('comment', String(comment).slice(0, 120));
+  // Many servers refuse a comment they did not offer to take.
+  if (comment && meta.commentAllowed) cb.searchParams.set('comment', String(comment).slice(0, Math.min(120, meta.commentAllowed)));
   if (zapRequestEvent && meta.allowsNostr) {
     cb.searchParams.set('nostr', JSON.stringify(zapRequestEvent));
   }
-  const res = await fetchImpl(cb.toString(), { headers: { Accept: 'application/json' } });
-  const data = await res.json();
+  const data = await getJson(cb.toString(), fetchImpl);
   if (data?.status === 'ERROR') throw new Error(data.reason || 'Invoice request failed');
   if (!data?.pr) throw new Error('LNURL callback did not return an invoice');
 
@@ -382,19 +408,60 @@ export async function requestLud16Invoice(lud16, {
   };
 }
 
-export async function checkLud21Verify(verifyUrl, { paymentHash, expectedAmountMsat = null, expiresAt = null, fetchImpl = globalThis.fetch } = {}) {
+/**
+ * Ask the seller's wallet server about one invoice (LUD-21).
+ * `requirePreimage` is for the buyer's phone: it only believes a payment that comes with its receipt code,
+ * whose SHA-256 is the payment hash inside the invoice the buyer was shown.
+ */
+export async function checkLud21Verify(verifyUrl, { paymentHash, invoice = '', expectedAmountMsat = null, expiresAt = null, requirePreimage = false, fetchImpl = globalThis.fetch } = {}) {
   if (!verifyUrl || !isSafeHttpUrl(verifyUrl)) {
     return { status: 'no_verify_url', settled: false };
   }
-  const res = await fetchImpl(verifyUrl, { headers: { Accept: 'application/json' } });
-  const data = await res.json();
+  const data = await getJson(verifyUrl, fetchImpl);
   if (data?.status === 'ERROR') {
     return { status: 'error', settled: false, error: data.reason || 'Verify endpoint error' };
   }
+  if (invoice && typeof data?.pr === 'string' && data.pr.trim().toLowerCase() !== invoice.toLowerCase()) {
+    return { status: 'mismatch', settled: false, error: 'The wallet server answered about a different invoice.' };
+  }
+  const settled = data?.settled === true;
+  if (settled && requirePreimage && !isHex64(String(data.preimage || '').trim().toLowerCase())) {
+    return { status: 'no_proof', settled: false, claimed: true };
+  }
   return evaluateInvoiceSettlement(
-    { settled: Boolean(data?.settled), preimage: data?.preimage || null, payment_hash: paymentHash },
+    { settled, preimage: data?.preimage || null, payment_hash: paymentHash },
     { paymentHash, expectedAmountMsat, expiresAt }
   );
+}
+
+/**
+ * Try a Lightning address the way a sale will: read it, ask for a tiny invoice nobody pays, and see
+ * whether the server will tell us when an invoice is paid. No money moves.
+ */
+export async function probeLightningAddress(lud16, { fetchImpl = globalThis.fetch } = {}) {
+  const address = String(lud16 || '').trim().toLowerCase();
+  const meta = await fetchLud16Metadata(address, { fetchImpl });
+  const minSats = (meta.minSendable + MSAT_PER_SAT - 1n) / MSAT_PER_SAT;
+  const inv = await requestLud16Invoice(address, { amountSats: minSats > 0n ? minSats : 1n, fetchImpl });
+  let confirms = false;
+  let reason = 'no_verify_url';
+  if (inv.verifyUrl) {
+    try {
+      const res = await checkLud21Verify(inv.verifyUrl, { paymentHash: inv.paymentHash, invoice: inv.invoice, expectedAmountMsat: inv.amountMsat, fetchImpl });
+      confirms = res.status === 'waiting';
+      reason = confirms ? '' : (res.error || res.status);
+    } catch (err) { reason = err.message; }
+  }
+  return {
+    address,
+    minSats,
+    maxSats: meta.maxSendable / MSAT_PER_SAT,
+    network: inv.network,
+    invoiceSeconds: inv.expiresAt - inv.createdAt,
+    confirms,
+    reason,
+    checkedAt: Date.now(),
+  };
 }
 
 /**
@@ -471,12 +538,3 @@ export class RehearsalWallet {
     };
   }
 }
-
-export const HONEST_WALLET_GUIDE = [
-  { name: 'Alby Hub', custody: 'Self-custodial (self-hosted/LDK)', freshReceive: 'Needs inbound channel', note: 'Best receive-only NWC + LUD-21 verify for sellers.' },
-  { name: 'Phoenix', custody: 'Self-custodial', freshReceive: 'Yes (on-the-fly channel fee on first receive)', note: 'Great buyer & seller UX; test small first receive fees before the party.' },
-  { name: 'Zeus', custody: 'Self-custodial', freshReceive: 'Needs channel or LSP', note: 'Strong with own node or Alby Hub.' },
-  { name: 'CoinOS / Blink / Wallet of Satoshi', custody: 'Custodial (third party holds funds)', freshReceive: 'Yes, instant on fresh install', note: 'Easiest for brand-new buyers; CoinOS supports NWC & LUD-21. Be honest about custody.' },
-  { name: 'Sparrow / BlueWallet / Electrum (BTC)', custody: 'Self-custodial', freshReceive: 'Yes', note: 'Export watch-only zpub or wpkh(...) descriptor for fresh per-order addresses.' },
-  { name: 'Cake Wallet / Stack Wallet (XMR)', custody: 'Self-custodial', freshReceive: 'Yes', note: 'Supports monero: URIs and fresh subaddresses. Keep view keys off public servers.' },
-];

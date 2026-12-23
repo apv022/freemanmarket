@@ -38,26 +38,25 @@ import {
 } from '../domain/trust.js';
 import {
   ReceiveOnlyNwcClient,
-  RehearsalWallet,
-  requestLud16Invoice,
-  checkLud21Verify,
-  fetchLud16Metadata,
-  buildOptionalZapRequest,
+  probeLightningAddress,
 } from '../pay/lightning.js';
+import { Till } from '../domain/till.js';
 import {
   DEFAULT_ESPLORA_SERVERS,
   parseWatchOnlyKey,
   deriveBip84Address,
   checkBtcAddressViaEsplora,
 } from '../pay/bitcoin.js';
+import { fiatCentsToSats, fiatCentsToPiconero, satsToFiatCents } from '../core/money.js';
 import { logInfo, logWarn } from '../core/log.js';
+
+const ORDER_FRESH_SEC = 15 * 60; // answer a tap from a few minutes ago, not one a relay replays from yesterday
 
 export class FreemanApp {
   constructor() {
     this.store = createStore();
     this.identity = new IdentityManager(this.store);
     this.stock = new StockLedger();
-    this.rehearsalWallet = new RehearsalWallet();
     this.rehearsalMode = false;
     this.soundEnabled = true;
 
@@ -103,18 +102,33 @@ export class FreemanApp {
     // Raw unwrapped NIP-17 rumors grouped by orderId -> Map<eventId, rumor>
     this.orderEvents = new Map();
     this.orders = new Map(); // orderId -> reduced order state
-    this.activeWatchers = new Map(); // orderId -> interval/cleanup
     this.activeDmSub = null;
     this.activeFeedSub = null;
     this.listeners = new Set();
     this.fxCache = { BTC: null, XMR: null };
-    this.inPersonState = {
-      listingCoord: null,
-      qrMode: 'camera', // 'camera' | 'wallet'
-      activeOrderId: null,
-      activeInvoice: null,
-      paidHandledOrders: new Set(),
-    };
+    this.inPersonState = { listingCoord: null, qrMode: 'camera' }; // 'camera' | 'wallet'
+    this.answering = new Set(); // in-person orders waiting for an invoice
+    this.purchases = {};        // what this phone bought at a counter, by payment hash
+    this.outbox = [];           // signed events no relay has taken yet
+    this.hiddenAt = 0;
+    this.networkStarted = false;
+
+    this.till = new Till({
+      store: this.store,
+      getSigner: () => this.identity.getActiveSigner(this.pool),
+      getWallet: ({ real = false } = {}) => {
+        const nwc = this.nwcClient;
+        const lud16 = this.wallets.lud16;
+        const kind = this.rehearsalMode && !real ? 'rehearsal' : nwc ? 'nwc' : lud16 ? 'lud16' : null;
+        return { kind, nwc, lud16 };
+      },
+      resolveSats: (l) => this.resolveSatsAmount(l),
+      relays: () => this.settings.relays,
+      sellerName: () => this.identity.getActiveRecord()?.name || '',
+      deliver: (ev) => this.deliver(ev),
+      onChange: () => this.notify('till'),
+      onPaid: (sale) => this.handleSalePaid(sale),
+    });
   }
 
   subscribeChange(fn) {
@@ -128,7 +142,8 @@ export class FreemanApp {
     }
   }
 
-  async init() {
+  /** `light` opens the shop without the public feed or inbox: a buyer who just scanned needs neither. */
+  async init({ light = false } = {}) {
     // Allow isolated E2E tests to inject local relay/FX/Blossom/Esplora endpoints via query param or localStorage
     const rawSettings = await this.store.get('settings_v2');
     if (rawSettings) {
@@ -149,7 +164,8 @@ export class FreemanApp {
     if (typeof window !== 'undefined') {
       const qs = new URLSearchParams(window.location.search);
       const qRelays = qs.get('relays');
-      if (qRelays) {
+      const local = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+      if (qRelays && local) { // tests only: on a real site a link must not choose someone's relays
         const list = qRelays.split(',').map(normalizeRelayUrl).filter(Boolean);
         if (list.length) this.settings.relays = list;
       }
@@ -185,8 +201,7 @@ export class FreemanApp {
     // Re-attach NWC if configured
     if (this.wallets.nwcUri) {
       try {
-        this.nwcClient = new ReceiveOnlyNwcClient(this.wallets.nwcUri, this.pool);
-        this.nwcClient.startListening();
+        this.useNwc(new ReceiveOnlyNwcClient(this.wallets.nwcUri, this.pool));
       } catch (err) {
         logWarn('nwc', err?.message || 'could not re-init NWC');
       }
@@ -198,10 +213,71 @@ export class FreemanApp {
       return s.signEvent(tmpl);
     });
 
-    this.startFeedSubscription();
-    this.restartDmSubscription();
-    requestPersistentStorage();
+    this.inPersonState.listingCoord = (await this.store.get('counter_item_v1')) || null;
+    this.purchases = (await this.store.get('purchases_v1')) || {};
+    const waiting = await this.store.get('outbox_v1');
+    if (Array.isArray(waiting)) this.outbox = waiting;
+    await this.till.load();
+    if (!light) this.startNetwork();
     this.notify('init');
+  }
+
+  rememberPurchase(hash, info) {
+    this.purchases = Object.fromEntries([[hash, info], ...Object.entries(this.purchases).filter(([h]) => h !== hash)].slice(0, 100));
+    return this.store.set('purchases_v1', this.purchases);
+  }
+
+  /** Private inbox and unsent messages. The public feed is separate: only Browse needs it. */
+  startNetwork() {
+    if (this.networkStarted) return;
+    this.networkStarted = true;
+    this.restartDmSubscription();
+    this.flushOutbox();
+    this.watchChainOrders();
+    if (this.identity.identities.length) requestPersistentStorage();
+  }
+
+  useNwc(client) {
+    this.nwcClient = client;
+    client.startListening();
+    client.onPaymentReceived((n) => this.till.hint(n?.payment_hash));
+  }
+
+  /** Send a signed event. If no relay takes it now, keep it and try again until one does. */
+  async deliver(event, relays = null) {
+    let ok = false;
+    try { ok = (await this.pool.publish(event, relays)).ok; } catch (err) { logWarn('send', err?.message || 'not sent'); }
+    if (!ok) {
+      this.outbox = [...this.outbox.filter((o) => o.event.id !== event.id), { event, relays, at: Date.now() }].slice(-200);
+      await this.store.set('outbox_v1', this.outbox);
+      this.scheduleOutbox();
+    }
+    return { ok };
+  }
+
+  scheduleOutbox(ms = 4000) {
+    if (this.outboxTimer || !this.outbox.length) return;
+    this.outboxTimer = setTimeout(() => { this.outboxTimer = null; this.flushOutbox(); }, ms);
+    this.outboxTimer.unref?.();
+  }
+
+  async flushOutbox() {
+    if (this.flushing || !this.outbox.length) return;
+    this.flushing = true;
+    try {
+      for (const item of [...this.outbox]) {
+        let done = Date.now() - item.at > 3 * 86400e3; // give up after three days
+        if (!done) {
+          try { done = (await this.pool.publish(item.event, item.relays)).ok; } catch { done = true; }
+        }
+        if (!done) break; // still no signal; keep the order
+        this.outbox = this.outbox.filter((o) => o.event.id !== item.event.id);
+      }
+      await this.store.set('outbox_v1', this.outbox);
+    } finally {
+      this.flushing = false;
+      this.scheduleOutbox(8000);
+    }
   }
 
   async persistSettings() {
@@ -223,8 +299,18 @@ export class FreemanApp {
     await this.store.set('order_events_v2', obj);
   }
 
+  cacheListingsSoon() {
+    if (this.cacheTimer) return;
+    this.cacheTimer = setTimeout(() => { this.cacheTimer = null; this.persistCachedListings().catch(() => {}); }, 800);
+    this.cacheTimer.unref?.();
+  }
+
   async persistCachedListings() {
-    const raw = [...this.listings.values()].slice(0, 120).map((l) => l.raw);
+    // Your own listings first, so a busy feed can't push them out of the phone.
+    const mine = new Set(this.identity.identities.map((i) => i.pubkey));
+    const raw = [...this.listings.values()]
+      .sort((a, b) => (mine.has(b.pubkey) - mine.has(a.pubkey)) || b.createdAt - a.createdAt)
+      .slice(0, 120).map((l) => l.raw);
     await this.store.set('cached_listings_v2', raw);
   }
 
@@ -238,6 +324,11 @@ export class FreemanApp {
     return this.moneroModule;
   }
 
+  stopFeedSubscription() {
+    this.activeFeedSub?.close();
+    this.activeFeedSub = null;
+  }
+
   startFeedSubscription() {
     if (this.activeFeedSub) this.activeFeedSub.close();
     this.activeFeedSub = this.pool.subscribe(
@@ -246,6 +337,7 @@ export class FreemanApp {
         { kinds: [0, KIND_REVIEW, KIND_REPORT], limit: 150 },
       ],
       {
+        bulk: true,
         onEvent: (ev) => this.ingestEvent(ev),
         onEose: () => this.notify('eose'),
       }
@@ -266,6 +358,11 @@ export class FreemanApp {
     }
     const unique = [...new Set(pubkeys.filter(isHex64))];
     if (!unique.length) return;
+    // Your own shop, in case it was set up on another phone.
+    if (active) {
+      this.pool.queryOnce([{ kinds: [KIND_LISTING, 5], authors: [active.pubkey], limit: 100 }], { timeoutMs: 6000 })
+        .then((evs) => evs.forEach((ev) => this.ingestEvent(ev))).catch(() => {});
+    }
 
     this.activeDmSub = this.pool.subscribe(
       [{ kinds: [1059], '#p': unique }],
@@ -280,17 +377,17 @@ export class FreemanApp {
    * Immediately reconnects all dropped WebSockets, refreshes DM inbox, and rechecks active invoices.
    */
   async handleResumeFromBackground() {
-    logInfo('resume', 'resuming relays and rechecking active payments');
-    this.pool.reconnectAll();
-    this.restartDmSubscription();
-    // Re-poll any open payment_requested orders immediately
-    for (const order of this.orders.values()) {
-      if (order.state === ORDER_STATES.PAYMENT_REQUESTED) {
-        this.recheckOrderPayment(order.id).catch(() => {});
-      }
-    }
+    const away = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
+    this.hiddenAt = 0;
+    logInfo('resume', 'reconnecting and rechecking payments');
+    // Ask the wallet first. It needs no relay.
+    this.till.wake().catch(() => {});
+    this.pool.reconnectAll({ force: away > 4000 });
+    this.flushOutbox();
     this.notify('resume');
   }
+
+  handleHidden() { this.hiddenAt = Date.now(); }
 
   ingestEvent(ev) {
     if (!ev) return;
@@ -326,7 +423,7 @@ export class FreemanApp {
       }
       this.listings.set(parsed.coord, parsed);
       this.stock.setListingStock(parsed.coord, parsed.quantity);
-      this.persistCachedListings().catch(() => {});
+      this.cacheListingsSoon();
       this.notify('listing');
       return;
     }
@@ -368,7 +465,7 @@ export class FreemanApp {
     }
   }
 
-  async fetchListingByCoord({ kind = KIND_LISTING, pubkey, d, relays = [] }) {
+  async fetchListingByCoord({ kind = KIND_LISTING, pubkey, d, relays = [], facts = true }) {
     const coord = `${kind}:${pubkey}:${d}`;
     const targetRelays = [...new Set([...(relays || []), ...this.settings.relays])];
     // Add any hint relays temporarily so a brand-new phone finds the seller's listing immediately
@@ -377,14 +474,22 @@ export class FreemanApp {
     const events = await this.pool.queryOnce(
       [
         { kinds: [kind], authors: [pubkey], '#d': [d], limit: 5 },
-        { kinds: [0, 10050, KIND_REVIEW], authors: [pubkey], limit: 10 },
-        { kinds: [KIND_REVIEW], '#p': [pubkey], limit: 30 },
         { kinds: [5], authors: [pubkey], '#a': [coord], limit: 5 },
       ],
-      { relays: targetRelays, timeoutMs: 2800 }
+      { relays: targetRelays, timeoutMs: 6000, enough: (evs) => evs.some((e) => e.kind === kind && e.pubkey === pubkey) }
     );
     for (const ev of events) this.ingestEvent(ev);
+    if (facts && this.listings.has(coord)) this.fetchSellerFacts(pubkey, targetRelays);
     return this.listings.get(coord) || null;
+  }
+
+  /** Seller's name, inbox and buyer notes. Never worth holding the page for. */
+  async fetchSellerFacts(pubkey, relays) {
+    const events = await this.pool.queryOnce(
+      [{ kinds: [0, 10050], authors: [pubkey], limit: 6 }, { kinds: [KIND_REVIEW], '#p': [pubkey], limit: 30 }],
+      { relays, timeoutMs: 4000 }
+    );
+    for (const ev of events) this.ingestEvent(ev);
   }
 
   async handleIncomingGiftWrap(wrapEvent) {
@@ -414,6 +519,7 @@ export class FreemanApp {
       return;
     }
     const { rumor } = unwrapped;
+    if ((rumor.tags || []).some((t) => t[0] === 'sale')) { this.till.onBuyerNote(rumor); return; }
     const orderId = (rumor.tags || []).find((t) => t[0] === 'order')?.[1]
       || (rumor.tags || []).find((t) => t[0] === 'subject')?.[1];
     if (!orderId) return;
@@ -423,7 +529,7 @@ export class FreemanApp {
     // Auto-respond in Sell-in-Person mode when a buyer taps Pay on the active listing!
     const order = this.orders.get(orderId);
     if (order && active && order.sellerPubkey === active.pubkey && order.inPerson && order.state === ORDER_STATES.REQUESTED) {
-      this.autoHandleInPersonOrder(order).catch((err) => logWarn('inperson', err?.message || 'auto-invoice failed'));
+      this.answerInPersonOrder(order.id);
     }
   }
 
@@ -449,8 +555,20 @@ export class FreemanApp {
     const createEv = events.find((e) => e.kind === 16 && (e.tags || []).some((t) => t[0] === 'type' && t[1] === '1'));
     const sellerPk = createEv ? (createEv.tags || []).find((t) => t[0] === 'p')?.[1] : null;
     const isSeller = Boolean(active && sellerPk && active.pubkey === sellerPk);
-    const order = reduceOrderEvents(events, { stockLedger: isSeller ? this.stock : null });
-    if (order) this.orders.set(orderId, order);
+    // Stock is checked when the seller acts (hasStock). Replaying history must never undo a paid order.
+    const holds = {
+      tryReserve: () => ({ ok: true }), release() {}, commitSold() {},
+    };
+    const order = reduceOrderEvents(events, { stockLedger: isSeller ? holds : null });
+    if (!order) return order;
+    this.orders.set(orderId, order);
+    if (isSeller) {
+      const pay = order.paymentRequest;
+      const holding = order.state === ORDER_STATES.ACCEPTED
+        || (order.state === ORDER_STATES.PAYMENT_REQUESTED && Date.now() / 1000 < pay.expiresAt + 300);
+      this.stock.release(order.listingCoord, orderId); // sold units come off the listing itself
+      if (holding) this.stock.tryReserve(order.listingCoord, orderId, order.quantity);
+    }
     return order;
   }
 
@@ -466,10 +584,8 @@ export class FreemanApp {
     const { wrap: selfWrap } = await wrapNip17(rumor, signer, myPubkey);
 
     await this.recordOrderRumor(orderId, rumor);
-    const [peerRes] = await Promise.all([
-      this.pool.publish(peerWrap, targetRelays),
-      this.pool.publish(selfWrap, this.settings.relays),
-    ]);
+    this.deliver(selfWrap, this.settings.relays);
+    const peerRes = await this.deliver(peerWrap, targetRelays);
     return { rumor, publishResult: peerRes };
   }
 
@@ -486,8 +602,8 @@ export class FreemanApp {
       ...(lud16 ? { lud16 } : {}),
     });
     const ev = await signer.signEvent({ kind: 0, tags: [], content });
-    const res = await this.pool.publish(ev);
     this.ingestEvent(ev);
+    const res = await this.deliver(ev);
 
     // Publish NIP-65 (kind:10002) and NIP-17 DM inbox relays (kind:10050)
     const rList = await signer.signEvent({
@@ -500,10 +616,28 @@ export class FreemanApp {
       tags: this.settings.relays.slice(0, 3).map((r) => ['relay', r]),
       content: '',
     });
-    await Promise.all([this.pool.publish(rList), this.pool.publish(dmList)]);
+    this.deliver(rList);
+    this.deliver(dmList);
     const rec = this.identity.getActiveRecord();
     if (rec) await this.identity.updateProfileMeta(rec.id, { name, about, picture, lud16 });
     return res;
+  }
+
+  /** A new seller: a key made on this phone, then straight on. Telling the relays happens behind their back. */
+  async openShop(name) {
+    const rec = await this.identity.createNewSeller(name);
+    requestPersistentStorage();
+    this.startNetwork();
+    this.restartDmSubscription();
+    this.publishProfile({ name: rec.name }).catch((err) => logWarn('profile', err?.message || 'not sent'));
+    this.notify('identity');
+    return rec;
+  }
+
+  setCounterItem(coord) {
+    if (this.inPersonState.listingCoord === coord) return;
+    this.inPersonState.listingCoord = coord;
+    this.store.set('counter_item_v1', coord).catch(() => {});
   }
 
   async publishListing(input, { draft = false } = {}) {
@@ -511,10 +645,10 @@ export class FreemanApp {
     if (!signer || !signer.canSign) throw new Error('Create a seller account or sign in first.');
     const tmpl = buildListingEventTemplate(input, { draft });
     const signed = await signer.signEvent(tmpl);
-    const res = await this.pool.publish(signed);
+    this.pool.store.accept(signed);
     this.ingestEvent(signed);
-    const parsed = parseListingEvent(signed);
-    return { event: signed, listing: parsed, publishResult: res };
+    const sent = this.deliver(signed); // keeps trying; the counter works without waiting for it
+    return { event: signed, listing: parseListingEvent(signed), sent };
   }
 
   async deleteListing(listing) {
@@ -533,13 +667,25 @@ export class FreemanApp {
     const client = new ReceiveOnlyNwcClient(uri, this.pool);
     const info = await client.verifyReceiveOnly();
     if (this.nwcClient) this.nwcClient.close();
-    this.nwcClient = client;
+    this.useNwc(client);
     this.wallets.nwcUri = uri.trim();
     this.wallets.nwcInfo = info;
-    if (client.cfg.lud16 && !this.wallets.lud16) this.wallets.lud16 = client.cfg.lud16;
     await this.persistWallets();
+    this.till.wake();
     return info;
   }
+
+  /** Try the address like a sale would, then remember it together with what it can do. */
+  async connectLightningAddress(address) {
+    const probe = await probeLightningAddress(address);
+    this.wallets.lud16 = probe.address;
+    this.wallets.lud16Info = { ...probe, minSats: String(probe.minSats), maxSats: String(probe.maxSats) };
+    await this.persistWallets();
+    this.till.wake();
+    return probe;
+  }
+
+  hasLightning() { return Boolean(this.nwcClient || this.wallets.lud16); }
 
   async createSellerInvoiceForOrder(order, { amountSats, amountPiconero = null, media = ['lightning'] } = {}) {
     const payments = [];
@@ -547,20 +693,9 @@ export class FreemanApp {
     const nowSec = Math.floor(Date.now() / 1000);
     const expiresAt = nowSec + 600;
 
-    if (media.includes('lightning')) {
-      if (this.rehearsalMode) {
-        const inv = this.rehearsalWallet.createInvoice({ amountSats, description: order.listingTitle, expirySec: 600 });
-        lightningMeta = inv;
-        payments.push({ medium: 'lightning', value: inv.invoice, extra: inv.paymentHash });
-      } else if (this.nwcClient) {
-        const inv = await this.nwcClient.makeInvoice({ amountSats, description: order.listingTitle, expirySec: 600 });
-        lightningMeta = inv;
-        payments.push({ medium: 'lightning', value: inv.invoice, extra: inv.paymentHash });
-      } else if (this.wallets.lud16) {
-        const inv = await requestLud16Invoice(this.wallets.lud16, { amountSats, comment: order.listingTitle });
-        lightningMeta = inv;
-        payments.push({ medium: 'lightning', value: inv.invoice, extra: inv.verifyUrl || inv.paymentHash });
-      }
+    if (media.includes('lightning') && (this.rehearsalMode || this.hasLightning())) {
+      lightningMeta = await this.till.createInvoice({ amountSats, memo: order.listingTitle });
+      payments.push({ medium: 'lightning', value: lightningMeta.invoice || `rehearsal-${lightningMeta.paymentHash}`, extra: lightningMeta.verifyUrl || lightningMeta.paymentHash });
     }
 
     if (media.includes('btc') && this.wallets.btcWatchKey) {
@@ -573,17 +708,17 @@ export class FreemanApp {
       payments.push({ medium: 'bitcoin', value: addr, extra: String(amountSats) });
     }
 
-    if (media.includes('xmr') && this.wallets.xmrSubaddresses.length) {
+    if (media.includes('xmr') && this.wallets.xmrSubaddresses.length && amountPiconero > 0n) {
       const monero = await this.loadMonero();
       const usedSet = new Set(this.wallets.xmrUsed || []);
       const subaddr = monero.pickFreshSubaddress(this.wallets.xmrSubaddresses, usedSet, this.wallets.xmrNetwork);
       this.wallets.xmrUsed = [...usedSet, subaddr];
       await this.persistWallets();
-      payments.push({ medium: 'monero', value: subaddr, extra: String(amountPiconero || 0n) });
+      payments.push({ medium: 'monero', value: subaddr, extra: String(amountPiconero) });
     }
 
     if (!payments.length) {
-      throw new Error('Set up a receiving wallet in Wallets (or enable Plan C Rehearsal) first.');
+      throw new Error('Connect a wallet to get paid.');
     }
 
     const signer = this.identity.getActiveSigner(this.pool);
@@ -600,29 +735,86 @@ export class FreemanApp {
     await this.sendOrderRumor(order.id, rumor, signer, order.buyerPubkey);
 
     if (lightningMeta) {
-      this.inPersonState.activeInvoice = lightningMeta;
-      this.startWatchingSellerInvoice(order.id, lightningMeta);
+      await this.till.track(lightningMeta, {
+        orderId: order.id, coord: order.listingCoord, title: order.listingTitle, price: order.amountStr, currency: order.currency, sats: amountSats,
+      });
     }
+    this.watchChainOrders();
     return { payments, lightningMeta };
   }
 
-  async autoHandleInPersonOrder(order) {
-    if (this.inPersonState.activeOrderId === order.id) return;
-    this.inPersonState.activeOrderId = order.id;
-    const listing = this.listings.get(order.listingCoord);
-    const amountSats = await this.resolveSatsAmount(listing || { priceUnits: BigInt(order.amountStr || '0'), currency: order.currency });
-    const accepts = listing?.accepts || ['lightning'];
-    await this.createSellerInvoiceForOrder(order, { amountSats, media: accepts });
-    this.notify('inperson');
+  /** A buyer tapped Pay on the item page while standing here. Answer, and keep trying if the wallet stumbles. */
+  async answerInPersonOrder(orderId, attempt = 0) {
+    if (this.answering.has(orderId) && !attempt) return;
+    const order = this.orders.get(orderId);
+    if (!order || order.state !== ORDER_STATES.REQUESTED || Date.now() / 1000 - order.createdAt > ORDER_FRESH_SEC) {
+      this.answering.delete(orderId);
+      return;
+    }
+    this.answering.add(orderId);
+    try {
+      const listing = this.listings.get(order.listingCoord);
+      // The price is the seller's listing, never what the buyer's message says it is.
+      if (!listing) throw new Error('That item is not on this phone.');
+      if (!this.hasStock(order)) throw new Error(`${listing.title} is sold out.`);
+      const amounts = await this.resolveAmounts(listing, order.quantity);
+      await this.createSellerInvoiceForOrder(order, { ...amounts, media: listing.accepts });
+      this.answering.delete(orderId);
+      this.notify('till');
+    } catch (err) {
+      logWarn('inperson', err?.message || 'invoice failed');
+      if (attempt === 1) this.notify(`problem:${err?.message || 'Could not make an invoice'}`);
+      const t = setTimeout(() => this.answerInPersonOrder(orderId, attempt + 1), Math.min(15000, 1000 * 2 ** attempt));
+      t.unref?.();
+    }
+  }
+
+  hasStock(order) { return this.stock.available(order.listingCoord) >= order.quantity; }
+
+  /** What to ask for, per coin. A coin without a trustworthy price is left out, never guessed. */
+  async resolveAmounts(item, quantity = 1) {
+    const listing = quantity > 1 ? { ...item, priceUnits: item.priceUnits * BigInt(quantity) } : item;
+    const amountSats = await this.resolveSatsAmount(listing);
+    let amountPiconero = 0n;
+    if (listing.accepts?.includes('xmr') && this.wallets.xmrSubaddresses.length) {
+      try { amountPiconero = await this.resolvePiconeroAmount(listing, amountSats); }
+      catch (err) { logWarn('fx', `Monero left out: ${err?.message}`); }
+    }
+    return { amountSats, amountPiconero };
+  }
+
+  async resolvePiconeroAmount(listing, amountSats) {
+    if (listing.currency === 'XMR') return BigInt(listing.priceUnits);
+    const isSats = listing.currency === 'SATS' || listing.currency === 'BTC';
+    const fiat = isSats ? this.settings.fiatCurrency : listing.currency;
+    const xmr = await this.getFxRate('XMR', fiat);
+    if (!xmr.ok) throw new Error(xmr.error);
+    if (!isSats) return fiatCentsToPiconero(listing.priceUnits, xmr.rateCents);
+    const btc = await this.getFxRate('BTC', fiat);
+    if (!btc.ok) throw new Error(btc.error);
+    // sats -> XMR through the two rates directly, so a 500-sat price isn't rounded to whole cents first.
+    const PICO_PER_XMR = 1_000_000_000_000n;
+    const den = 100_000_000n * xmr.rateCents;
+    return (BigInt(amountSats) * btc.rateCents * PICO_PER_XMR + den - 1n) / den;
   }
 
   async resolveSatsAmount(listing) {
-    if (listing.currency === 'SATS') return BigInt(listing.priceUnits);
-    if (listing.currency === 'BTC') return BigInt(listing.priceUnits);
+    if (listing.currency === 'SATS' || listing.currency === 'BTC') return BigInt(listing.priceUnits);
+    if (listing.currency === 'XMR') {
+      const [xmr, btc] = [await this.getFxRate('XMR', this.settings.fiatCurrency), await this.getFxRate('BTC', this.settings.fiatCurrency)];
+      if (!xmr.ok || !btc.ok) throw new Error(xmr.error || btc.error);
+      const den = 1_000_000_000_000n * btc.rateCents;
+      return (BigInt(listing.priceUnits) * xmr.rateCents * 100_000_000n + den - 1n) / den;
+    }
     const rate = await this.getFxRate('BTC', listing.currency);
     if (!rate.ok) throw new Error(rate.error);
-    const { fiatCentsToSats } = await import('../core/money.js');
     return fiatCentsToSats(listing.priceUnits, rate.rateCents);
+  }
+
+  /** "about C$0.60" for a sats price, or null when no fresh price is known. */
+  async fiatFor(sats, fiat = this.settings.fiatCurrency) {
+    const rate = await this.getFxRate('BTC', fiat);
+    return rate.ok ? { cents: satsToFiatCents(sats, rate.rateCents), currency: fiat } : null;
   }
 
   async getFxRate(asset = 'BTC', fiat = 'CAD', force = false) {
@@ -636,156 +828,107 @@ export class FreemanApp {
     return res;
   }
 
-  startWatchingSellerInvoice(orderId, inv) {
-    this.stopWatchingOrder(orderId);
-    let unsubNotif = null;
+  /** The till says a sale is paid: take it off the shelf, tell the buyer, light up the screen. */
+  handleSalePaid(sale) {
+    this.notify(`sale-paid:${sale.id}`);
+    if (sale.orderId) this.sendPaymentVerified(sale.orderId, { hash: sale.id, method: 'lightning', manual: sale.manual, late: sale.late }).catch((err) => logWarn('order', err?.message || 'not sent'));
+    else if (!sale.rehearsal) this.takeFromStock(sale.coord).catch((err) => logWarn('stock', err?.message || 'not updated'));
+  }
 
-    const handleSettled = async (checkRes) => {
-      if (!checkRes.settled) return;
-      this.stopWatchingOrder(orderId);
-      const order = this.orders.get(orderId);
-      if (!order || order.state === ORDER_STATES.PAID || order.state === ORDER_STATES.COMPLETED) return;
-      const signer = this.identity.getActiveSigner(this.pool);
-      if (!signer?.canSign) return;
-      const rumor = buildOrderActionRumor({
-        orderId,
-        peerPubkey: order.buyerPubkey,
-        action: 'payment_verified',
-        gammaStatus: 'confirmed',
-        extraTags: [
-          ['paid_by', 'seller_wallet_verified'],
-          ['paid_method', 'lightning'],
-          ['payment_hash', inv.paymentHash],
-        ],
-        content: checkRes.paidLate
-          ? 'Payment verified by seller wallet (settled after invoice expiry).'
-          : 'Payment verified by seller wallet.',
-      });
-      await this.sendOrderRumor(orderId, rumor, signer, order.buyerPubkey);
-      this.notify(`paid:${orderId}`);
-    };
-
-    if (inv.source === 'nwc' && this.nwcClient) {
-      unsubNotif = this.nwcClient.onPaymentReceived((notif) => {
-        if (notif?.payment_hash?.toLowerCase() === inv.paymentHash.toLowerCase()) {
-          this.nwcClient.lookupInvoice({
-            paymentHash: inv.paymentHash,
-            invoice: inv.invoice,
-            expectedAmountMsat: inv.amountMsat,
-            expiresAt: inv.expiresAt,
-          }).then(handleSettled).catch(() => {});
-        }
-      });
-    }
-
-    const pollOnce = async () => {
-      try {
-        if (inv.source === 'rehearsal') {
-          await handleSettled(this.rehearsalWallet.check(inv.paymentHash));
-        } else if (inv.source === 'nwc' && this.nwcClient) {
-          const res = await this.nwcClient.lookupInvoice({
-            paymentHash: inv.paymentHash,
-            invoice: inv.invoice,
-            expectedAmountMsat: inv.amountMsat,
-            expiresAt: inv.expiresAt,
-          });
-          await handleSettled(res);
-        } else if (inv.source === 'lud16' && inv.verifyUrl) {
-          const res = await checkLud21Verify(inv.verifyUrl, {
-            paymentHash: inv.paymentHash,
-            expectedAmountMsat: inv.amountMsat,
-            expiresAt: inv.expiresAt,
-          });
-          await handleSettled(res);
-        }
-      } catch { /* retry on next tick */ }
-    };
-
-    const timer = setInterval(pollOnce, 1800);
-    this.activeWatchers.set(orderId, () => {
-      clearInterval(timer);
-      if (unsubNotif) unsubNotif();
+  async takeFromStock(coord, change = -1) {
+    const l = this.listings.get(coord);
+    const signer = this.identity.getActiveSigner(this.pool);
+    if (!l || !signer?.canSign || l.pubkey !== this.identity.getActiveRecord()?.pubkey) return;
+    const left = Math.max(0, l.quantity + change);
+    const set = { stock: [String(left)], quantity: [String(left)], status: [left ? 'active' : 'sold'] };
+    const tags = l.raw.tags
+      .filter((t) => !(t[0] === 'spec' && t[1] === 'fm_status'))
+      .map((t) => (set[t[0]] ? [t[0], ...set[t[0]]] : t));
+    tags.push(['spec', 'fm_status', left ? 'active' : 'sold']);
+    const signed = await signer.signEvent({
+      kind: l.kind, tags, content: l.raw.content, created_at: Math.max(Math.floor(Date.now() / 1000), l.createdAt + 1),
     });
-    pollOnce();
+    this.pool.store.accept(signed);
+    this.ingestEvent(signed);
+    await this.deliver(signed);
   }
 
-  stopWatchingOrder(orderId) {
-    const cleanup = this.activeWatchers.get(orderId);
-    if (cleanup) {
-      cleanup();
-      this.activeWatchers.delete(orderId);
-    }
-  }
-
-  async recheckOrderPayment(orderId) {
+  async sendPaymentVerified(orderId, { hash = '', method = 'lightning', manual = false, late = false } = {}) {
     const order = this.orders.get(orderId);
-    if (!order || !order.paymentRequest) return null;
-    const inv = this.inPersonState.activeInvoice;
-    const active = this.identity.getActiveRecord();
-    const isSeller = active && active.pubkey === order.sellerPubkey;
-
-    if (isSeller && inv && this.inPersonState.activeOrderId === orderId) {
-      if (inv.source === 'rehearsal') return this.rehearsalWallet.check(inv.paymentHash);
-      if (inv.source === 'nwc' && this.nwcClient) {
-        return this.nwcClient.lookupInvoice({ paymentHash: inv.paymentHash, expectedAmountMsat: inv.amountMsat, expiresAt: inv.expiresAt });
-      }
-      if (inv.source === 'lud16' && inv.verifyUrl) {
-        return checkLud21Verify(inv.verifyUrl, { paymentHash: inv.paymentHash, expectedAmountMsat: inv.amountMsat, expiresAt: inv.expiresAt });
-      }
-    }
-
-    // Check Bitcoin on-chain if present
-    const btcPay = order.paymentRequest.payments.find((p) => p.medium === 'bitcoin');
-    if (isSeller && btcPay && this.settings.esploraUrl) {
-      const sats = BigInt(btcPay.extra || order.paymentRequest.amountSats || '0');
-      if (sats > 0n) {
-        return checkBtcAddressViaEsplora(this.settings.esploraUrl, btcPay.value, sats, {
-          minConfs: order.inPerson ? 0 : 1,
-          expiresAt: order.paymentRequest.expiresAt,
-        });
-      }
-    }
-
-    // Check Monero via optional local helper if present
-    const xmrPay = order.paymentRequest.payments.find((p) => p.medium === 'monero');
-    if (isSeller && xmrPay && this.wallets.xmrHelperUrl) {
-      const monero = await this.loadMonero();
-      const pico = BigInt(xmrPay.extra || '0');
-      if (pico > 0n) {
-        return monero.checkMoneroViaLocalHelper(this.wallets.xmrHelperUrl, pico, {
-          expiresAt: order.paymentRequest.expiresAt,
-        });
-      }
-    }
-    return null;
-  }
-
-  async markOrderPaidManually(orderId) {
-    const order = this.orders.get(orderId);
-    if (!order) throw new Error('Order not found');
+    if (!order || order.state === ORDER_STATES.PAID || order.state === ORDER_STATES.COMPLETED) return;
     const signer = this.identity.getActiveSigner(this.pool);
     if (!signer?.canSign) throw new Error('Sign in as seller first.');
-    this.stopWatchingOrder(orderId);
     const rumor = buildOrderActionRumor({
       orderId,
       peerPubkey: order.buyerPubkey,
       action: 'payment_verified',
       gammaStatus: 'confirmed',
       extraTags: [
-        ['paid_by', 'seller_manual'],
-        ['paid_method', 'manual'],
+        ['paid_by', manual ? 'seller_manual' : 'seller_wallet_verified'],
+        ['paid_method', manual ? 'manual' : method],
+        ...(hash ? [['payment_hash', hash]] : []),
       ],
-      content: 'Marked paid manually by seller after checking wallet.',
+      content: manual ? 'Marked paid by the seller after checking their wallet.' : late ? 'Payment arrived after the invoice expired.' : 'Payment confirmed by the seller’s wallet.',
     });
+    this.takeFromStock(order.listingCoord, -order.quantity).catch((err) => logWarn('stock', err?.message || 'not updated'));
     await this.sendOrderRumor(orderId, rumor, signer, order.buyerPubkey);
     this.notify(`paid:${orderId}`);
+  }
+
+  isSellerOf(order) { return this.identity.getActiveRecord()?.pubkey === order?.sellerPubkey; }
+
+  /** Watch the chain for orders that offered an address. Lightning never waits for this. */
+  watchChainOrders() {
+    if (this.chainTimer) return;
+    const open = () => [...this.orders.values()].filter((o) => o.state === ORDER_STATES.PAYMENT_REQUESTED && this.isSellerOf(o)
+      && o.paymentRequest?.payments.some((p) => p.medium === 'bitcoin' || (p.medium === 'monero' && this.wallets.xmrHelperUrl)));
+    const step = async () => {
+      this.chainTimer = null;
+      const list = open();
+      for (const o of list) { try { await this.recheckOrderPayment(o.id); } catch { /* next round */ } }
+      if (open().length) { this.chainTimer = setTimeout(step, 20000); this.chainTimer.unref?.(); }
+    };
+    if (open().length) { this.chainTimer = setTimeout(step, 1500); this.chainTimer.unref?.(); }
+  }
+
+  /** Ask every wallet this order could have been paid to. Marks it paid when one of them says so. */
+  async recheckOrderPayment(orderId) {
+    const order = this.orders.get(orderId);
+    if (!order?.paymentRequest || !this.isSellerOf(order)) return null;
+    if (order.state !== ORDER_STATES.PAYMENT_REQUESTED) return { status: order.state };
+    await this.till.wake();
+    if (this.orders.get(orderId)?.state === ORDER_STATES.PAID) return { status: 'paid', settled: true };
+    let res = null;
+
+    const btcPay = order.paymentRequest.payments.find((p) => p.medium === 'bitcoin');
+    const sats = BigInt(btcPay?.extra || '0');
+    if (btcPay && sats > 0n && this.settings.esploraUrl) {
+      res = await checkBtcAddressViaEsplora(this.settings.esploraUrl, btcPay.value, sats, { minConfs: 1, expiresAt: order.paymentRequest.expiresAt });
+      if (res.status === 'confirmed') { await this.sendPaymentVerified(orderId, { method: 'bitcoin' }); return res; }
+    }
+    const xmrPay = order.paymentRequest.payments.find((p) => p.medium === 'monero');
+    const pico = BigInt(xmrPay?.extra || '0');
+    if (xmrPay && pico > 0n && this.wallets.xmrHelperUrl) {
+      const monero = await this.loadMonero();
+      const x = await monero.checkMoneroViaLocalHelper(this.wallets.xmrHelperUrl, pico, { expiresAt: order.paymentRequest.expiresAt });
+      if (x.status === 'confirmed') { await this.sendPaymentVerified(orderId, { method: 'monero' }); return x; }
+      res = res || x;
+    }
+    return res || { status: 'waiting', settled: false };
+  }
+
+  async markOrderPaidManually(orderId) {
+    if (!this.orders.has(orderId)) throw new Error('Order not found');
+    const sale = [...this.till.sales.values()].find((x) => x.orderId === orderId && x.state !== 'paid');
+    if (sale && !sale.rehearsal) await this.till.markByHand(sale.id);
+    else await this.sendPaymentVerified(orderId, { manual: true });
   }
 
   /**
    * Buyer-side entry for both instant in-person pen demo and remote orders.
    * Creates a silent per-seller ephemeral key if buyer is not signed in.
    */
-  async buyerStartOrder(listing, { quantity = 1, inPerson = false, note = '', optionalZap = false } = {}) {
+  async buyerStartOrder(listing, { quantity = 1, inPerson = false, note = '' } = {}) {
     const { signer } = await this.identity.getOrCreateBuyerSignerForSeller(listing.pubkey);
     this.restartDmSubscription();
 
@@ -803,24 +946,6 @@ export class FreemanApp {
     const orderId = rumor.tags.find((t) => t[0] === 'order')[1];
     await this.sendOrderRumor(orderId, rumor, signer, listing.pubkey);
 
-    // Optional (OFF by default) NIP-57 zap request if buyer explicitly opted in and seller has lud16
-    if (optionalZap && inPerson) {
-      const sellerProfile = this.profiles.get(listing.pubkey);
-      if (sellerProfile?.lud16) {
-        try {
-          const amountSats = await this.resolveSatsAmount(listing);
-          const zapReq = await buildOptionalZapRequest({
-            signer,
-            sellerPubkey: listing.pubkey,
-            listingCoord: listing.coord,
-            amountSats,
-            relays: this.settings.relays,
-            comment: `Bought ${listing.title}`,
-          });
-          await requestLud16Invoice(sellerProfile.lud16, { amountSats, zapRequestEvent: zapReq });
-        } catch { /* optional zap never blocks sale */ }
-      }
-    }
     return this.orders.get(orderId);
   }
 
@@ -833,6 +958,7 @@ export class FreemanApp {
       ? this.identity.getActiveSigner(this.pool)
       : (await this.identity.getOrCreateBuyerSignerForSeller(order.sellerPubkey)).signer;
     const peerPubkey = isSeller ? order.buyerPubkey : order.sellerPubkey;
+    if (action === 'accept' && !this.hasStock(order)) throw new Error('You don’t have enough of these left.');
 
     let rumor;
     if (action === 'chat') {

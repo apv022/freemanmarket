@@ -1,218 +1,142 @@
-// Receiving Wallets setup view:
-//  - Lightning: Receive-only NWC (strictly refuses spend permissions!) + LUD-16/21 Lightning Address
-//  - Bitcoin on-chain: Watch-only xpub/zpub/descriptor/address (refuses private keys/seeds!) + Address #0 verification + Esplora picker
-//  - Monero: Lazy-loaded module on demand (fresh subaddress pool + local cmd/receipts helper + view-key warning)
-//  - Honest Wallet Guide
+// Where the money goes. One simple question first (a Lightning address). Everything else is folded away:
+// a receive-only wallet connection, Bitcoin on-chain (watch-only) and Monero (loaded only when opened).
 import { el, clear, showToast } from '../dom.js';
 import { t } from '../../i18n/en.js';
-import { fetchLud16Metadata, HONEST_WALLET_GUIDE } from '../../pay/lightning.js';
 import { parseWatchOnlyKey, deriveBip84Address, DEFAULT_ESPLORA_SERVERS } from '../../pay/bitcoin.js';
+import { lightningForm } from './inperson.js';
 
 export function renderWalletsView(container, app) {
-  let pendingBtcPreview = null;
-  let moneroLoaded = Boolean(app.moneroModule);
+  let btcPreview = null;
+  const open = { nwc: false, btc: false, xmr: false };
 
-  function render() {
-    clear(container);
-    container.append(
-      el('h1', {}, t('wallets.title')),
-      el('p', { class: 'muted' }, t('wallets.subtitle'))
-    );
+  function fold(key, title, note, ...body) {
+    return el('details', { class: 'disclosure', open: open[key], dataset: { fold: key }, onToggle: (e) => { open[key] = e.target.open; } },
+      el('summary', {}, title, note ? el('span', { class: 'pill ok' }, note) : null), ...body);
+  }
 
-    // 1. Bitcoin Lightning
-    const nwcIn = el('input', {
-      type: 'password',
-      placeholder: 'nostr+walletconnect://…',
-      value: app.wallets.nwcUri || '',
-      dataset: { testid: 'nwc-input' },
-    });
-    const nwcStatus = el('p', { class: 'small', dataset: { testid: 'nwc-status' } },
-      app.wallets.nwcInfo
-        ? `Connected receive-only: ${app.wallets.nwcInfo.alias} (${app.wallets.nwcInfo.network}) — methods: ${app.wallets.nwcInfo.methods.join(', ')}`
-        : 'Not connected.');
-    const ludIn = el('input', {
-      type: 'text',
-      placeholder: 'you@getalby.com',
-      value: app.wallets.lud16 || '',
-      dataset: { testid: 'lud16-input' },
-    });
-
-    const lnPanel = el('section', { class: 'panel stack' },
+  function lightning() {
+    const info = app.wallets.lud16Info;
+    const via = app.nwcClient ? 'nwc' : app.wallets.lud16 ? 'lud16' : '';
+    return el('section', { class: 'panel stack', dataset: { testid: 'ln-panel' } },
       el('h2', {}, t('wallets.lnTitle')),
-      el('label', {}, t('wallets.nwcLabel'), nwcIn),
+      via === 'lud16' ? el('div', { class: 'note ok', dataset: { testid: 'lud16-live' } },
+        el('strong', {}, app.wallets.lud16), el('br'),
+        info ? (info.confirms ? t('wallets.lnWorks') : t('wallets.lnByHand')) : '',
+        info && info.minSats !== '1' ? ` ${t('wallets.lnMin', { n: info.minSats })}` : '') : null,
+      via === 'nwc' ? el('p', { class: 'small muted' }, t('wallets.nwcFirst')) : null,
+      lightningForm(app, () => { app.notify('wallets'); render(); }, { heading: false }),
+      app.wallets.lud16 ? el('button', { type: 'button', class: 'small', onClick: async () => { app.wallets.lud16 = ''; app.wallets.lud16Info = null; await app.persistWallets(); render(); } }, t('wallets.remove')) : null);
+  }
+
+  function nwc() {
+    const uri = el('input', { type: 'password', autocomplete: 'off', placeholder: 'nostr+walletconnect://…', dataset: { testid: 'nwc-input' } });
+    const info = app.wallets.nwcInfo;
+    const status = el('p', { class: 'small', dataset: { testid: 'nwc-status' } }, info ? t('wallets.nwcOn', { name: info.alias }) : '');
+    return fold('nwc', t('wallets.nwcTitle'), app.nwcClient ? t('wallets.on') : '',
+      el('p', { class: 'small muted' }, t('wallets.nwcBody')),
+      el('label', {}, t('wallets.nwcLabel'), uri),
       el('div', { class: 'actions' },
         el('button', {
           type: 'button', class: 'primary', dataset: { testid: 'connect-nwc-btn' },
-          onClick: async () => {
+          onClick: async (e) => {
+            e.target.disabled = true;
             try {
-              const info = await app.connectNwc(nwcIn.value);
-              showToast(`Receive-only wallet verified: ${info.alias}`);
+              await app.connectNwc(uri.value);
               render();
             } catch (err) {
-              nwcStatus.textContent = err.message;
-              nwcStatus.className = 'note warn';
-              showToast(err.message, true);
+              status.textContent = err.message;
+              status.className = 'note warn';
+              e.target.disabled = false;
             }
           },
         }, t('wallets.nwcConnectBtn')),
-        app.wallets.nwcUri
-          ? el('button', {
-            type: 'button', class: 'danger',
-            onClick: async () => {
-              if (app.nwcClient) { app.nwcClient.close(); app.nwcClient = null; }
-              app.wallets.nwcUri = '';
-              app.wallets.nwcInfo = null;
-              await app.persistWallets();
-              render();
-            },
-          }, 'Disconnect NWC')
-          : null
-      ),
-      nwcStatus,
-      el('label', {}, t('wallets.lud16Label'), ludIn),
-      el('button', {
-        type: 'button', dataset: { testid: 'save-lud16-btn' },
-        onClick: async () => {
-          try {
-            await fetchLud16Metadata(ludIn.value);
-            app.wallets.lud16 = ludIn.value.trim();
+        app.wallets.nwcUri ? el('button', {
+          type: 'button',
+          onClick: async () => {
+            app.nwcClient?.close();
+            app.nwcClient = null;
+            app.wallets.nwcUri = '';
+            app.wallets.nwcInfo = null;
             await app.persistWallets();
-            showToast('Lightning Address verified & saved.');
             render();
-          } catch (err) {
-            showToast(err.message, true);
-          }
-        },
-      }, t('wallets.lud16SaveBtn'))
-    );
+          },
+        }, t('wallets.disconnect')) : null),
+      status);
+  }
 
-    // 2. Bitcoin On-Chain (Watch-only)
-    const btcIn = el('input', {
-      type: 'text',
-      placeholder: 'zpub… or wpkh(xpub…/0/*) or bc1q…',
-      value: app.wallets.btcWatchKey || '',
-      dataset: { testid: 'btc-xpub-input' },
-    });
-    const btcNetSel = el('select', { dataset: { testid: 'btc-network-select' } },
-      ...['mainnet', 'signet', 'testnet', 'regtest'].map((n) =>
-        el('option', { value: n, selected: n === (app.wallets.btcNetwork || 'mainnet') }, n)
-      )
-    );
-    const btcErr = el('p', { class: 'small', dataset: { testid: 'btc-status' } },
-      app.wallets.btcWatchKey
-        ? `Saved (${app.wallets.btcNetwork}), next fresh index: #${app.wallets.btcNextIndex || 0}`
-        : 'Not configured.');
-
-    const btcPanel = el('section', { class: 'panel stack' },
-      el('h2', {}, t('wallets.btcTitle')),
-      el('label', {}, t('wallets.btcXpubLabel'), btcIn),
-      el('label', {}, 'Bitcoin network', btcNetSel),
+  function btc() {
+    const key = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'zpub… or bc1q…', value: app.wallets.btcWatchKey || '', dataset: { testid: 'btc-xpub-input' } });
+    const net = el('select', { dataset: { testid: 'btc-network-select' } }, ...['mainnet', 'signet', 'testnet', 'regtest'].map((n) => el('option', { value: n, selected: n === (app.wallets.btcNetwork || 'mainnet') }, n)));
+    const status = el('p', { class: 'small', dataset: { testid: 'btc-status' } }, app.wallets.btcWatchKey ? t('wallets.btcSaved', { n: app.wallets.btcNextIndex || 0 }) : '');
+    return fold('btc', t('wallets.btcTitle'), app.wallets.btcWatchKey ? t('wallets.on') : '',
+      el('p', { class: 'small muted' }, t('wallets.btcBody')),
+      el('label', {}, t('wallets.btcXpubLabel'), key),
+      el('label', {}, t('wallets.btcNet'), net),
       el('button', {
         type: 'button', dataset: { testid: 'preview-btc-btn' },
         onClick: () => {
           try {
-            const parsed = parseWatchOnlyKey(btcIn.value, btcNetSel.value);
-            const firstAddr = deriveBip84Address(parsed, 0);
-            pendingBtcPreview = { raw: btcIn.value.trim(), network: btcNetSel.value, firstAddr, mode: parsed.mode };
+            const parsed = parseWatchOnlyKey(key.value, net.value);
+            btcPreview = { raw: key.value.trim(), network: net.value, firstAddr: deriveBip84Address(parsed, 0) };
+            open.btc = true;
             render();
           } catch (err) {
-            btcErr.textContent = err.message;
-            btcErr.className = 'note warn';
-            showToast(err.message, true);
+            status.textContent = err.message;
+            status.className = 'note warn';
           }
         },
-      }, 'Derive Address #0 to verify'),
-      pendingBtcPreview
-        ? el('div', { class: 'note ok stack', dataset: { testid: 'btc-preview-box' } },
-          el('strong', {}, t('wallets.btcFirstAddrCheck')),
-          el('code', { class: 'mono', dataset: { testid: 'btc-first-addr' } }, pendingBtcPreview.firstAddr),
-          el('button', {
-            type: 'button', class: 'primary', dataset: { testid: 'confirm-btc-btn' },
-            onClick: async () => {
-              app.wallets.btcWatchKey = pendingBtcPreview.raw;
-              app.wallets.btcNetwork = pendingBtcPreview.network;
-              app.wallets.btcNextIndex = 0;
-              app.wallets.btcVerifiedFirstAddr = true;
-              const defEsp = DEFAULT_ESPLORA_SERVERS[pendingBtcPreview.network]?.[0]?.url;
-              if (defEsp) app.settings.esploraUrl = defEsp;
-              await app.persistWallets();
-              await app.persistSettings();
-              pendingBtcPreview = null;
-              showToast('Watch-only Bitcoin wallet saved.');
-              render();
-            },
-          }, t('wallets.btcVerifyMatchBtn'))
-        )
-        : null,
-      btcErr
-    );
-
-    // 3. Monero (Lazy-loaded on demand!)
-    const xmrPanel = el('section', { class: 'panel stack', dataset: { testid: 'xmr-panel' } },
-      el('h2', {}, t('wallets.xmrTitle')),
-      el('p', { class: 'note warn' }, t('wallets.xmrViewKeyWarning'))
-    );
-    if (!moneroLoaded) {
-      xmrPanel.appendChild(el('button', {
-        type: 'button', dataset: { testid: 'load-xmr-btn' },
-        onClick: async () => {
-          await app.loadMonero();
-          moneroLoaded = true;
-          render();
-        },
-      }, t('wallets.xmrLoadBtn')));
-    } else {
-      const subIn = el('textarea', {
-        placeholder: 'Paste fresh 8… (or 7… stagenet) Monero subaddresses, one per line',
-        value: (app.wallets.xmrSubaddresses || []).join('\n'),
-        dataset: { testid: 'xmr-subaddr-input' },
-      });
-      const helperIn = el('input', {
-        type: 'url',
-        placeholder: 'Optional local helper: http://127.0.0.1:7499/receipts',
-        value: app.wallets.xmrHelperUrl || '',
-        dataset: { testid: 'xmr-helper-input' },
-      });
-      const xmrNetSel = el('select', { dataset: { testid: 'xmr-network-select' } },
-        ...['mainnet', 'stagenet', 'regtest', 'testnet'].map((n) =>
-          el('option', { value: n, selected: n === (app.wallets.xmrNetwork || 'mainnet') }, n)
-        )
-      );
-      xmrPanel.append(
-        el('p', { class: 'small muted' }, app.moneroModule.MONERO_ARCHITECTURE_NOTES.wasmComparison),
-        el('label', {}, 'Monero network', xmrNetSel),
-        el('label', {}, t('wallets.xmrSubaddrLabel'), subIn),
-        el('label', {}, 'Optional local receipt helper URL (127.0.0.1 only)', helperIn),
+      }, t('wallets.btcShow')),
+      btcPreview ? el('div', { class: 'note ok stack', dataset: { testid: 'btc-preview-box' } },
+        el('strong', {}, t('wallets.btcFirstAddrCheck')),
+        el('code', { class: 'mono', dataset: { testid: 'btc-first-addr' } }, btcPreview.firstAddr),
         el('button', {
-          type: 'button', class: 'primary', dataset: { testid: 'save-xmr-btn' },
+          type: 'button', class: 'primary', dataset: { testid: 'confirm-btc-btn' },
           onClick: async () => {
-            try {
-              const lines = subIn.value.split('\n').map((s) => s.trim()).filter(Boolean);
-              for (const line of lines) app.moneroModule.validateMoneroAddress(line, xmrNetSel.value);
-              app.wallets.xmrNetwork = xmrNetSel.value;
-              app.wallets.xmrSubaddresses = lines;
-              app.wallets.xmrHelperUrl = helperIn.value.trim();
-              await app.persistWallets();
-              showToast(`Saved ${lines.length} Monero subaddress(es).`);
-              render();
-            } catch (err) {
-              showToast(err.message, true);
-            }
+            Object.assign(app.wallets, { btcWatchKey: btcPreview.raw, btcNetwork: btcPreview.network, btcNextIndex: 0, btcVerifiedFirstAddr: true });
+            const server = DEFAULT_ESPLORA_SERVERS[btcPreview.network]?.[0]?.url;
+            if (server) app.settings.esploraUrl = server;
+            await app.persistWallets();
+            await app.persistSettings();
+            btcPreview = null;
+            showToast(t('wallets.saved'));
+            render();
           },
-        }, 'Save Monero settings')
-      );
+        }, t('wallets.btcVerifyMatchBtn'))) : null,
+      status);
+  }
+
+  function xmr() {
+    const box = fold('xmr', t('wallets.xmrTitle'), app.wallets.xmrSubaddresses.length ? t('wallets.on') : '', el('p', { class: 'small muted' }, t('wallets.xmrViewKeyWarning')));
+    if (!app.moneroModule) {
+      box.append(el('button', { type: 'button', dataset: { testid: 'load-xmr-btn' }, onClick: async () => { await app.loadMonero(); open.xmr = true; render(); } }, t('wallets.xmrLoadBtn')));
+      return box;
     }
+    const subs = el('textarea', { spellcheck: 'false', placeholder: '8…', value: (app.wallets.xmrSubaddresses || []).join('\n'), dataset: { testid: 'xmr-subaddr-input' } });
+    const helper = el('input', { type: 'url', placeholder: 'http://127.0.0.1:7499/receipts', value: app.wallets.xmrHelperUrl || '', dataset: { testid: 'xmr-helper-input' } });
+    const net = el('select', { dataset: { testid: 'xmr-network-select' } }, ...['mainnet', 'stagenet', 'regtest', 'testnet'].map((n) => el('option', { value: n, selected: n === (app.wallets.xmrNetwork || 'mainnet') }, n)));
+    box.append(
+      el('label', {}, t('wallets.xmrNet'), net),
+      el('label', {}, t('wallets.xmrSubaddrLabel'), subs),
+      el('label', {}, t('wallets.xmrHelper'), helper),
+      el('button', {
+        type: 'button', class: 'primary', dataset: { testid: 'save-xmr-btn' },
+        onClick: async () => {
+          try {
+            const lines = subs.value.split('\n').map((s) => s.trim()).filter(Boolean);
+            for (const line of lines) app.moneroModule.validateMoneroAddress(line, net.value);
+            Object.assign(app.wallets, { xmrNetwork: net.value, xmrSubaddresses: lines, xmrHelperUrl: helper.value.trim() });
+            await app.persistWallets();
+            showToast(t('wallets.saved'));
+            render();
+          } catch (err) { showToast(err.message, true); }
+        },
+      }, t('common.save')));
+    return box;
+  }
 
-    // 4. Honest Wallet Guide
-    const guidePanel = el('section', { class: 'panel stack' },
-      el('h2', {}, t('wallets.guideTitle')),
-      ...HONEST_WALLET_GUIDE.map((w) => el('div', { class: 'note' },
-        el('strong', {}, `${w.name} — ${w.custody}`),
-        el('div', { class: 'small muted' }, `Fresh install receive: ${w.freshReceive}. ${w.note}`)
-      ))
-    );
-
-    container.append(lnPanel, btcPanel, xmrPanel, guidePanel);
+  function render() {
+    clear(container);
+    container.append(el('h1', {}, t('wallets.title')), el('p', { class: 'muted' }, t('wallets.subtitle')), lightning(), nwc(), btc(), xmr());
   }
 
   render();

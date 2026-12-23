@@ -104,16 +104,8 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
             onClick: async () => {
               try {
                 const listing = app.listings.get(order.listingCoord);
-                const amountSats = await app.resolveSatsAmount(listing || { priceUnits: BigInt(order.amountStr || '500'), currency: order.currency });
-                const media = listing?.accepts || ['lightning'];
-                let amountPiconero = null;
-                if (media.includes('xmr') && order.currency === 'XMR') {
-                  const { parseXmrToPiconero } = await import('../../core/money.js');
-                  amountPiconero = parseXmrToPiconero(order.amountStr);
-                } else if (media.includes('xmr')) {
-                  amountPiconero = 100_000_000_000n; // 0.1 XMR fallback if no XMR FX
-                }
-                await app.createSellerInvoiceForOrder(order, { amountSats, amountPiconero, media });
+                if (!listing) throw new Error('That item is no longer on this phone.');
+                await app.createSellerInvoiceForOrder(order, { ...(await app.resolveAmounts(listing, order.quantity)), media: listing.accepts });
                 showToast('Fresh payment request sent privately.');
               } catch (err) {
                 showToast(err?.message || 'Could not create payment request', true);
@@ -144,7 +136,7 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
           el('strong', {}, `${p.medium.toUpperCase()} payment destination`),
           el('div', { class: 'mono small' }, p.value),
           el('div', { class: 'actions' },
-            !isSeller ? el('a', { class: 'btn primary small', href: uri }, t('item.openWallet')) : null,
+            !isSeller ? el('a', { class: 'btn primary small', href: uri }, t('buy.pay', { amount: '' }).trim()) : null,
             el('button', { type: 'button', class: 'small', onClick: () => copyText(p.value) }, t('common.copy'))
           )
         ));
@@ -171,7 +163,7 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
           el('button', {
             type: 'button', dataset: { testid: 'seller-manual-paid-btn' },
             onClick: () => app.markOrderPaidManually(order.id),
-          }, t('inperson.manualPaid'))
+          }, t('orders.manualPaid'))
         ));
       }
       actions.appendChild(el('button', {

@@ -1,9 +1,11 @@
-// Freeman Market Nostr PWA entry point & router.
-// Wires offline shell service worker, iOS visibility/pageshow/online resume, and all views.
+// Freeman Market entry point: routes, the Paid screen for the seller, resume hooks, offline shell.
 import { FreemanApp } from './ui/app-state.js';
 import { mountShell } from './ui/shell.js';
+import { primeAudio, showPaid } from './ui/dom.js';
 import { t } from './i18n/en.js';
+import { formatSats } from './core/money.js';
 import { renderBrowseView } from './ui/views/browse.js';
+import { renderCheckoutView } from './ui/views/checkout.js';
 import { renderItemView } from './ui/views/item.js';
 import { renderInPersonView } from './ui/views/inperson.js';
 import { renderSellView } from './ui/views/sell.js';
@@ -15,93 +17,108 @@ import { renderSettingsView } from './ui/views/settings.js';
 const shell = mountShell();
 const app = new FreemanApp();
 const main = document.getElementById('main');
-let activeCleanup = null;
+const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
+let leave = null;
 
-// Expose read-only test handle for automated browser E2E (never exposes raw secrets)
-window.__FREEMAN_APP__ = app;
+if (LOCAL) window.__FREEMAN_APP__ = app; // tests only
 
-function parseRoute() {
-  const hash = (location.hash || '#/').replace(/^#\/?/, '');
-  const [head, ...rest] = hash.split('/');
-  const param = rest.join('/');
-  switch (head) {
-    case 'item': return { route: 'item', param, signed: false };
-    case 'signed': return { route: 'item', param, signed: true };
-    case 'inperson': return { route: 'inperson' };
-    case 'sell': return { route: 'sell' };
-    case 'orders': return { route: 'orders', param: null };
-    case 'order': return { route: 'order', param };
-    case 'wallets': return { route: 'wallets' };
-    case 'identity': return { route: 'identity' };
-    case 'settings': return { route: 'settings' };
-    default: return { route: 'browse' };
-  }
+const ROUTES = {
+  '': ['browse', () => renderBrowseView(main, app)],
+  p: ['pay', (x) => renderCheckoutView(main, app, x)],
+  item: ['item', (x) => renderItemView(main, app, x)],
+  signed: ['item', (x) => renderItemView(main, app, x, { isSignedPayload: true })],
+  inperson: ['inperson', () => renderInPersonView(main, app)],
+  sell: ['sell', () => renderSellView(main, app)],
+  orders: ['orders', () => renderOrdersView(main, app, null)],
+  order: ['order', (x) => renderOrdersView(main, app, x)],
+  wallets: ['wallets', () => renderWalletsView(main, app)],
+  identity: ['identity', () => renderIdentityView(main, app)],
+  settings: ['settings', () => renderSettingsView(main, app)],
+};
+
+function route() {
+  const [head, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
+  return [ROUTES[head] || ROUTES[''], rest.join('/')];
 }
 
-function renderRoute() {
-  if (activeCleanup) {
-    try { activeCleanup(); } catch { /* ignore */ }
-    activeCleanup = null;
-  }
-  const { route, param, signed } = parseRoute();
-  shell.setRoute(route);
-
+function render() {
+  try { leave?.(); } catch { /* the old page is gone either way */ }
+  const [[name, view], param] = route();
+  shell.setRoute(name);
+  // A buyer at the counter needs no feed and no inbox. Everyone else does.
+  if (name !== 'pay') app.startNetwork();
+  if (name === 'browse' || name === 'item') app.startFeedSubscription(); else app.stopFeedSubscription();
   const rec = app.identity.getActiveRecord();
-  shell.setFooterIdentity(rec ? `${rec.name} (${rec.npub.slice(0, 12)}…)` : 'Browsing without an account');
-
-  if (route === 'item') activeCleanup = renderItemView(main, app, param, { isSignedPayload: signed });
-  else if (route === 'inperson') activeCleanup = renderInPersonView(main, app);
-  else if (route === 'sell') activeCleanup = renderSellView(main, app);
-  else if (route === 'orders' || route === 'order') activeCleanup = renderOrdersView(main, app, param || null);
-  else if (route === 'wallets') activeCleanup = renderWalletsView(main, app);
-  else if (route === 'identity') activeCleanup = renderIdentityView(main, app);
-  else if (route === 'settings') activeCleanup = renderSettingsView(main, app);
-  else activeCleanup = renderBrowseView(main, app);
+  shell.setFooterIdentity(rec ? rec.name : '');
+  leave = view(param);
+  window.scrollTo(0, 0);
 }
 
-// iOS Safari suspend/resume & network reconnect hooks
-function wireLifecycleHooks() {
-  const onResume = () => {
-    if (document.visibilityState === 'hidden') return;
+// ---- the seller's Paid screen, whatever page they are on ----
+const unseen = [];
+app.subscribeChange((why) => {
+  if (!why.startsWith('sale-paid:')) return;
+  const sale = app.till.sales.get(why.slice(10));
+  if (sale) { unseen.push(sale); celebrate(); }
+});
+
+function celebrate() {
+  const last = unseen[unseen.length - 1];
+  const real = unseen.filter((s) => !s.rehearsal);
+  const many = real.length > 1;
+  const done = () => { unseen.length = 0; };
+  showPaid({
+    amount: formatSats(many ? real.reduce((n, s) => n + BigInt(s.sats), 0n) : last.sats),
+    title: many ? t('paid.several', { n: real.length }) : last.title,
+    rehearsal: !real.length, manual: !many && last.manual, sound: app.soundEnabled,
+    note: !real.length ? t('practice.sellerNote') : !many && last.manual ? t('paid.sellerManual') : t('paid.sellerNote'),
+    warn: many ? '' : last.late ? t('paid.late') : last.overpaid ? t('paid.over') : '',
+    actions: [{ label: t('paid.next'), testid: 'paid-next', onClick: () => { done(); if (route()[0][0] !== 'inperson') location.hash = '#/inperson'; } }],
+  });
+}
+
+// ---- phones sleep, signal drops ----
+function wireLifecycle() {
+  let last = 0;
+  const resume = () => {
+    if (document.visibilityState === 'hidden' || Date.now() - last < 800) return;
+    last = Date.now();
     app.handleResumeFromBackground();
   };
-  document.addEventListener('visibilitychange', onResume);
-  window.addEventListener('pageshow', (e) => { if (e.persisted) onResume(); });
-  window.addEventListener('focus', onResume);
-  window.addEventListener('online', () => {
-    shell.setNetworkBanner('');
-    app.handleResumeFromBackground();
-  });
-  window.addEventListener('offline', () => {
-    shell.setNetworkBanner(t('common.offlineBanner'));
-  });
-  if (!navigator.onLine) shell.setNetworkBanner(t('common.offlineBanner'));
-
-  // Safe Service Worker registration: prompts reload without disrupting open orders
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('./sw.js').then((reg) => {
-      reg.addEventListener('updatefound', () => {
-        const sw = reg.installing;
-        if (!sw) return;
-        sw.addEventListener('statechange', () => {
-          if (sw.state === 'installed' && navigator.serviceWorker.controller) {
-            shell.setNetworkBanner(t('common.updateReady'), {
-              label: t('common.reloadNow'),
-              onClick: () => {
-                sw.postMessage({ type: 'SKIP_WAITING' });
-                location.reload();
-              },
-            });
-          }
-        });
-      });
-    }).catch(() => {});
-  }
+  const online = () => { shell.setNetworkBanner(navigator.onLine === false && route()[0][0] !== 'pay' ? t('common.offlineBanner') : ''); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') app.handleHidden(); else resume(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) resume(); });
+  window.addEventListener('focus', resume);
+  window.addEventListener('online', () => { online(); resume(); });
+  window.addEventListener('offline', online);
+  online();
 }
 
-window.addEventListener('hashchange', renderRoute);
+function wireOfflineShell() {
+  if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && !LOCAL)) return;
+  let reloading = false;
+  const had = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (had && !reloading) { reloading = true; location.reload(); }
+  });
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    const offer = () => {
+      // Never interrupt someone who is paying or being paid.
+      if (!reg.waiting || !navigator.serviceWorker.controller || route()[0][0] === 'pay') return;
+      shell.setNetworkBanner(t('common.updateReady'), { label: t('common.reloadNow'), onClick: () => reg.waiting?.postMessage({ type: 'SKIP_WAITING' }) });
+    };
+    offer();
+    reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', offer));
+  }).catch(() => {});
+}
 
-app.init().then(() => {
-  wireLifecycleHooks();
-  renderRoute();
+primeAudio();
+window.addEventListener('hashchange', render);
+
+// Storage can hang in some private windows. A buyer should never wait for it.
+const ready = app.init({ light: true }).catch(() => {});
+Promise.race([ready, new Promise((r) => setTimeout(r, 1500))]).then(() => {
+  render();
+  wireLifecycle();
+  setTimeout(wireOfflineShell, 1500); // after the first screen, so it never competes with it
 });

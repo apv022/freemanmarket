@@ -1,11 +1,11 @@
 // Browse, search, filter by category/area/"near me", WoT vs All (includes newcomers),
 // saved items, and streaming multi-relay updates.
 import { el, clear } from '../dom.js';
+import { listingPrice } from '../price.js';
 import { t } from '../../i18n/en.js';
 import { CATEGORIES, isSafeImageUrl } from '../../domain/rules.js';
 import { encodeListingNaddr } from '../../domain/listing.js';
 import { filterListingsForFeed } from '../../domain/trust.js';
-import { formatSats, formatCentsToFiat, CURRENCIES } from '../../core/money.js';
 
 export function renderBrowseView(container, app) {
   let query = '';
@@ -13,17 +13,12 @@ export function renderBrowseView(container, app) {
   let areaQuery = '';
   let scope = 'all'; // 'all' | 'wot' | 'saved'
   let destroyed = false;
+  let drawTimer = null;
 
   const cleanup = () => {
     destroyed = true;
     unsub();
   };
-
-  function formatListingPrice(l) {
-    if (l.currency === 'SATS') return formatSats(l.priceUnits);
-    if (CURRENCIES[l.currency]?.kind === 'fiat') return formatCentsToFiat(l.priceUnits, l.currency);
-    return `${l.priceRaw} ${l.currency}`;
-  }
 
   function filteredListings() {
     const base = [...app.listings.values()].filter((l) => l.status !== 'paused' && l.visibility !== 'hidden');
@@ -86,7 +81,7 @@ export function renderBrowseView(container, app) {
       const card = el('a', { class: 'card', href: `#item/${naddr}`, dataset: { testid: 'listing-card' } },
         cover,
         el('div', { class: 'body' },
-          el('div', { class: 'price' }, formatListingPrice(l)),
+          el('div', { class: 'price' }, listingPrice(l)),
           el('div', { class: 'title' }, l.title),
           el('div', { class: 'small muted' }, [l.location || l.delivery, sellerName].filter(Boolean).join(' · ')),
           l.status === 'sold' ? el('span', { class: 'pill sold' }, t('item.soldBadge')) : null
@@ -129,33 +124,26 @@ export function renderBrowseView(container, app) {
     el('option', { value: 'saved' }, t('browse.filterSaved'))
   );
 
-  const openRelays = app.pool.getStatus().filter((r) => r.state === 'open').length;
+  const filters = el('details', { class: 'disclosure' }, el('summary', {}, t('browse.filters')), el('div', { class: 'two' }, areaInput, catSelect), scopeSelect);
+  const visitor = !app.identity.isSignedInForWriting();
 
-  container.append(
-    el('div', { class: 'row between' },
-      el('h1', {}, t('browse.title')),
-      el('a', { class: 'btn primary', href: '#/inperson' }, t('nav.inperson'))
-    ),
-    el('div', { class: 'panel stack' },
-      searchInput,
-      el('div', { class: 'two' },
-        areaInput,
-        catSelect
-      ),
-      el('div', { class: 'row between' },
-        scopeSelect,
-        el('span', { class: 'small muted' }, `${openRelays}/${app.settings.relays.length} relays connected`)
-      )
-    ),
-    grid
-  );
+  container.append(...[
+    visitor ? el('section', { class: 'hero-band' },
+      el('img', { src: './assets/hand.webp', alt: '', width: '600', height: '600' }),
+      el('div', {},
+        el('h1', {}, t('browse.heroTitle')),
+        el('p', {}, t('browse.heroBody')),
+        el('a', { class: 'btn big', href: '#/inperson', dataset: { testid: 'hero-sell' } }, t('browse.heroSell')))) : null,
+    visitor ? el('h2', {}, t('browse.title')) : el('h1', {}, t('browse.title')),
+    searchInput, filters, grid,
+  ].filter(Boolean));
 
   renderCards(grid);
 
   const unsub = app.subscribeChange((reason) => {
     if (destroyed) return;
     if (reason === 'listing' || reason === 'profile' || reason === 'eose' || reason === 'muted' || reason === 'saved') {
-      renderCards(grid);
+      if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = null; if (!destroyed) renderCards(grid); }, 250);
     }
   });
 

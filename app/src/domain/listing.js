@@ -76,13 +76,10 @@ export function buildListingEventTemplate(input, { draft = false, nowSec = Math.
   }
 
   let area = '';
-  if (delivery !== 'digital') {
+  if (delivery === 'shipping' || String(input.location || '').trim()) {
     const loc = checkCoarseLocation(input.location);
-    if (!loc.ok) throw new Error(loc.error);
-    area = loc.area;
-  } else if (input.location) {
-    const loc = checkCoarseLocation(input.location);
-    area = loc.ok ? loc.area : '';
+    if (loc.ok) area = loc.area;
+    else if (delivery !== 'digital') throw new Error(loc.error);
   }
 
   const category = CATEGORIES.includes(input.category) ? input.category : 'other';

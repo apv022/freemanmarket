@@ -1,7 +1,7 @@
 // Multi-relay Nostr WebSocket pool with failover, signature verification, deduplication,
 // addressable newest-version resolution, NIP-09 deletion handling, NIP-40 expiry,
 // NIP-42 AUTH, and client-side flood/rate limits.
-import { verifyEvent, validateEvent, randomHex } from './crypto.js';
+import { verifyEvent, validateEvent, randomHex, generateSecretKey, finalizeEvent } from './crypto.js';
 import { logInfo, logWarn } from './log.js';
 
 export const DEFAULT_RELAYS = [
@@ -12,7 +12,9 @@ export const DEFAULT_RELAYS = [
 ];
 
 const MAX_EVENT_BYTES = 128 * 1024;
-const MAX_EVENTS_PER_SEC_PER_RELAY = 60;
+const MAX_EVENTS_PER_SEC_PER_RELAY = 300;
+const MAX_BULK_QUEUE = 1500;
+const CONNECT_TIMEOUT_MS = 6000;
 const MAX_FUTURE_SKEW_SEC = 15 * 60; // Reject events dated >15 min in the future
 
 export function normalizeRelayUrl(raw) {
@@ -74,6 +76,10 @@ export class VerifiedEventStore {
       this.rejected.oversized++;
       return { ok: false, reason: 'oversized' };
     }
+    // Several relays send the same event. Check the id first: a signature check costs a phone milliseconds each.
+    if (typeof ev.id === 'string' && this.byId.has(ev.id)) {
+      return { ok: false, reason: 'duplicate', event: this.byId.get(ev.id) };
+    }
     if (!validateEvent(ev) || !verifyEvent(ev)) {
       this.rejected.badSig++;
       return { ok: false, reason: 'bad_signature' };
@@ -86,10 +92,6 @@ export class VerifiedEventStore {
       this.rejected.expired++;
       return { ok: false, reason: 'expired' };
     }
-    if (this.byId.has(ev.id)) {
-      return { ok: false, reason: 'duplicate' };
-    }
-
     // NIP-09 deletion request handling
     if (ev.kind === 5) {
       this.byId.set(ev.id, ev);
@@ -191,13 +193,24 @@ class RelayConnection {
   connect() {
     if (this.closedManually) return;
     if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return;
+    if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
     this.state = 'connecting';
     const started = Date.now();
     try {
       const WS = this.pool.WebSocketImpl || globalThis.WebSocket;
       const ws = new WS(this.url);
       this.ws = ws;
+      // Venue Wi-Fi can swallow a handshake without an error. Give up and retry instead of hanging.
+      const stuck = setTimeout(() => {
+        if (ws.readyState !== 0) return;
+        this.lastError = 'connect timeout';
+        try { ws.close(); } catch { /* ignore */ }
+        if (this.ws === ws) this.dropped();
+      }, CONNECT_TIMEOUT_MS);
+      stuck.unref?.();
       ws.onopen = () => {
+        clearTimeout(stuck);
+        if (this.ws !== ws) return;
         this.state = 'open';
         this.latencyMs = Date.now() - started;
         this.lastError = '';
@@ -210,21 +223,15 @@ class RelayConnection {
         this.pool.emitStatus();
       };
       ws.onmessage = (msg) => {
+        if (this.ws !== ws) return;
         this.handleMessage(typeof msg.data === 'string' ? msg.data : String(msg.data));
       };
       ws.onerror = () => {
         this.lastError = 'connection error';
       };
       ws.onclose = () => {
-        this.state = 'closed';
-        this.ws = null;
-        for (const [eid, p] of this.pendingPublish.entries()) {
-          clearTimeout(p.timer);
-          p.resolve({ relay: this.url, ok: false, message: 'disconnected' });
-          this.pendingPublish.delete(eid);
-        }
-        this.pool.emitStatus();
-        if (!this.closedManually) this.scheduleReconnect();
+        clearTimeout(stuck);
+        if (this.ws === ws) this.dropped();
       };
     } catch (err) {
       this.state = 'closed';
@@ -232,6 +239,31 @@ class RelayConnection {
       this.pool.emitStatus();
       if (!this.closedManually) this.scheduleReconnect();
     }
+  }
+
+  dropped() {
+    this.state = 'closed';
+    this.ws = null;
+    for (const [eid, p] of this.pendingPublish.entries()) {
+      clearTimeout(p.timer);
+      p.resolve({ relay: this.url, ok: false, message: 'disconnected' });
+      this.pendingPublish.delete(eid);
+    }
+    this.pool.emitStatus();
+    if (!this.closedManually) this.scheduleReconnect();
+  }
+
+  /**
+   * Replace the socket even if it claims to be open. After a phone wakes up, a socket often still
+   * says "open" while the network behind it is long gone, and nothing would ever arrive on it.
+   */
+  refresh() {
+    const old = this.ws;
+    this.ws = null;
+    this.reconnectAttempts = 0;
+    if (old) { try { old.close(); } catch { /* ignore */ } }
+    this.dropped();
+    this.connect();
   }
 
   scheduleReconnect() {
@@ -277,11 +309,9 @@ class RelayConnection {
         this.pool.store.rejected.flood++;
         return;
       }
-      const res = this.pool.store.accept(arg2);
       const sub = this.subs.get(arg1);
-      if (res.ok && sub && sub.onEvent) {
-        sub.onEvent(res.event, this.url);
-      }
+      if (sub?.bulk) this.pool.enqueueBulk(arg2, sub, this.url);
+      else this.pool.deliver(arg2, sub, this.url);
     } else if (type === 'EOSE' && typeof arg1 === 'string') {
       const sub = this.subs.get(arg1);
       if (sub && sub.onEose) sub.onEose(this.url);
@@ -307,8 +337,8 @@ class RelayConnection {
     }
   }
 
-  subscribe(subId, filters, onEvent, onEose) {
-    this.subs.set(subId, { filters, onEvent, onEose });
+  subscribe(subId, filters, onEvent, onEose, bulk = false) {
+    this.subs.set(subId, { filters, onEvent, onEose, bulk });
     if (this.state === 'open') {
       this.sendRaw(['REQ', subId, ...filters]);
     } else {
@@ -384,6 +414,27 @@ export class RelayPool {
     this.setRelays(relays);
   }
 
+  deliver(raw, sub, relayUrl) {
+    const res = this.store.accept(raw);
+    // A second subscription may ask for an event we already hold; it still needs to hear about it.
+    const usable = res.ok || (res.reason === 'duplicate' && res.event);
+    if (usable && sub?.onEvent) sub.onEvent(res.event, relayUrl);
+  }
+
+  /** The public feed can bring hundreds of events at once. Check them in slices so taps stay instant. */
+  enqueueBulk(raw, sub, relayUrl) {
+    if (!this.bulk) this.bulk = [];
+    if (this.bulk.length >= MAX_BULK_QUEUE) { this.store.rejected.flood++; return; }
+    this.bulk.push([raw, sub, relayUrl]);
+    if (this.bulkTimer) return;
+    const drain = () => {
+      const until = Date.now() + 8;
+      while (this.bulk.length && Date.now() < until) this.deliver(...this.bulk.shift());
+      this.bulkTimer = this.bulk.length ? setTimeout(drain, 12) : null;
+    };
+    this.bulkTimer = setTimeout(drain, 0);
+  }
+
   setAuthSigner(fn) {
     this.authSigner = fn;
   }
@@ -401,7 +452,7 @@ export class RelayPool {
   }
 
   getStatus() {
-    return [...this.conns.values()].map((c) => ({
+    return this.main.map((u) => this.conns.get(u)).filter(Boolean).map((c) => ({
       url: c.url,
       state: c.state,
       latencyMs: c.latencyMs,
@@ -410,7 +461,7 @@ export class RelayPool {
   }
 
   getRelays() {
-    return [...this.conns.keys()];
+    return [...this.main]; // not the wallet's relay, nor one a link asked for: those are used by name only
   }
 
   ensureRelay(rawUrl) {
@@ -425,8 +476,11 @@ export class RelayPool {
 
   setRelays(urls) {
     const normalized = [...new Set((urls || []).map(normalizeRelayUrl).filter(Boolean))];
-    for (const [url, conn] of this.conns.entries()) {
-      if (!normalized.includes(url)) {
+    const before = this.main || [];
+    this.main = normalized;
+    for (const url of before) {
+      const conn = this.conns.get(url);
+      if (conn && !normalized.includes(url)) {
         conn.close();
         this.conns.delete(url);
       }
@@ -437,26 +491,38 @@ export class RelayPool {
     this.emitStatus();
   }
 
-  reconnectAll() {
+  reconnectAll({ force = false } = {}) {
     for (const conn of this.conns.values()) {
       conn.closedManually = false;
-      if (conn.state !== 'open') conn.connect();
+      if (!conn.subs.size && !conn.ws) continue; // nothing is using this relay
+      if (force) conn.refresh();
+      else if (conn.state !== 'open') { conn.reconnectAttempts = 0; conn.connect(); }
     }
   }
 
-  async publish(event, targetRelays = null, timeoutMs = 4500) {
+  async publish(event, targetRelays = null, timeoutMs = 4500, { waitForAll = false } = {}) {
     if (!verifyEvent(event)) throw new Error('Refusing to publish unsigned or invalid event');
     this.store.accept(event);
     const urls = targetRelays && targetRelays.length
       ? [...new Set(targetRelays.map(normalizeRelayUrl).filter(Boolean))]
       : this.getRelays();
     const conns = urls.map((u) => this.ensureRelay(u)).filter(Boolean);
-    const results = await Promise.all(conns.map((c) => c.publish(event, timeoutMs)));
-    const accepted = results.filter((r) => r.ok).length;
-    return { ok: accepted > 0, accepted, total: results.length, results };
+    // One dead relay must not hold up a sale: answer as soon as one relay has the event, and let the
+    // others finish behind it. `settled` resolves with the full result for callers who want it.
+    const results = [];
+    const summary = () => {
+      const accepted = results.filter((r) => r.ok).length;
+      return { ok: accepted > 0, accepted, total: conns.length, results: [...results] };
+    };
+    const jobs = conns.map((c) => c.publish(event, timeoutMs).then((r) => { results.push(r); return r; }));
+    const settled = Promise.all(jobs).then(summary);
+    const first = new Promise((resolve) => { for (const j of jobs) j.then((r) => { if (r.ok) resolve(); }); });
+    if (waitForAll) return settled;
+    await Promise.race([first, settled]);
+    return { ...summary(), settled };
   }
 
-  subscribe(filters, { relays = null, onEvent = null, onEose = null } = {}) {
+  subscribe(filters, { relays = null, onEvent = null, onEose = null, bulk = false } = {}) {
     const subId = `fm_${randomHex(6)}`;
     const filterList = Array.isArray(filters) ? filters : [filters];
     const urls = relays && relays.length
@@ -475,7 +541,7 @@ export class RelayPool {
       if (onEose) onEose(relayUrl, eoseCount >= conns.length);
     };
     for (const c of conns) {
-      c.subscribe(subId, filterList, wrappedEvent, wrappedEose);
+      c.subscribe(subId, filterList, wrappedEvent, wrappedEose, bulk);
     }
     return {
       subId,
@@ -485,7 +551,7 @@ export class RelayPool {
     };
   }
 
-  async queryOnce(filters, { relays = null, timeoutMs = 2500 } = {}) {
+  async queryOnce(filters, { relays = null, timeoutMs = 2500, enough = null } = {}) {
     return new Promise((resolve) => {
       const events = [];
       let done = false;
@@ -500,7 +566,11 @@ export class RelayPool {
       const timer = setTimeout(finish, timeoutMs);
       sub = this.subscribe(filters, {
         relays,
-        onEvent: (ev) => events.push(ev),
+        onEvent: (ev) => {
+          events.push(ev);
+          // Stop waiting for slow relays once the caller has what it came for.
+          if (enough && enough(events)) setTimeout(finish, 0);
+        },
         onEose: (_url, allDone) => { if (allDone) finish(); },
       });
     });
@@ -537,7 +607,34 @@ export class RelayPool {
     });
   }
 
+  /** Prove a relay both takes and returns an event, using a throwaway key and an event kind relays don't store. */
+  async roundTrip(url, timeoutMs = 4000) {
+    const conn = this.ensureRelay(url);
+    if (!conn) return { url, ok: false, wrote: false, error: 'invalid url' };
+    const sk = generateSecretKey();
+    const probe = finalizeEvent({ kind: 20402, created_at: Math.floor(Date.now() / 1000), tags: [['t', 'freeman-check']], content: '' }, sk);
+    const start = Date.now();
+    return new Promise((resolve) => {
+      let sub = null;
+      let reason = '';
+      let done = false;
+      const finish = (ok, wrote) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        sub?.close();
+        resolve({ url: conn.url, ok, wrote, latencyMs: Date.now() - start, error: ok ? '' : (reason || conn.lastError || 'no answer') });
+      };
+      const timer = setTimeout(() => finish(false, false), timeoutMs);
+      sub = this.subscribe([{ kinds: [20402], authors: [probe.pubkey] }], { relays: [conn.url], onEvent: () => finish(true, true) });
+      conn.publish(probe, timeoutMs).then((r) => {
+        if (!r.ok) { reason = r.message; if (r.message !== 'timeout') finish(false, false); }
+      });
+    });
+  }
+
   closeAll() {
+    if (this.bulkTimer) clearTimeout(this.bulkTimer);
     for (const conn of this.conns.values()) conn.close();
   }
 }

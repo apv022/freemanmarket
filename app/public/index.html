@@ -9,11 +9,12 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Freeman Market">
   <title>Freeman Market</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+  <meta name="description" content="Sell in person and get paid in bitcoin, straight from wallet to wallet.">
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png">
   <link rel="stylesheet" href="./style.css">
 </head>
@@ -21,7 +22,7 @@
   <a class="skip-link" href="#main">Skip to main content</a>
   <header class="top" role="banner">
     <a class="brand" href="#/" aria-label="Freeman Market home">
-      <img src="./assets/logo.svg" alt="" width="32" height="32">
+      <img src="./assets/hand-icon.png" alt="" width="32" height="32">
       <span>Freeman Market</span>
     </a>
     <button type="button" class="more" id="menu-toggle" aria-expanded="false" aria-controls="main-nav appearance" aria-label="Open menu"></button>
@@ -31,11 +32,11 @@
     </fieldset>
   </header>
   <div id="net-banner" class="net-banner hidden" role="status" aria-live="polite"></div>
-  <main id="main" tabindex="-1" aria-live="polite">
-    <div class="panel"><p class="muted">Loading Freeman Market…</p></div>
+  <main id="main" tabindex="-1">
+    <p class="muted boot"><span class="pulse" aria-hidden="true"></span>Opening…</p>
   </main>
   <footer class="foot" role="contentinfo">
-    <span id="foot-copy">Freeman Market · Peer-to-peer on Nostr · AGPL-3.0-only</span>
+    <span id="foot-copy">Freeman Market. Open source, AGPL-3.0.</span>
     <span id="foot-id"></span>
   </footer>
   <div id="toast" class="toast hidden" role="status" aria-live="assertive"></div>

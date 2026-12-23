@@ -39,8 +39,8 @@ export function mountShell() {
   const appearance = document.getElementById('appearance');
 
   const items = [
-    ['sell', t('nav.sell'), '#/sell'],
     ['inperson', t('nav.inperson'), '#/inperson'],
+    ['sell', t('nav.sell'), '#/sell'],
     ['browse', t('nav.browse'), '#/'],
     ['orders', t('nav.orders'), '#/orders'],
     ['wallets', t('nav.wallets'), '#/wallets'],

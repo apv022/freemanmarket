@@ -135,6 +135,7 @@ export function buildNostrConnectSession({ relays, name = 'Freeman Market', url 
     'sign_event:0',
     'sign_event:5',
     'sign_event:13',
+    'sign_event:20402',
     'sign_event:1984',
     'sign_event:10002',
     'sign_event:10050',

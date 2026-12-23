@@ -86,79 +86,91 @@ export async function copyText(text) {
   return false;
 }
 
-export function playPaidChime({ enabled = true } = {}) {
-  const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if (!reducedMotion && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-    try { navigator.vibrate([80, 40, 140]); } catch { /* ignore */ }
-  }
-  if (!enabled || typeof window === 'undefined') return;
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    const ctx = new AC();
-    const now = ctx.currentTime;
-    const freqs = [523.25, 659.25, 783.99]; // Clean C-E-G triad chime
-    freqs.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      gain.gain.setValueAtTime(0.001, now + idx * 0.08);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.08 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.08);
-      osc.stop(now + idx * 0.08 + 0.38);
-    });
-    setTimeout(() => ctx.close().catch(() => {}), 900);
-  } catch { /* audio may require prior user gesture on iOS */ }
+/**
+ * A piece of the page that is only rebuilt when what it shows changes. Without this, every relay message
+ * redraws the screen under someone's thumb.
+ */
+export function slot(attrs = {}) {
+  const node = el('div', attrs);
+  let last;
+  node.show = (key, build) => {
+    const k = JSON.stringify(key, (_, v) => (typeof v === 'bigint' ? String(v) : v));
+    if (k === last) return node;
+    last = k;
+    clear(node);
+    const made = build();
+    node.append(...[made].flat(Infinity).filter(Boolean));
+    return node;
+  };
+  return node;
 }
 
-export function showPaidCelebration({
-  title = t('item.paidTitle'),
-  subtitle = '',
-  detail = '',
-  rehearsal = false,
-  manual = false,
-  soundEnabled = true,
-  actions = [],
-}) {
+// Phones only allow sound after a touch, so open the audio on the first tap and keep it.
+let audio = null;
+export function primeAudio() {
+  const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+  if (!AC) return;
+  const wake = () => {
+    try {
+      audio = audio || new AC();
+      if (audio.state !== 'running') audio.resume();
+    } catch { /* no sound on this device */ }
+  };
+  window.addEventListener('pointerdown', wake, { passive: true });
+}
+
+export function playPaidChime({ enabled = true } = {}) {
+  if (!enabled || typeof window === 'undefined') return;
+  try { navigator.vibrate?.([90, 50, 160]); } catch { /* ignore */ }
+  if (!audio) return;
+  try {
+    audio.resume?.();
+    const now = audio.currentTime + 0.02;
+    [[523.25, 0], [659.25, 0.1], [783.99, 0.2], [1046.5, 0.32]].forEach(([f, at]) => {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.0001, now + at);
+      gain.gain.exponentialRampToValueAtTime(0.32, now + at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.5);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(now + at);
+      osc.stop(now + at + 0.55);
+    });
+  } catch { /* sound is a bonus */ }
+}
+
+/**
+ * The full-screen Paid moment. A practice sale never gets the green screen or the tick: it is striped,
+ * says PRACTICE first, and plays no sound.
+ */
+export function showPaid({ amount = '', title = '', note = '', warn = '', rehearsal = false, manual = false, sound = true, actions = [] }) {
   const overlay = document.getElementById('paid-overlay');
   if (!overlay) return;
-  playPaidChime({ enabled: soundEnabled });
+  if (!rehearsal) playPaidChime({ enabled: sound });
   clear(overlay);
-
-  const actionNodes = el('div', { class: 'paid-actions' });
-  for (const act of actions) {
-    const btn = el('button', {
-      type: 'button',
-      class: act.secondary ? 'secondary' : '',
-      onClick: () => {
-        hidePaidCelebration();
-        act.onClick?.();
-      },
-    }, act.label);
-    actionNodes.appendChild(btn);
-  }
-  if (!actions.length) {
-    actionNodes.appendChild(el('button', { type: 'button', onClick: hidePaidCelebration }, t('common.close')));
-  }
-
+  overlay.classList.toggle('practice', rehearsal);
+  const buttons = actions.map((a) => el(a.href ? 'a' : 'button', {
+    ...(a.href ? { href: a.href } : { type: 'button' }),
+    class: a.secondary ? 'btn secondary' : 'btn',
+    dataset: a.testid ? { testid: a.testid } : {},
+    onClick: () => { hidePaid(); a.onClick?.(); },
+  }, a.label));
   overlay.append(...[
-    rehearsal ? el('div', { class: 'pill warn' }, t('inperson.rehearsalBanner')) : null,
-    el('div', { class: 'paid-mark', 'aria-hidden': 'true' }, '✓'),
-    el('h1', { id: 'paid-title' }, title),
-    subtitle ? el('p', {}, subtitle) : null,
-    detail ? el('p', { class: 'small' }, detail) : null,
-    manual ? el('p', { class: 'small' }, t('item.paidManualNote')) : null,
-    actionNodes,
+    rehearsal ? el('div', { class: 'practice-tag' }, t('practice.tag')) : el('div', { class: 'paid-mark', 'aria-hidden': 'true' }, trustedSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.8 4.6 4.6L19.4 7.4"/></svg>')),
+    el('h1', { id: 'paid-title', dataset: { testid: 'paid-title' } }, rehearsal ? t('practice.paid') : manual ? t('paid.manual') : t('paid.title')),
+    amount ? el('p', { class: 'paid-amount' }, amount) : null,
+    title ? el('p', { class: 'paid-item' }, title) : null,
+    note ? el('p', { class: 'paid-note' }, note) : null,
+    warn ? el('p', { class: 'paid-warn' }, warn) : null,
+    el('div', { class: 'paid-actions' }, buttons),
   ].filter(Boolean));
   overlay.classList.remove('hidden');
-  actionNodes.querySelector('button')?.focus();
+  buttons[0]?.focus({ preventScroll: true });
 }
 
-export function hidePaidCelebration() {
+export function hidePaid() {
   const overlay = document.getElementById('paid-overlay');
   if (!overlay) return;
   overlay.classList.add('hidden');

@@ -1,0 +1,92 @@
+// Everything a pen sale needs, on this machine only: the built site, three relays, and a Lightning address
+// server in front of a real LND node. The server answers in the same shape as Breez's open-source LNURL
+// server (the one behind Spark addresses such as cake.cash): callback -> {pr, verify}, verify ->
+// {status, settled, preimage, pr}. Every fault a venue can throw at us has a switch in `faults`.
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startRegtest } from './regtest.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+
+const listen = (server, port = 0) => new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server.address().port)));
+
+/** Any built copy of the site. `base` serves it from a subfolder too. */
+export async function serveSite(dist, base = '/') {
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (!p.startsWith(base)) { res.writeHead(404).end(); return; }
+    const file = path.join(dist, path.normalize(p.slice(base.length) || 'index.html'));
+    if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'public, max-age=0, must-revalidate' });
+    fs.createReadStream(file).pipe(res);
+  });
+  const port = await listen(server);
+  return { url: `http://127.0.0.1:${port}${base}`, stop: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+}
+
+export async function startRelay(port = 0) {
+  const proc = spawn(process.execPath, [path.join(here, '../relays/relay-node.mjs')], { env: { ...process.env, RELAY_PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const info = await new Promise((resolve, reject) => {
+    proc.stdout.once('data', (d) => resolve(JSON.parse(String(d).split('\n')[0])));
+    proc.once('exit', () => reject(new Error('relay died')));
+  });
+  return { ...info, kill: () => new Promise((r) => { proc.once('exit', r); proc.kill('SIGKILL'); }) };
+}
+
+/** Lightning address server over a real node. */
+export async function startAddressServer(node) {
+  const faults = {
+    down: false,        // connection refused style: every request is cut
+    hang: false,        // accepts and never answers
+    noVerify: false,    // a wallet that can't confirm
+    lieSettled: false,  // says settled without the secret
+    badPreimage: false, // says settled with a wrong secret
+    wrongAmount: 0,     // returns an invoice for another amount
+    expirySec: 600,
+  };
+  const made = new Map();
+  const server = http.createServer(async (req, res) => {
+    if (faults.down) { req.socket.destroy(); return; }
+    if (faults.hang) return;
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const send = (o) => res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(o));
+    try {
+      const [, a, b, c] = url.pathname.split('/');
+      if (a === '.well-known' && b === 'lnurlp') {
+        return send({ tag: 'payRequest', callback: `${url.origin}/lnurlp/${c}/invoice`, minSendable: 1000, maxSendable: 4000000000, metadata: JSON.stringify([['text/plain', `Pay to ${c}`]]), commentAllowed: 255 });
+      }
+      if (a === 'lnurlp' && b === 'verify') {
+        const r = await node.lookup(c);
+        if (faults.lieSettled) return send({ status: 'OK', settled: true, preimage: null, pr: r.invoice });
+        if (faults.badPreimage) return send({ status: 'OK', settled: true, preimage: '11'.repeat(32), pr: r.invoice });
+        return send({ status: 'OK', settled: r.settled, preimage: r.preimage, pr: r.invoice });
+      }
+      if (a === 'lnurlp' && c === 'invoice') {
+        const sats = faults.wrongAmount || Number(url.searchParams.get('amount')) / 1000;
+        const inv = await node.createInvoice({ amountSats: sats, memo: url.searchParams.get('comment') || '', expirySec: faults.expirySec });
+        made.set(inv.paymentHash, inv.invoice);
+        return send({ status: 'OK', pr: inv.invoice, routes: [], ...(faults.noVerify ? {} : { verify: `${url.origin}/lnurlp/verify/${inv.paymentHash}` }) });
+      }
+      res.writeHead(404, { 'Access-Control-Allow-Origin': '*' }).end();
+      return undefined;
+    } catch (err) {
+      return send({ status: 'ERROR', reason: err.message });
+    }
+  });
+  const port = await listen(server);
+  return { address: `apv@127.0.0.1:${port}`, port, faults, made, stop: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+}
+
+export async function startStage({ dist = path.resolve(here, '../../dist'), relays = 3 } = {}) {
+  const [ln, site, ...rs] = await Promise.all([startRegtest(), serveSite(dist), ...Array.from({ length: relays }, () => startRelay())]);
+  const wallet = await startAddressServer(ln.seller);
+  return {
+    ln, site, relays: rs, wallet,
+    url: `${site.url}?relays=${rs.map((r) => encodeURIComponent(r.url)).join(',')}`,
+    async stop() { await Promise.all([ln.stop(), site.stop(), wallet.stop(), ...rs.map((r) => r.kill().catch(() => {}))]); },
+  };
+}
