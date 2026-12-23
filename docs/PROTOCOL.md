@@ -49,6 +49,8 @@ The buyer's page turns green for one of two reasons:
 1. The wallet's server (LUD-21 `verify`) returns the preimage and its SHA-256 is the invoice's payment hash. A bare `settled: true` is not enough.
 2. A private message signed by the seller's key says so. If the seller marked it by hand, the page says that.
 
+A page that first sees the sale already paid doesn't go green. It says the code was already used. Otherwise a photo of an old code would be a free Paid screen. The page remembers, on that phone, that it saw the sale open.
+
 The seller's phone asks its own wallet: `lookup_invoice` over a receive-only NIP-47 connection, or LUD-21 `verify` for a Lightning address. Every invoice stays on the phone and is asked about until the wallet says it was paid or ran out. No answer is never treated as unpaid.
 
 ## Side messages

@@ -22,7 +22,7 @@ Stop intake on incident, disconnect public service, protect backups, record mini
 | Someone makes their own code, signed with their own key, and sticks it over the seller's | The page shows their name and their invoice. The buyer has to look at the screen in front of them. No software fixes this one |
 | The wallet server says "paid" when it isn't | The buyer's page wants the payment's secret and checks its hash. The seller's phone checks the hash too whenever the server gives one, but believes its own wallet's server if it says settled with no secret |
 | The buyer shows a fake green screen | The seller's own screen is the one that counts |
-| A photo of the code is shared | Anyone can pay that invoice, once. It is the seller's money either way |
+| A photo of the code is shared | Anyone can pay that invoice, once. It is the seller's money either way. After it is paid, other phones that open it see "already paid", not a green screen |
 | A relay reads or drops everything | It sees an envelope to a key used for one sale. Dropping it loses the "someone is looking" line and nothing else |
 
 ## Residual pilot risks

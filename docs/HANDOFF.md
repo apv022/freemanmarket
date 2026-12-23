@@ -60,7 +60,7 @@ Only real phones can answer these. The order to test them in is at the end of [D
 
 - That cake.cash answers payment checks the way Breez's open-source server does. The app tests this when the address is added and says so.
 - That each iPhone wallet opens from the Pay button with the amount filled in.
-- Vanadium on GrapheneOS: install, sound, screen staying on, coming back after a lock.
+- Vanadium on GrapheneOS. It runs web pages without a JIT. Timed on a computer with the JIT off, a sale takes the same time and a backup takes about 20 seconds, so backups run in a worker. Still to see on the phone: install, sound, screen staying on, coming back after a lock.
 - Public relays accepting the listings and private messages from a phone. The sale doesn't need them.
 - Bitcoin on-chain and Monero on real phones.
 
