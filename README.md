@@ -1,6 +1,6 @@
 # Freeman Market
 
-Sell from your own computer. A visitor opens a shop link, searches, asks a question and follows an order in a browser. No buyer installation or server. This development branch includes pickup, shipping and incoming batches. It charges no fee.
+Sell from your own computer. A visitor opens a shop link, searches, asks a question and follows an order in a browser. No buyer installation or server. The practice market includes pickup, shipping and incoming batches. It charges no fee.
 
 **Local rehearsal only. Use fictional details and disposable practice wallets.** No real money, live deployment, guarantees or escrow. The seller hosts the guest page and can read its messages. A direct payment can be lost. Your external wallet creates and keeps your spending keys on your equipment. Freeman cannot recover your wallet. Do not connect a funded wallet. Market obtains practice receipts from a separate seller-run reader. This local test setup requires a trusted computer.
 
@@ -9,11 +9,13 @@ Sell from your own computer. A visitor opens a shop link, searches, asks a quest
 Linux, Git and Go 1.24 or newer. No Node.js needed to run the app.
 
 ```sh
-git clone --branch design/stranger-market https://github.com/apv022/freemanmarket.git
+git clone https://github.com/apv022/freemanmarket.git
 cd freemanmarket
 sh scripts/build.sh
 FM_DEMO_UNPAIRED=1 sh scripts/demo.sh
 ```
+
+Choose **System**, **Light** or **Dark** at the bottom of the sidebar or in the menu on smaller screens. The browser remembers your choice separately for each shop address and workspace. System follows your device.
 
 1. Open [Alice's workspace](http://127.0.0.1:7420/#/sell). List a desk in Surrey. Start with a title, price and town. Choose the correct condition and category. Review what the picture shows. Location metadata is stripped, a house number in the picture is still visible.
 2. On the same computer, open [Alice's public shop view](http://127.0.0.1:7422/) in a different browser window. Search for the desk, open it and send a request. Save the shop URL. **My orders** in this browser remembers access. Anyone with this browser profile may impersonate the buyer. Clearing site data loses access.
@@ -38,7 +40,7 @@ Lawful offers only. Exploitation, weapons, drugs, stolen goods and fraud are pro
 
 Stop the demo first. Owner workspace uses port 7420. The shop is off unless specified. Keep the program running on your always-on computer to serve the catalog when another device sleeps. These links stay local. **Never publish the owner workspace, peer port, wallet ports or Sol API.** The dedicated shop listener is the only candidate for Sol's public service feature, subject to security and deployment review. No live service was published.
 
-[Sol setup and boundaries](docs/REHEARSAL.md) explain the optional connection. Open Orders → Sol messages to talk to a paired contact. Both people’s devices retain the signed history. Community can save a public listing to your devices and send a private notice. With order sync enabled, Device orders lets a second Sol device accept, message or pause while the Anchor manages stock and settlement. Older private threads remain separate. No APK, automatic catalog merge or global person search.
+[Sol setup and boundaries](docs/REHEARSAL.md) explain the optional connection. Open **Sol messages** to talk to a paired contact. Both people’s devices retain the signed history. Community can save a public listing to your devices and send a private notice. With order sync enabled, Device orders lets a second Sol device accept, message or pause while the Anchor manages stock and settlement. Older private threads remain separate. No APK, automatic catalog merge or global person search.
 
 ## Back up, restore and update
 

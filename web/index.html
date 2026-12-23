@@ -4,29 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="fm-token" content="{{TOKEN}}">
+<script src="/static/shell.js"></script>
 <title>Freeman Market</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#/"><span class="logo" id="logo"></span><span>Freeman Market</span></a>
-  <nav id="nav">
-    <a href="#/">Browse</a>
-    <a href="#/sell">Sell</a>
-    <a href="/static/shop.html">Orders</a>
-    <a href="/static/shop.html#board">Community</a>
-    <a href="#/mine">My listings</a>
-    <a href="#/fav">Favorites</a>
-    <a href="#/inbox">Messages <span id="unread" class="badge hidden"></span></a>
-    <a href="#/profile">Profile</a>
-    <a href="#/network">Network</a>
-    <a href="#/payments">Payments</a>
-  </nav>
+  <a class="brand" href="#/"><img src="/static/favicon.svg" width="32" height="32" alt="">Freeman Market</a>
+  <nav id="nav" aria-label="Market"></nav>
 </header>
 <div id="toast" class="toast hidden" role="status"></div>
-<main id="app"><p class="muted">Loading…</p></main>
-<footer class="foot">Practice only · No real money. <a href="https://github.com/apv022/freemanmarket/tree/design/stranger-market" rel="noreferrer">Source · AGPL v3</a> <span id="me" class="muted"></span></footer>
+<main><div class="eyebrow">Practice market · No real money</div><div id="app"><p class="muted">Loading…</p></div></main>
+<footer class="foot"><a href="https://github.com/apv022/freemanmarket/tree/master" rel="noreferrer">Source · AGPL v3</a> <span id="me" class="muted"></span></footer>
 <script src="/static/app.js"></script>
 </body>
 </html>

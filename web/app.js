@@ -36,23 +36,18 @@ async function refreshState() {
   $('#me').textContent = `You are ${S.profile ? S.profile.name : ''} · ${S.short}`;
 }
 
-async function loadLogo() {
-  const r = await fetch('/static/logo.svg');
-  $('#logo').innerHTML = await r.text();
-}
-
 function statusPill(s) { return `<span class="pill ${esc(s)}">${esc(s)}</span>`; }
 function curPills(list) {
-  return (list || []).map((c) => { const i = cur(c); return `<span class="pill " title="${esc(i.name)}">${esc(i.ticker)}</span>`; }).join('');
+  return (list || []).map((c) => { const i = cur(c); return `<span class="pill" title="${esc(i.name)}">${esc(i.ticker)}</span>`; }).join('');
 }
-function photo(h, cls = '') { return h ? `<img class="${cls}" src="/photos/${esc(h)}" alt="" loading="lazy">` : '<div class="noimg">No photo</div>'; }
+function photo(h, cls = '') { return h ? `<img class="${cls}" src="/photos/${esc(h)}" alt="" loading="lazy">` : `<div class="noimg">${MarketUI.icon('photo')}No photo</div>`; }
 
 function card(l) {
   return `<div class="card">
-    <a class="cover" href="#/l/${l.author}/${l.id}">${photo((l.photos || [])[0])}</a>
+    <a aria-label="View ${esc(l.title)}" class="cover" href="#/l/${l.author}/${l.id}">${photo((l.photos || [])[0])}</a>
     <div class="body">
       <div class="row between"><a class="title" href="#/l/${l.author}/${l.id}">${esc(l.title)}</a>
-        ${l.mine ? '' : `<button class="fav" data-fav="${l.author}/${l.id}" data-on="${l.favorite ? 1 : 0}" title="Favorite">${l.favorite ? '★' : '☆'}</button>`}</div>
+        ${l.mine ? '' : `<button aria-label="Favorite" aria-pressed="${!!l.favorite}" class="fav" data-fav="${l.author}/${l.id}" data-on="${l.favorite ? 1 : 0}" title="Favorite">${MarketUI.icon('fav')}</button>`}</div>
       <div class="price">${esc(l.price)} ${esc(l.price_unit)}</div>
       <div class="small muted">${esc(l.condition)} · ${esc(l.area)}</div>
       <div class="small">${l.status !== 'available' ? statusPill(l.status) : ''}${curPills(l.accepts)}</div>
@@ -64,7 +59,7 @@ function bindFavs(root, after) {
   $$('[data-fav]', root).forEach((b) => b.addEventListener('click', guard(async () => {
     const on = b.dataset.on === '1';
     await api(on ? 'DELETE' : 'POST', '/api/favorites/' + b.dataset.fav);
-    b.dataset.on = on ? '0' : '1'; b.textContent = on ? '☆' : '★';
+    b.setAttribute('aria-pressed',String(!on)); b.dataset.on = on ? '0' : '1';
     if (after) after();
   })));
 }
@@ -73,26 +68,29 @@ function bindFavs(root, after) {
 async function viewBrowse(params) {
   const q = new URLSearchParams(params || '');
   app.innerHTML = `<h1>Browse</h1>
-  ${S.peers === 0 ? `<section class="panel onboarding" aria-labelledby="first-peer">
-    <h2 id="first-peer">Trade with someone you know</h2>
-    <p>Start with an item. Open Orders to find your shop link, or connect directly to a friend.</p>
-    <div class="actions"><a class="btn primary" href="#/network">Connect to a friend</a><a class="btn" href="#/sell">List an item</a></div>
-  </section>` : ''}
   <form class="filters" id="f">
-    <input aria-label="Search listings" class="q" name="q" placeholder="Search listings" value="${esc(q.get('q') || '')}">
+    <label class="search">${MarketUI.icon('search')}<input aria-label="Search listings" class="q" name="q" placeholder="Search listings" value="${esc(q.get('q') || '')}"></label>
     <select aria-label="Category" name="category"><option value="">Any category</option>${S.categories.map((c) => `<option ${q.get('category') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
     <select aria-label="Condition" name="condition"><option value="">Any condition</option>${S.conditions.map((c) => `<option ${q.get('condition') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
     <select aria-label="Accepted payment" name="accepts"><option value="">Any payment</option>${S.currencies.map((c) => `<option value="${c.code}" ${q.get('accepts') === c.code ? 'selected' : ''}>${c.name}</option>`).join('')}</select>
     <input aria-label="Maximum price" name="max" type="number" min="0" step="any" placeholder="Max price" value="${esc(q.get('max') || '')}">
     <select aria-label="Sort listings" name="sort"><option value="">Newest</option><option value="price_asc" ${q.get('sort') === 'price_asc' ? 'selected' : ''}>Price ↑</option><option value="price_desc" ${q.get('sort') === 'price_desc' ? 'selected' : ''}>Price ↓</option></select>
   </form>
+  ${S.peers === 0 ? `<section hidden class="panel onboarding" aria-labelledby="first-peer">
+    ${MarketUI.icon("network")}<h2 id="first-peer">Trade with someone you know</h2>
+    <p>Start with an item. Open Orders to find your shop link, or connect directly to a friend.</p>
+    <div class="actions"><a class="btn primary" href="#/network">Connect to a friend</a><a class="btn" href="#/sell">List an item</a></div>
+  </section>` : ''}
   <div id="res" class="grid"></div>`;
+  const welcome = $('.onboarding');
   const run = guard(async () => {
     const fd = new URLSearchParams(new FormData($('#f')));
     for (const [k, v] of [...fd]) if (!v) fd.delete(k);
     history.replaceState(null, '', '#/' + (fd.toString() ? '?' + fd : ''));
     const list = await api('GET', '/api/listings?' + fd);
     const res = $('#res');
+    if(welcome) welcome.hidden = !!list.length || !!fd.size;
+    res.hidden = !!welcome && !welcome.hidden;
     res.innerHTML = list.length ? list.map(card).join('') : `<div class="panel muted">No matching listings. ${fd.size ? 'Try changing your filters.' : (S.peers ? 'New listings appear here when someone shares them.' : 'Connect or post an item to get started.')}</div>`;
     bindFavs(res);
   });
@@ -107,11 +105,11 @@ async function viewListing(author, id) {
   const { listing: l, seller, threads } = await api('GET', `/api/listings/${author}/${id}`);
   const mine = l.mine;
   const myThread = (threads || []).find((t) => t.buyer === S.pub);
-  app.innerHTML = `<p><a href="#/">← Browse</a></p>
-  <div class="two">
+  app.innerHTML = `<p class="muted small"><a href="#/">← Browse</a></p>
+  <div class="two detail">
     <div class="gallery">${(l.photos || []).length ? l.photos.map((h) => photo(h)).join('') : '<div class="panel muted">No photos</div>'}</div>
     <div>
-      <div class="row between"><h1>${esc(l.title)}</h1>${mine ? '' : `<button class="fav" data-fav="${l.author}/${l.id}" data-on="${l.favorite ? 1 : 0}">${l.favorite ? '★' : '☆'}</button>`}</div>
+      <div class="row between"><h1>${esc(l.title)}</h1>${mine ? '' : `<button aria-label="Favorite" aria-pressed="${!!l.favorite}" class="fav" data-fav="${l.author}/${l.id}" data-on="${l.favorite ? 1 : 0}">${MarketUI.icon('fav')}</button>`}</div>
       <div class="price">${esc(l.price)} ${esc(l.price_unit)}</div>
       <p>${statusPill(l.status)} <span class="pill">${esc(l.condition)}</span> <span class="pill">${esc(l.category)}</span></p>
       <p class="small"><b>Pickup area:</b> ${esc(l.area)} <span class="muted">(approximate; exact meetup details are shared privately after a reservation)</span></p>
@@ -143,7 +141,7 @@ function buyerControls(l, seller, myThread) {
   const sellerLink = `<a href="#/seller/${l.author}">${esc(seller ? seller.name : l.seller)}</a>`;
   let ask = '';
   if (myThread) ask = `<p><a class="btn primary" href="#/t/${myThread.key}">Open your conversation</a></p>`;
-  else if (l.status === 'available') ask = `<form id="ask" class="panel"><label for="text">Ask the seller</label><textarea id="text" name="text" required maxlength="4000" placeholder="Is this still available? When could I pick it up?"></textarea><div class="actions"><button class="primary">Send inquiry</button></div><p class="small muted">Goes only to the seller's node, encrypted.</p></form>`;
+  else if (l.status === 'available') ask = `<form id="ask" class="panel"><label for="text">Ask the seller</label><textarea id="text" name="text" required maxlength="4000" placeholder="Is this still available? When could I pick it up?"></textarea><div class="actions"><button class="primary">Send inquiry</button></div><p class="small muted">Only you and the seller can read this encrypted message.</p></form>`;
   else ask = `<p class="muted">This item is ${esc(l.status)}.</p>`;
   return `<div class="panel"><b>Seller:</b> ${sellerLink}${seller && seller.area ? ` · ${esc(seller.area)}` : ''}<div class="small muted mono">${esc(l.author)}</div>
     <div class="actions"><button id="block" class="danger">Block seller</button></div></div>${ask}`;
@@ -183,16 +181,29 @@ async function viewSell(id) {
   const photos = [...(l.photos || [])];
   const enabled = S.currencies.filter((c) => S.enabled[c.code]);
   app.innerHTML = `<h1>${id ? 'Edit listing' : 'Sell something'}</h1>
-  <form id="sf" class="panel">
-    <label for="title">Title</label><input id="title" name="title" required maxlength="120" value="${esc(l.title)}">
+  <form id="sf">
+   <section class="panel">
+    <h2>Item details</h2>
+    <label for="title">Title</label><input id="title" name="title" placeholder="What are you selling?" required maxlength="120" value="${esc(l.title)}">
     <div class="two"><div>
       <label for="category">Category</label><select id="category" name="category" required><option value="">Choose…</option>${S.categories.map((c) => `<option ${l.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
     </div><div>
       <label for="condition">Condition</label><select id="condition" name="condition" required><option value="">Choose…</option>${S.conditions.map((c) => `<option ${l.condition === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
     </div></div>
-    <div class="two"><div><label for="price">Price</label><input id="price" name="price" required inputmode="decimal" value="${esc(l.price)}" placeholder="40"></div>
+    <div class="two price-fields"><div><label for="price">Price</label><input id="price" name="price" required inputmode="decimal" value="${esc(l.price)}" placeholder="40"></div>
       <div><label for="price_unit">Unit</label><input id="price_unit" name="price_unit" maxlength="8" value="${esc(l.price_unit)}" placeholder="CAD, XMR, BTC…"></div></div>
-    <label for="area">Approximate pickup area</label><input id="area" name="area" required maxlength="80" value="${esc(l.area)}" placeholder="Neighbourhood or town, not your address">
+    <label for="description">Description</label><textarea id="description" name="description" maxlength="5000" placeholder="Size, features and any signs of wear">${esc(l.description)}</textarea>
+    <label for="file">Photos</label>
+    <div class="thumbs" id="thumbs"></div>
+    <label class="upload">${MarketUI.icon('photo')}Add photos
+      <span>Up to 8 · Location metadata removed</span>
+      <input type="file" id="file" accept="image/jpeg,image/png,image/gif" multiple>
+    </label>
+   </section>
+   <div>
+    <section class="panel">
+    <h2>Delivery</h2>
+    <label for="area">Approximate area</label><input id="area" name="area" required maxlength="80" value="${esc(l.area)}" placeholder="Neighbourhood or town, not your address">
     <label for="mode">How will buyers get it?</label>
     <select id="mode" name="mode"><option value="">Inspect and collect</option><option value="ship">Ship from stock</option><option value="import">Incoming batch</option></select>
     <div id="shipping" hidden>
@@ -202,15 +213,16 @@ async function viewSell(id) {
       <label for="terms">Regions, shipping cost, handling, delivery window and returns</label>
       <textarea id="terms" maxlength="800" placeholder="For imports include importer, duties, customs delays, safety and warranty.">${esc(l.terms)}</textarea>
     </div>
-    <label for="description">Description</label><textarea id="description" name="description" maxlength="5000">${esc(l.description)}</textarea>
-    <label for="file">Photos · location metadata removed</label>
-    <div class="thumbs" id="thumbs"></div>
-    <input type="file" id="file" accept="image/jpeg,image/png,image/gif" multiple>
-    <label>Payment you accept for this item</label>
-    ${enabled.length ? enabled.map((c) => `<label class="inline"><input type="checkbox" name="accepts" value="${c.code}" ${(l.accepts || []).includes(c.code) ? 'checked' : ''}> ${esc(c.name)} </label>`).join('') : '<p class="small muted">No currencies turned on yet. Set them up on the <a href="#/payments">Payments</a> page, or arrange payment in messages.</p>'}
-    <p class="small">Lawful items only. No exploitation, weapons, drugs, stolen or counterfeit goods, or fraud.</p>
-    <div class="actions"><button class="primary">${id ? 'Save and republish' : 'Publish'}</button>${id ? `<a class="btn" href="#/l/${S.pub}/${id}">Cancel</a>` : ''}</div>
-    <p class="small muted">Your listing is public. Check photos for addresses and other private details before publishing.</p>
+    </section>
+    <section class="panel">
+    <h2>Payment</h2>
+    ${enabled.length ? enabled.map((c) => `<label class="inline"><input type="checkbox" name="accepts" value="${c.code}" ${(l.accepts || []).includes(c.code) ? 'checked' : ''}> ${esc(c.name)} </label>`).join('') : '<p class="small muted">Agree on payment in messages or <a href="#/payments">set up a test currency</a>.</p>'}
+    </section>
+    <p class="small muted">Lawful items only. No exploitation, weapons, drugs, stolen or counterfeit goods, or fraud.</p>
+    <p class="small muted">Your listing is public. Check photos for addresses and private details.</p>
+    <button class="primary publish">${id ? 'Save and republish' : 'Publish listing'} ${MarketUI.icon('arrow')}</button>
+    ${id ? `<a class="btn" href="#/l/${S.pub}/${id}">Cancel</a>` : ''}
+   </div>
   </form>`;
   $('#mode').value=l.mode||'';
   $('#mode').onchange=()=>{
@@ -220,7 +232,7 @@ async function viewSell(id) {
   };
   $('#mode').onchange();
   const drawThumbs = () => {
-    $('#thumbs').innerHTML = photos.map((h, i) => `<div class="t"><img src="/photos/${h}" alt=""><button type="button" data-rm="${i}">×</button></div>`).join('');
+    $('#thumbs').innerHTML = photos.map((h, i) => `<div class="t"><img src="/photos/${h}" alt=""><button aria-label="Remove photo ${i+1}" type="button" data-rm="${i}">×</button></div>`).join('');
     $$('[data-rm]').forEach((b) => b.addEventListener('click', () => { photos.splice(+b.dataset.rm, 1); drawThumbs(); }));
   };
   drawThumbs();
@@ -247,7 +259,7 @@ async function viewSell(id) {
 async function viewMine() {
   const list = await api('GET', '/api/listings?mine=1&status=any');
   app.innerHTML = `<div class="row between"><h1>My listings</h1><a class="btn primary" href="#/sell">New listing</a></div>
-  ${list.length ? `<table><tr><th>Item</th><th>Price</th><th>Status</th><th>Updated</th></tr>${list.map((l) => `<tr><td><a href="#/l/${l.author}/${l.id}">${esc(l.title)}</a></td><td>${esc(l.price)} ${esc(l.price_unit)}</td><td>${statusPill(l.status)}</td><td class="small muted">${ago(l.updated)}</td></tr>`).join('')}</table>` : '<div class="panel muted">You have no listings yet.</div>'}`;
+  ${list.length ? `<table class="listings"><tr><th>Item</th><th>Price</th><th>Status</th><th>Updated</th></tr>${list.map((l) => `<tr><td><a href="#/l/${l.author}/${l.id}">${esc(l.title)}</a></td><td>${esc(l.price)} ${esc(l.price_unit)}</td><td>${statusPill(l.status)}</td><td class="small muted">${ago(l.updated)}</td></tr>`).join('')}</table>` : '<div class="panel muted">You have no listings yet.</div>'}`;
 }
 
 async function viewFav() {
@@ -324,14 +336,14 @@ async function viewThread(key, quiet) {
   const prev = $('#mtext') ? $('#mtext').value : '';
   app.innerHTML = `<p><a href="#/inbox">← Messages</a></p>
   <div class="row between"><h1>${esc(t.title || 'Conversation')}</h1>${t.listing_ok ? `<a href="#/l/${t.seller}/${t.listing}">View listing</a>` : '<span class="muted small">listing withdrawn</span>'}</div>
-  <p class="small">${seller ? 'Buyer' : 'Seller'}: <b>${esc(t.other_name)}</b> · reservation: <span class="pill">${esc(res)}</span> ${t.listing_status ? statusPill(t.listing_status) : ''}${t.pending ? ` · <span class="muted">${t.pending} message(s) waiting to be delivered</span>` : ''}</p>
+  <p class="small">${seller ? 'Buyer' : 'Seller'}: <b>${esc(t.other_name)}</b> · ${statusPill(res)} ${t.listing_status && t.listing_status!==res ? statusPill(t.listing_status) : ''}${t.pending ? ` · <span class="muted">${t.pending} message(s) waiting to be delivered</span>` : ''}</p>
   <div class="msgs">${msgs}</div>
   ${pays}
   ${payForm}
   <div class="actions">${actions}</div>
-  <form id="mf" class="panel"><label for="mtext">Message</label><textarea id="mtext" name="text" maxlength="4000"></textarea>
+  <form id="mf" class="panel"><label class="sr-only" for="mtext">Message</label><textarea id="mtext" placeholder="Write a message…" name="text" maxlength="4000"></textarea>
     <div class="actions"><button class="primary" data-kind="message">Send</button>${res === 'reserved' ? '<button data-kind="meetup">Send as private pickup details</button>' : ''}</div>
-    <p class="small muted">Messages go straight to the other person's node, signed and encrypted. Pickup details never appear in the public listing.</p></form>`;
+    <p class="small muted">Messages are encrypted. Pickup details stay out of the public listing.</p></form>`;
   $('#mtext').value = prev;
   $$('[data-a]').forEach((b) => b.addEventListener('click', guard(async () => {
     if (b.dataset.a === 'cancel' && !confirm('Cancel the reservation?')) return;
@@ -526,7 +538,6 @@ async function route(quiet) {
   const h = location.hash.slice(1) || '/';
   const [path, query] = h.split('?');
   const p = path.split('/').filter(Boolean);
-  $$('#nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#/' + (p[0] || '')));
   try {
     await refreshState();
     if (!p.length) return await viewBrowse(query);
@@ -550,5 +561,5 @@ async function route(quiet) {
 }
 
 window.addEventListener('hashchange', () => route());
-loadLogo();
+MarketUI.mount(false);
 route();

@@ -2,8 +2,8 @@
   <defs>
     <mask id="c"><rect width="64" height="64" fill="#fff"/><path d="M22 41c4-4.6 11.6-4.8 16 0-4.4 4.8-12 4.6-16 0z" fill="#000"/><path d="M37.5 41l5.2-3.6v7.2z" fill="#000"/></mask>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#1e2b24"/>
-  <g fill="#e0b45a" mask="url(#c)">
+  <rect width="64" height="64" rx="14" fill="#111111"/>
+  <g fill="#ffffff" mask="url(#c)">
     <rect x="15" y="14" width="8" height="26" rx="4"/><rect x="24.5" y="9" width="8" height="30" rx="4"/>
     <rect x="34" y="8" width="8" height="31" rx="4"/><rect x="43.5" y="12" width="8" height="27" rx="4"/>
     <path d="M14 32h38v14c0 6.5-5.5 11-12 11H26c-6.5 0-12-4.5-12-11z"/>

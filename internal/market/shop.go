@@ -50,7 +50,7 @@ type change struct {
 func (n *Node) shopMux(static http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { r.URL.Path = "/static/shop.html"; static.ServeHTTP(w, r) })
-	for _, f := range []string{"shop.css", "shop.js", "style.css", "favicon.svg"} {
+	for _, f := range []string{"shop.css", "shop.js", "shell.js", "style.css", "favicon.svg"} {
 		mux.Handle("GET /static/"+f, static)
 	}
 	mux.HandleFunc("GET /board", n.boardPublic)

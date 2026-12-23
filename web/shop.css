@@ -1,25 +1,19 @@
-.eyebrow{font-size:.73rem;font-weight:750;letter-spacing:.105em;text-transform:uppercase;color:var(--accent2);margin-top:1rem}
-#screen{outline:none;overflow-wrap:anywhere}
+#screen{outline:none}
 #status:empty{display:none}
-#status{background:var(--warnbg);padding:14px;border-radius:14px;color:var(--warn)}
-#screen h1{font-size:clamp(1.9rem,4.6vw,2.8rem);line-height:1.09;letter-spacing:-.05em;margin:14px 0 20px}
-#screen h2{font-size:1.15rem;margin:.6rem 0}
-#screen .panel{max-width:720px;padding:clamp(16px,4vw,26px)}
-#screen .item{display:block;text-decoration:none;color:var(--ink);padding:12px;transition:transform .15s}
-#screen .item:hover{transform:translateY(-3px)}
-#screen .item img,.tile,.hero{display:grid;place-items:center;border-radius:14px;width:100%;object-fit:cover;aspect-ratio:4/3;background:linear-gradient(135deg,#d6e6e2,#f3ddba);color:#265b50;font-size:1.25rem;font-weight:750}
-#screen .tile{height:auto}
-.hero{max-height:400px;object-fit:contain}
-#screen .price{font-size:1.25rem;letter-spacing:-.02em}
-#screen button,#screen input,#screen select{min-height:44px}
-#screen label{display:block;font-weight:600;margin:10px 0}
-#screen .chat{display:flex;flex-direction:column;gap:8px;margin:18px 0}
-.bubble{white-space:pre-wrap;align-self:flex-start;max-width:87%;border-radius:16px 16px 16px 3px;background:var(--bg);padding:10px 15px}
-.bubble.mine{align-self:flex-end;border-radius:16px 16px 3px;background:var(--accent2);color:var(--card)}
-code{white-space:pre-wrap;overflow-wrap:anywhere}
-#screen form{margin-top:16px}
-#screen .line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:18px 2px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}
+#screen h2{margin:16px 0 8px}
+#screen .panel>h2:first-child{margin-top:0}
+#screen .item h2{font-size:1.06rem;letter-spacing:-.02em;margin:12px 0 5px}
+#screen .item .muted{font-size:.89rem;margin-top:4px}
+#screen .line{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #screen .line span{font-size:.9rem;color:var(--muted)}
-#screen .grid{margin-top:18px}
-#results h2 a{display:flex;align-items:center;min-height:44px} #screen .actions select{height:46px;padding:0 12px} #screen .actions{gap:12px}
-#messages{max-height:42vh;overflow-y:auto} #messages .bubble{flex:none} .bubble small{font-weight:650}
+#screen form,.hero{margin-bottom:18px}
+#screen form:last-child{margin-bottom:0}
+#screen form button,.panel>button{margin:8px 6px 0 0}
+#screen .actions select{width:auto}
+#screen .panel>.price{font-size:1.5rem;margin-bottom:12px}
+.bubble,code{white-space:pre-wrap}
+.bubble small{font-weight:600}
+#messages{max-height:42vh;overflow-y:auto}
+#messages .bubble{flex:none}
+#results h2 a{display:flex;align-items:center;min-height:44px}
+#results:not(.grid){margin-top:16px}

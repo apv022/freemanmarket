@@ -22,14 +22,14 @@ function terms(b) {
 }
 function item(o) {
   const b = o.body;
-  return `<a class="item card" href="#item/${o.id}">${b.photos?.length ? `<img alt="" src="/photos/${b.photos[0]}">` : `<div class="tile">${esc(b.category)}</div>`}
+  return `<a class="item card" href="#item/${o.id}">${b.photos?.length ? `<img alt="" src="/photos/${b.photos[0]}">` : `<div class="tile">${MarketUI.icon('orders')}${esc(b.category)}</div>`}
     <h2>${esc(b.title)}</h2><div class="price">${esc(b.price_unit)} ${esc(b.price)}</div>
     <span class="muted">${esc(b.area)} · ${esc(b.condition)}</span></a>`;
 }
 function list() {
   screen.innerHTML = `<h1>${esc(catalog.name)}’s shop</h1>${localStorage.getItem("follow")==="yes"?'<a href="#board">Your community board ↗</a>':""}
     <p class="muted">${catalog.reviews?`${(catalog.points/catalog.reviews).toFixed(1)} / 5 from ${catalog.reviews} completed orders · seller hosted, unverified`:'No feedback yet. Inspect before paying.'}</p>
-    <input type="search" id="query" aria-label="Search this shop" placeholder="Search items, places and categories">
+    <label class="search">${MarketUI.icon('search')}<input type="search" id="query" aria-label="Search this shop" placeholder="Search items, places and categories"></label>
     <div class="grid" id="results"></div>`;
   const search = () => {
     const q = get('query').value.trim().toLowerCase();
@@ -170,7 +170,7 @@ async function act(Action, values={}) {
     else { get('status').textContent=''; order(o); screen.focus(); }
   } catch(e) { warn(e); } finally { busy=false; }
 }
-get('links').innerHTML = seller ? '<a href="/">Browse</a><a href="/#/sell">Sell</a><a href="#orders">Orders</a><a href="#board">Community</a><a href="#people">Sol messages</a><a href="#devices">Device orders</a><a href="/#/payments">Payments</a>' : '<a href="#shop">Shop</a><a href="#orders">My orders</a><a href="#board">Community</a>';
+MarketUI.mount(!seller);
 screen.onsubmit = e => { e.preventDefault(); act(e.target.dataset.act,Object.fromEntries(new FormData(e.target))); };
 screen.onclick = e => { if(e.target.dataset.do) act(e.target.dataset.do); };
 window.onhashchange = route;
