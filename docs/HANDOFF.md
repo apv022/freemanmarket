@@ -8,7 +8,9 @@ For whoever picks this up next, person or agent. Read this, then [TASKS.md](../T
 
 The demo: APV sells a pen on January 3. A stranger's iPhone scans the Pixel's screen, pays from any Lightning wallet, both phones say Paid. [DEMO.md](DEMO.md) is what APV follows on the day.
 
-Merged to `master` on December 23, 2026, on APV's yes. Next changes start on `demo/pen-sale`, where the two-phone checks run, and reach `master` on APV's yes, because Vercel publishes `master`. **It is not online yet**: APV imports the repo in Vercel. Address picked: `freeman.solarae.io`, steps in [DEPLOY.md](DEPLOY.md).
+Merged to `master` on December 23, 2026, on APV's yes. Next changes start on `demo/pen-sale`, where the two-phone checks run, and reach `master` on APV's yes, because Vercel publishes `master`. **It is online** since December 23, 2026 at `https://freeman.solarae.io`; its `BUILD_HASH.json` matched a local build of `6d4aa56`. Hosting steps are in [DEPLOY.md](DEPLOY.md).
+
+Seen on the live site: the front page lists everything the public relays hold, which is mostly spam and other shops. Freeman Market listings carry the tag `t=freemanmarket`, so the front page could show those first. Waiting for APV's choice.
 
 ## How a sale works
 

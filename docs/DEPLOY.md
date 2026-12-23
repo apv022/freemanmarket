@@ -4,8 +4,8 @@ The site is a folder of static files (`app/dist`). There is no server, database 
 Any static host works. APV chose **freeman.solarae.io**, and `solarae.io` already runs on Vercel
 (see the `apv022/solarae-site` README), so a second Vercel project is the shortest route.
 
-**Status:** the code is on `master` (December 23, 2026). The site is not online yet. The steps below are
-APV's, in their own Vercel account.
+**Status:** the code is on `master` (December 23, 2026). APV put the site online the same day from
+their own Vercel account, and the live `BUILD_HASH.json` matched a local build. The steps below are for the record.
 
 ## Vercel (recommended)
 

@@ -32,4 +32,5 @@
 - [x] Real Lightning on one machine (btcd and two LND nodes): 14 counter checks in `app/test/ln`, and Pixel-sized Chromium selling to iPhone-sized WebKit in `app/test/phones`, reading the QR from pixels. Runs on every push to the branch.
 - [ ] Real phones: the nine-step rehearsal at the end of `docs/DEMO.md`. Pixel with Cake Wallet, one iPhone. Nothing on a real phone or with real money has been tried.
 - [x] Merged `demo/pen-sale` to `master` on APV's yes (December 23, 2026).
-- [ ] APV imports the repo in Vercel and adds `freeman.solarae.io` (`docs/DEPLOY.md`), then `scripts/check-live.sh`.
+- [x] Online at `freeman.solarae.io` from APV's Vercel account (December 23, 2026). Build hash matches.
+- [ ] Front page shows all of Nostr, spam included. Choose: Freeman Market listings first, everything else behind a filter.
