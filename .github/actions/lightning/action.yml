@@ -1,0 +1,29 @@
+name: Lightning test nodes
+description: btcd and LND, pinned, for test money on this machine only
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: tools
+      with:
+        path: ~/fm-tools
+        key: ln-${{ env.LND }}-${{ env.BTCD }}
+    - uses: actions/setup-go@v5
+      if: steps.tools.outputs.cache-hit != 'true'
+      with:
+        go-version: '1.23'
+        cache: false
+    - if: steps.tools.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -eu
+        mkdir -p ~/fm-tools
+        curl -fsSL -o /tmp/lnd.tgz "https://github.com/lightningnetwork/lnd/releases/download/$LND/lnd-linux-amd64-$LND.tar.gz"
+        echo "$LND_SHA256  /tmp/lnd.tgz" | sha256sum -c
+        tar -xzf /tmp/lnd.tgz -C /tmp
+        cp "/tmp/lnd-linux-amd64-$LND/lnd" ~/fm-tools/
+        GOBIN=~/fm-tools go install "github.com/btcsuite/btcd@$BTCD"
+    - shell: bash
+      run: |
+        echo "FM_BTCD_BIN=$HOME/fm-tools/btcd" >> "$GITHUB_ENV"
+        echo "FM_LND_BIN=$HOME/fm-tools/lnd" >> "$GITHUB_ENV"

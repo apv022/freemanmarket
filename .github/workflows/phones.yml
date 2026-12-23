@@ -21,66 +21,56 @@ env:
   BTCD: v0.24.2
 
 jobs:
-  phones:
+  logic:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 8
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+        with: { persist-credentials: false }
       - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.23'
-          cache: false
-      - uses: actions/cache@v4
-        id: tools
-        with:
-          path: ~/fm-tools
-          key: ln-${{ env.LND }}-${{ env.BTCD }}
-      - name: Lightning test nodes
-        if: steps.tools.outputs.cache-hit != 'true'
-        run: |
-          set -eu
-          mkdir -p ~/fm-tools
-          curl -fsSL -o /tmp/lnd.tgz "https://github.com/lightningnetwork/lnd/releases/download/$LND/lnd-linux-amd64-$LND.tar.gz"
-          echo "$LND_SHA256  /tmp/lnd.tgz" | sha256sum -c
-          tar -xzf /tmp/lnd.tgz -C /tmp
-          cp "/tmp/lnd-linux-amd64-$LND/lnd" ~/fm-tools/
-          GOBIN=~/fm-tools go install "github.com/btcsuite/btcd@$BTCD"
-      - name: Build, logic tests
+        with: { node-version: '22' }
+      - uses: ./.github/actions/lightning
+      - name: Unit, relays, real Lightning
         run: |
           set -eu
           cd app
           npm ci --ignore-scripts --no-audit --no-fund
-          npm run build
           npm run test:unit
           npm run test:chaos
-      - name: Counter logic on real Lightning
-        run: |
-          export FM_BTCD_BIN=$HOME/fm-tools/btcd FM_LND_BIN=$HOME/fm-tools/lnd
-          cd app && npm run test:ln
-      - name: Two phones
-        id: phones
+          npm run test:ln
+
+  phones:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: ./.github/actions/lightning
+      - name: Build and install the browsers
         run: |
           set -eu
-          export FM_BTCD_BIN=$HOME/fm-tools/btcd FM_LND_BIN=$HOME/fm-tools/lnd
+          (cd app && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
           cd app/test/phones
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium webkit
-          set +e
-          timeout 420 node phones.mjs /tmp/screens/after 2>&1 | tee /tmp/phones.log; a=${PIPESTATUS[0]}
-          timeout 240 node more.mjs /tmp/screens/after 2>&1 | tee -a /tmp/phones.log; b=${PIPESTATUS[0]}
-          exit $((a + b))
+      - name: Two phones
+        id: phones
         shell: bash
+        run: |
+          mkdir -p /tmp/screens
+          cd app/test/phones
+          timeout 420 node phones.mjs /tmp/screens/after 2>&1 | tee /tmp/screens/phones.log; a=${PIPESTATUS[0]}
+          timeout 240 node more.mjs /tmp/screens/after 2>&1 | tee -a /tmp/screens/phones.log; b=${PIPESTATUS[0]}
+          exit $((a + b))
       - name: The version before this work
         if: always() && steps.phones.outcome != 'skipped'
         continue-on-error: true
         run: |
           set -eu
-          export FM_BTCD_BIN=$HOME/fm-tools/btcd FM_LND_BIN=$HOME/fm-tools/lnd
           git worktree add /tmp/old origin/nostr/pwa
           (cd /tmp/old/app && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
           cd app/test/phones && node before.mjs /tmp/old/app/dist /tmp/screens/before
@@ -88,7 +78,6 @@ jobs:
         if: always() && steps.phones.outcome != 'skipped'
         run: |
           set -eu
-          mkdir -p /tmp/screens && cp /tmp/phones.log /tmp/screens/phones.log
           echo "$GITHUB_SHA" > /tmp/screens/commit.txt
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
