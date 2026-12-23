@@ -15,3 +15,4 @@
 - [x] Newcomer runbook, restore and update guidance, native select rendering adjustment. First clean suite passed at 9f454ee. Re-run scripts/check.sh on every revision before pushing.
 - [x] Paired Sol conversations and live updates. Three real Sol processes including a designated Anchor and an offline companion. Browser opens the remaining curator's link and requests an item while companion and other curator are down. Loopback only.
 - [x] Companion request queue, offline catch-up, order chat, stale and unauthorized action rejection with real Sol. Two consecutive paired browser runs passed.
+- [x] Device orders view with mobile accept, connection state, private chat and expired or declined requests. Guest form warns about linked devices.

@@ -46,7 +46,7 @@ function listing(o) {
     <h1>${esc(b.title)}</h1><div class="price">${esc(b.price_unit)} ${esc(b.price)}</div>
     <p>${esc(b.area)} · ${esc(b.condition)}</p><p>${esc(b.description)}</p>${terms(b)}
     <form data-act="ask">${b.mode?`<label>Quantity<input type="number" min="1" max="${(b.stock||0)+(b.expected||0)}" name="Quantity" value="1"></label>`:''}<label>Ask ${esc(catalog.name)}<textarea name="Text" maxlength="1000" required placeholder="When could I see this?"></textarea></label>
-    <p class="small muted">The seller hosts this conversation. This browser remembers your order. Clearing its data removes your access.</p>
+    <p class="small muted">The seller and their linked devices can read this conversation. Never send private addresses here. This browser remembers your order. Clearing its data removes your access.</p>
     <button class="primary">Send request</button></form></article>`;
   active = {Item:o.id,Revision:o.rev};
 }
@@ -117,6 +117,7 @@ async function route() {
         token = new DOMParser().parseFromString(html,'text/html').querySelector('[name=fm-token]').content;
       }
       if(page==="people")return await contacts(id);
+      if(page==="devices")return await deviceOrders(id);
       if(page==='board')return await curate();
       const data = await call('/api/shop');
       const orders = data.orders || [];
@@ -156,7 +157,7 @@ async function act(Action, values={}) {
     else { get('status').textContent=''; order(o); screen.focus(); }
   } catch(e) { warn(e); } finally { busy=false; }
 }
-get('links').innerHTML = seller ? '<a href="/">Browse</a><a href="/#/sell">Sell</a><a href="#orders">Orders</a><a href="#board">Community</a><a href="#people">Sol messages</a><a href="/#/payments">Payments</a>' : '<a href="#shop">Shop</a><a href="#orders">My orders</a><a href="#board">Community</a>';
+get('links').innerHTML = seller ? '<a href="/">Browse</a><a href="/#/sell">Sell</a><a href="#orders">Orders</a><a href="#board">Community</a><a href="#people">Sol messages</a><a href="#devices">Device orders</a><a href="/#/payments">Payments</a>' : '<a href="#shop">Shop</a><a href="#orders">My orders</a><a href="#board">Community</a>';
 screen.onsubmit = e => { e.preventDefault(); act(e.target.dataset.act,Object.fromEntries(new FormData(e.target))); };
 screen.onclick = e => { if(e.target.dataset.do) act(e.target.dataset.do); };
 window.onhashchange = route;
@@ -204,7 +205,7 @@ async function curate() {
     if(!get('sol'))return;
     get('sol').innerHTML=sol.connected?`<h2>${esc(sol.person)} · ${esc(sol.device)}</h2>
     <p>${sol.anchor?'Anchor':'Sol device'} · ${sol.contacts} contacts · Only you see this.</p>
-    ${offers.length?'<button id="sync">Save selected offer to Sol</button><p>Public listing only. Your private orders stay here.</p>':''}`:'Sol is optional. Connect an owner device to save listing revisions.';
+    ${offers.length?'<button id="sync">Save selected offer to Sol</button><p>Public listing only. Order sync is controlled separately.</p>':''}`:'Sol is optional. Connect an owner device to save listing revisions.';
     if(get('sync'))get('sync').onclick=async()=>{
       try{
         const r=await call('/api/sol',{ID:offers[get('offer').value].id});
@@ -293,4 +294,46 @@ async function contacts(id) {
     stream.abort();
     info.textContent='Updates stopped. Copy any draft, then reconnect.';
   }
+}
+
+async function deviceOrders(id){
+  const sol = await call('/api/sol');
+  if(!sol.orders){
+    screen.innerHTML = `<h1>Device orders</h1><p>To see your shop on another device, connect Sol and enable private order sync on the Anchor and companion. See the Sol setup guide in the project.</p>
+    ${sol.anchor?`<label>Anchor device ID<input readonly value="${esc(sol.deviceID)}"></label>`:''}<a href="#orders">Orders on this computer</a>`;
+    return;
+  }
+  const path='/api/sol/orders', data=await call(path);
+  const o=data.rows.find(x=>x.ID===id);
+  const heading=`<h1>${esc(data.anchor.Name)} · Orders</h1>
+    <p>${data.here?data.healthy?'Order sync running.':'Sync interrupted. Check your Sol connection and feed permissions.':data.anchor.Online?'Anchor online. Changes may still be arriving.':'Offline copy. Your changes will wait up to 24 hours for the Anchor.'}
+    Refresh for the latest copy. Check payment and delivery on the shop computer.</p>
+    ${button('refresh','Refresh')} ${data.here?'<a href="#orders">Manage orders here</a>':''}`;
+  if (!o) {
+    screen.innerHTML=heading+(data.rows.map(r=>`<a class="line" href="#devices/${r.ID}"><b>${esc(r.Title)}</b>${esc(r.State)} ›</a>`).join('')||'<p>No copies yet. Make sure order sync is running on your Anchor.</p>');
+    screen.focus();
+    return;
+  }
+  const pending=o.Result.startsWith("Waiting");
+  const available=!pending&&!data.here&&!['complete','canceled'].includes(o.State);
+  const remote=(action,label)=>`<button data-remote="${action}">${label}</button>`;
+  screen.innerHTML=heading+`<section class="panel"><a href="#devices">‹ Device orders</a>
+    <h2>${esc(o.Title)} × ${o.Quantity}</h2><p>${esc(o.State)} · ${esc(o.Payment)}</p>
+    <p>${o.Mode?o.DeliveryProvided?'Delivery details on Anchor':'Delivery details unavailable':o.Inspected?'Buyer reports inspection':'Inspect before payment'}</p>
+    <p role="status">${esc(o.Result)}</p>
+    ${available&&o.State==='requested'?remote('accept','Accept request')+remote('cancel','Decline'):''}
+    ${available&&['accepted','seller reports handoff'].includes(o.State)?remote('dispute','Pause order'):''}
+    <div class="chat">${o.Chat.map(m=>`<div class="bubble ${m.Seller?'mine':''}"><small>${m.Seller?'Shop':'Guest'}</small><br>${esc(m.Text)}</div>`).join('')}</div>
+    ${available?'<form id="reply"><label>Message to guest<textarea name="Text" required maxlength="1000"></textarea></label><button>Send reply</button></form>':''}</section>`;
+  const submit=async(Action,Text='')=>{
+    if(busy)return;
+    busy=true;
+    try{
+      await call(path,{Action,Text,ID:o.ID,Version:o.Version});
+      await route();
+    }catch(e){warn(e)}finally{busy=false}
+  };
+  screen.querySelectorAll('[data-remote]').forEach(b=>b.onclick=()=>submit(b.dataset.remote));
+  if(get('reply'))get('reply').onsubmit=e=>{e.preventDefault();e.stopPropagation();submit('message',e.target.Text.value)};
+  screen.focus();
 }
