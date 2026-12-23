@@ -136,8 +136,9 @@ test('Two real relays (Go + Node): kill mid-order, lie, replay old events, drop,
     assert.equal(unwrapped.rumor.pubkey, buyer.pubkey);
     sellerSub.close();
 
-    // 6. Restore Node relay, then KILL Go relay mid-order -> seller's PAID message still reaches buyer via Node relay!
+    // 6. Restore Node relay, wait for the 1s flood-limiter window to reset, then KILL Go relay mid-order -> PAID reaches buyer via Node relay!
     await setChaos(nodeRelay.info.http, { dropPublishes: false });
+    await new Promise((r) => setTimeout(r, 1100));
     goRelay.child.kill('SIGKILL');
     await new Promise((r) => setTimeout(r, 200));
 
@@ -164,5 +165,6 @@ test('Two real relays (Go + Node): kill mid-order, lie, replay old events, drop,
     buyerPool.closeAll();
     try { goRelay.child.kill('SIGKILL'); } catch { /* already killed */ }
     try { nodeRelay.child.kill('SIGKILL'); } catch { /* ignore */ }
+    try { fs.unlinkSync(tmpBin); } catch { /* ignore */ }
   }
 });
