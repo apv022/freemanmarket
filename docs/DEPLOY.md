@@ -4,15 +4,15 @@ The site is a folder of static files (`app/dist`). There is no server, database 
 Any static host works. APV chose **freeman.solarae.io**, and `solarae.io` already runs on Vercel
 (see the `apv022/solarae-site` README), so a second Vercel project is the shortest route.
 
-**Nothing here has been done yet.** Merging to `master` and going live both wait for APV's yes.
+**Status:** the code is on `master` (December 23, 2026). The site is not online yet. The steps below are
+APV's, in their own Vercel account.
 
 ## Vercel (recommended)
 
 `vercel.json` in the repo root holds every build setting. Leave the import screen's defaults alone.
 
 1. In Vercel: **Add New > Project**, import `apv022/freemanmarket`, press **Deploy**.
-   Do this after the demo branch is merged to `master`. Vercel publishes `master`, and the older
-   Go version there has no static site to serve.
+   From then on Vercel publishes every push to `master`.
 2. In the new project: **Settings > Domains > Add**, type `freeman.solarae.io`.
 3. DNS depends on who runs the nameservers of `solarae.io`:
    - **Vercel:** nothing to add. Vercel makes the record itself.

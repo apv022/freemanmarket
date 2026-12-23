@@ -8,7 +8,7 @@ For whoever picks this up next, person or agent. Read this, then [TASKS.md](../T
 
 The demo: APV sells a pen on January 3. A stranger's iPhone scans the Pixel's screen, pays from any Lightning wallet, both phones say Paid. [DEMO.md](DEMO.md) is what APV follows on the day.
 
-Work branch: `demo/pen-sale`, made from `nostr/pwa`. `master` does not have it yet. **Merging to `master` and going live both wait for APV's yes**, because Vercel would publish `master`. Address picked: `freeman.solarae.io`, steps in [DEPLOY.md](DEPLOY.md).
+Merged to `master` on December 23, 2026, on APV's yes. Next changes start on `demo/pen-sale`, where the two-phone checks run, and reach `master` on APV's yes, because Vercel publishes `master`. **It is not online yet**: APV imports the repo in Vercel. Address picked: `freeman.solarae.io`, steps in [DEPLOY.md](DEPLOY.md).
 
 ## How a sale works
 

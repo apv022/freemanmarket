@@ -31,4 +31,5 @@
 - [x] In-person sale rebuilt on `demo/pen-sale` (see `docs/HANDOFF.md` and `docs/PROTOCOL.md`): the seller's signed invoice travels inside the QR code, the buyer needs no relay, both phones confirm from the wallet itself, every invoice stays watched across reloads and dead relays, one invoice behind both the camera code and the wallet code, practice mode in yellow and black. Replaces the relay round trip, Plan B and Plan C above. Fixed on the way: a hard-coded 0.1 XMR charge, orders by hand never turning Paid after a recheck, one wallet error leaving the buyer stuck, lost messages when no relay answered.
 - [x] Real Lightning on one machine (btcd and two LND nodes): 14 counter checks in `app/test/ln`, and Pixel-sized Chromium selling to iPhone-sized WebKit in `app/test/phones`, reading the QR from pixels. Runs on every push to the branch.
 - [ ] Real phones: the nine-step rehearsal at the end of `docs/DEMO.md`. Pixel with Cake Wallet, one iPhone. Nothing on a real phone or with real money has been tried.
-- [ ] APV's yes, then merge `demo/pen-sale` to `master` and put it on `freeman.solarae.io` (`docs/DEPLOY.md`).
+- [x] Merged `demo/pen-sale` to `master` on APV's yes (December 23, 2026).
+- [ ] APV imports the repo in Vercel and adds `freeman.solarae.io` (`docs/DEPLOY.md`), then `scripts/check-live.sh`.
