@@ -1,5 +1,5 @@
 # Who learns what
-Proposed protections unless verified in TASKS. No real data or funds during testing.
+Proposed protections unless verified in TASKS. Automated tests use regtest, signet, stagenet or fakes only (never real funds or real customer data). For the static Nostr phone web app (`app/`) threat table—covering public relays, NIP-17 metadata, spend-capable NWC refusal, invoice/address swap, iOS storage eviction, and static web host trust—see [NOSTR_PLAN.md](NOSTR_PLAN.md#11-threat-model-summary-nostr-pwa).
 
 | Observer or failure | Boundary and user warning | Remaining harm |
 |---|---|---|

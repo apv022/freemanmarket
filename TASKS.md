@@ -21,3 +21,5 @@
 - [x] Upgrade a copy created by the actual 0656c88 pilot, decline after inspection in Chromium, restore again on a clean directory and verify inventory, identity, canceled order and untouched backup.
 - [x] Browser Payments setup and curator invitation to discovery, restore in a new directory during payment, address recovery, dispatch and feedback. One shipped sale also checks Sol completion and rating on a second device. Contact access to the private request and order feeds returns 403.
 - [x] Shared monochrome navigation and appearance settings, listing grid, photo upload and chat styling for workspace and guest shop. Chromium checks system changes, manual overrides, persistence, separate shop preferences, sampled contrast, keyboard controls and a 320px menu.
+- [x] Nostr PWA architecture plan (`docs/NOSTR_PLAN.md`), updated `AGENTS.md`/`docs/DECISIONS.md`/`docs/THREAT_MODEL.md`, and throwaway risk probes in Chromium + WebKit (multi-relay failover/dedup, LUD-16/06/21 verify + Web Crypto preimage check, visibility-return hook).
+
