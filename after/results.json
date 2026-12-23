@@ -1,0 +1,143 @@
+{
+  "results": [
+    {
+      "name": "first-time setup, by thumb",
+      "ok": true,
+      "ms": 5701,
+      "note": "2.0 s from Start selling to a live code"
+    },
+    {
+      "name": "check everything",
+      "ok": true,
+      "ms": 201,
+      "note": ""
+    },
+    {
+      "name": "the pen sale",
+      "ok": true,
+      "ms": 9017,
+      "note": "page ready 146 ms after the scan, both screens Paid 1004 ms after the wallet started paying"
+    },
+    {
+      "name": "a second customer with the old code sees that it is gone, not a second bill",
+      "ok": true,
+      "ms": 529,
+      "note": ""
+    },
+    {
+      "name": "backup plan: scan from inside a wallet",
+      "ok": true,
+      "ms": 1554,
+      "note": ""
+    },
+    {
+      "name": "every relay dies in the middle of a sale",
+      "ok": true,
+      "ms": 6117,
+      "note": ""
+    },
+    {
+      "name": "the seller’s phone is locked while they pay, then opened",
+      "ok": true,
+      "ms": 5418,
+      "note": "Paid 40 ms after unlocking"
+    },
+    {
+      "name": "the browser throws both pages away while they pay",
+      "ok": true,
+      "ms": 2440,
+      "note": ""
+    },
+    {
+      "name": "the wallet’s server goes down: no false Paid, says so, then catches up",
+      "ok": true,
+      "ms": 15056,
+      "note": ""
+    },
+    {
+      "name": "marking it by hand asks first and says who decided",
+      "ok": true,
+      "ms": 1477,
+      "note": ""
+    },
+    {
+      "name": "an old code",
+      "ok": true,
+      "ms": 731,
+      "note": ""
+    },
+    {
+      "name": "a tampered code is refused",
+      "ok": true,
+      "ms": 632,
+      "note": ""
+    },
+    {
+      "name": "practice can’t be mistaken for the real thing",
+      "ok": true,
+      "ms": 1581,
+      "note": ""
+    },
+    {
+      "name": "sell something yourself, from the Paid screen",
+      "ok": true,
+      "ms": 5720,
+      "note": "0.7 s of machine time, 5 fields"
+    },
+    {
+      "name": "browse, item page, money page, dark mode",
+      "ok": true,
+      "ms": 3577,
+      "note": ""
+    },
+    {
+      "name": "order from the item page while standing there",
+      "ok": false,
+      "ms": 13340,
+      "note": "page.waitForSelector: Timeout 12000ms exceeded."
+    },
+    {
+      "name": "reopens with no signal at all",
+      "ok": false,
+      "ms": 12026,
+      "note": "page.waitForSelector: Timeout 12000ms exceeded."
+    },
+    {
+      "name": "works from a subfolder too",
+      "ok": true,
+      "ms": 144,
+      "note": ""
+    },
+    {
+      "name": "no script errors on either phone",
+      "ok": false,
+      "ms": 1,
+      "note": "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy. | iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429"
+    }
+  ],
+  "problems": [
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429",
+    "iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429",
+    "iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429",
+    "iphone: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.",
+    "iphone: Origin http://127.0.0.1:39443 is not allowed by Access-Control-Allow-Origin. Status code: 429"
+  ]
+}
