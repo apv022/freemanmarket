@@ -17,6 +17,13 @@ import { KIND_LISTING } from '../../domain/listing.js';
 import { priceText, clockTime } from '../price.js';
 
 const now = () => Math.floor(Date.now() / 1000);
+// IndexedDB saves a moment later, and a phone can drop this page the instant a wallet opens. This one line
+// has to be on disk by then.
+const seen = {
+  list() { try { return JSON.parse(localStorage.getItem('freeman.seen') || '[]'); } catch { return []; } },
+  has(hash) { return this.list().includes(hash); },
+  add(hash) { try { localStorage.setItem('freeman.seen', JSON.stringify([hash, ...this.list()].slice(0, 40))); } catch { /* private window */ } },
+};
 const HAND = './assets/hand-icon.png';
 
 export function renderCheckoutView(container, app, payload) {
@@ -43,7 +50,7 @@ export function renderCheckoutView(container, app, payload) {
   let paid = record?.at ? record : null;
   // Did this phone ever see the sale unpaid? If not, somebody else paid it: a photo of an old code must
   // never turn someone's screen green.
-  let witnessed = Boolean(record);
+  let witnessed = Boolean(record) || seen.has(c.paymentHash);
   let used = false;
   let paying = false;
   let help = false;
@@ -80,6 +87,7 @@ export function renderCheckoutView(container, app, payload) {
   function witness() {
     if (witnessed || used) return;
     witnessed = true;
+    seen.add(c.paymentHash); // written before the wallet takes over the screen
     app.rememberPurchase(c.paymentHash, { ...facts, seenAt: now() });
   }
 

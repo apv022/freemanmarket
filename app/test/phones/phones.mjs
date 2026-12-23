@@ -331,6 +331,7 @@ try {
   await step('sell something yourself, from the Paid screen', async () => {
     const buyer = await phone('iphone');
     await buyer.goto(local(await scan(seller)));
+    await buyer.waitForSelector(id('pay-btn'));
     await tapPay(buyer);
     await stage.ln.buyer.pay(await invoiceOf(buyer));
     await paidOn(buyer);
