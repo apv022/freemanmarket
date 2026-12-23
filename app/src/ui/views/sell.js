@@ -53,7 +53,7 @@ export function renderSellView(container, app) {
     if (publishedListing) {
       const rec = app.identity.getActiveRecord();
       const naddr = encodeListingNaddr(publishedListing, app.settings.relays);
-      container.append(
+      container.append(...[
         el('div', { class: 'panel stack', dataset: { testid: 'listing-live-panel' } },
           el('h1', {}, t('sell.published')),
           el('p', {}, `${publishedListing.title} — ${publishedListing.priceRaw} ${publishedListing.currency}`),
@@ -68,8 +68,8 @@ export function renderSellView(container, app) {
             el('p', { class: 'note warn' }, t('sell.backupPromptBody')),
             el('a', { class: 'btn primary', href: '#/identity' }, t('sell.goBackup'))
           )
-          : null
-      );
+          : null,
+      ].filter(Boolean));
       return;
     }
 

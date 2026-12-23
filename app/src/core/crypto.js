@@ -5,7 +5,7 @@ import {
   generateSecretKey,
   getPublicKey,
   finalizeEvent,
-  verifyEvent,
+  verifyEvent as nostrVerifyEvent,
   getEventHash,
   validateEvent,
 } from 'nostr-tools/pure';
@@ -15,11 +15,25 @@ import * as nip49 from 'nostr-tools/nip49';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 
+export function verifyEvent(ev) {
+  if (!ev || typeof ev !== 'object') return false;
+  // Pass a fresh plain object without any cached verifiedSymbol so tampered clones never bypass verification.
+  const clean = {
+    id: ev.id,
+    pubkey: ev.pubkey,
+    created_at: ev.created_at,
+    kind: ev.kind,
+    tags: ev.tags,
+    content: ev.content,
+    sig: ev.sig,
+  };
+  return validateEvent(clean) && nostrVerifyEvent(clean);
+}
+
 export {
   generateSecretKey,
   getPublicKey,
   finalizeEvent,
-  verifyEvent,
   getEventHash,
   validateEvent,
   nip19,

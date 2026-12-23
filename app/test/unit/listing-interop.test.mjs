@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateSecretKey, finalizeEvent, verifyEvent } from '../../src/core/crypto.js';
+import {
+  buildListingEventTemplate,
+  parseListingEvent,
+  buildDeleteListingTemplate,
+  encodeListingNaddr,
+  decodeListingNaddr,
+  buildSignedListingFallbackUrl,
+  decodeSignedListingFallback,
+} from '../../src/domain/listing.js';
+import { VerifiedEventStore } from '../../src/core/relays.js';
+
+test('NIP-99 + Gamma listing round-trip, naddr with relay hints, and zero-relay signed link', () => {
+  const sk = generateSecretKey();
+  const tmpl = buildListingEventTemplate({
+    d: 'pen-jan3',
+    title: 'Black Gel Pen',
+    summary: 'Pilot G2 0.7mm pen',
+    price: '500',
+    currency: 'SATS',
+    location: 'Vancouver, BC',
+    geohash: 'c2b2n8z9',
+    category: 'office',
+    condition: 'new',
+    delivery: 'pickup',
+    quantity: 3,
+    accepts: ['lightning', 'btc', 'xmr'],
+  });
+  const ev = finalizeEvent(tmpl, sk);
+  const parsed = parseListingEvent(ev);
+  assert.ok(parsed);
+  assert.equal(parsed.title, 'Black Gel Pen');
+  assert.equal(parsed.priceUnits, 500n);
+  assert.equal(parsed.currency, 'SATS');
+  assert.equal(parsed.quantity, 3);
+  assert.equal(parsed.geohash, 'c2b2n'); // clamped to coarse precision!
+  assert.deepEqual(parsed.accepts, ['lightning', 'btc', 'xmr']);
+
+  // naddr carries relay hints for fresh phones
+  const naddr = encodeListingNaddr(parsed, ['wss://relay.damus.io', 'wss://nos.lol']);
+  const dec = decodeListingNaddr(naddr);
+  assert.equal(dec.pubkey, ev.pubkey);
+  assert.equal(dec.d, 'pen-jan3');
+  assert.deepEqual(dec.relays, ['wss://relay.damus.io', 'wss://nos.lol']);
+
+  // Zero-relay sovereignty link verifies without any public catalog relay
+  const fallbackUrl = buildSignedListingFallbackUrl('https://shop.example/', ev, ['wss://clarinets.example']);
+  const hashPart = fallbackUrl.split('#signed/')[1];
+  const decoded = decodeSignedListingFallback(hashPart);
+  assert.equal(verifyEvent(decoded.event), true);
+  assert.equal(parseListingEvent(decoded.event).title, 'Black Gel Pen');
+  assert.deepEqual(decoded.relays, ['wss://clarinets.example']);
+});
+
+test('Interoperability with Shopstr NIP-99 listings (both directions)', () => {
+  // Direction 1: A listing made by Freeman Market satisfies Shopstr's canonical 30402 parser expectations
+  // (required d, title, price[amount, currency], status, quantity, image[url], t, published_at, location, shipping)
+  const sk = generateSecretKey();
+  const fmEv = finalizeEvent(buildListingEventTemplate({
+    title: 'Handcrafted Maple Cutting Board',
+    price: '45.00',
+    currency: 'CAD',
+    location: 'Surrey, BC',
+    delivery: 'shipping',
+    shippingCost: '10.00',
+    terms: 'Ships within 3 business days across Canada. 14-day return if damaged.',
+    quantity: 5,
+    images: [{ url: 'https://blossom.primal.net/aabbcc.jpg', dimensions: '800x600' }],
+  }), sk);
+
+  const tagMap = new Map();
+  for (const [k, ...vals] of fmEv.tags) {
+    if (!tagMap.has(k)) tagMap.set(k, []);
+    tagMap.get(k).push(vals);
+  }
+  assert.ok(tagMap.get('d')?.[0]?.[0], 'Shopstr requires d tag');
+  assert.equal(tagMap.get('title')?.[0]?.[0], 'Handcrafted Maple Cutting Board');
+  assert.deepEqual(tagMap.get('price')?.[0], ['45.00', 'CAD']);
+  assert.equal(tagMap.get('quantity')?.[0]?.[0], '5');
+  assert.equal(tagMap.get('stock')?.[0]?.[0], '5');
+  assert.equal(tagMap.get('status')?.[0]?.[0], 'active');
+  assert.equal(tagMap.get('location')?.[0]?.[0], 'Surrey, BC');
+  assert.equal(tagMap.get('image')?.[0]?.[0], 'https://blossom.primal.net/aabbcc.jpg');
+  assert.deepEqual(tagMap.get('shipping')?.[0], ['Added Cost', '10.00', 'CAD']);
+
+  // Direction 2: A Shopstr-produced NIP-99 event (with Shopstr-specific tags like quantity/shipping/restrictions) opens cleanly in Freeman Market
+  const shopstrSellerSk = generateSecretKey();
+  const shopstrEv = finalizeEvent({
+    kind: 30402,
+    created_at: Math.floor(Date.now() / 1000),
+    content: 'Vintage Bb clarinet in hard case, fresh pads.',
+    tags: [
+      ['d', 'shopstr-clarinet-99'],
+      ['title', 'Vintage Bb Clarinet'],
+      ['summary', 'Ready to play'],
+      ['price', '210000', 'sats'],
+      ['quantity', '1'],
+      ['location', 'Montreal, QC'],
+      ['shipping', 'Worldwide', '15000', 'sats'],
+      ['condition', 'good'],
+      ['t', 'music'],
+      ['t', 'shopstr'],
+      ['image', 'https://image.nostr.build/clarinet.jpg'],
+    ],
+  }, shopstrSellerSk);
+
+  const parsed = parseListingEvent(shopstrEv);
+  assert.ok(parsed);
+  assert.equal(parsed.title, 'Vintage Bb Clarinet');
+  assert.equal(parsed.priceUnits, 210000n);
+  assert.equal(parsed.currency, 'SATS');
+  assert.equal(parsed.delivery, 'shipping');
+  assert.equal(parsed.shippingCostUnits, 15000n);
+  assert.equal(parsed.category, 'music');
+  assert.equal(parsed.images[0].url, 'https://image.nostr.build/clarinet.jpg');
+});
+
+test('NIP-09 deletion removes only matching author listing; forged deletion by stranger is ignored', () => {
+  const sellerSk = generateSecretKey();
+  const attackerSk = generateSecretKey();
+  const store = new VerifiedEventStore();
+
+  const ev = finalizeEvent(buildListingEventTemplate({
+    d: 'desk-1',
+    title: 'Oak Desk',
+    price: '40.00',
+    currency: 'CAD',
+    location: 'Surrey, BC',
+  }), sellerSk);
+  assert.equal(store.accept(ev).ok, true);
+  const listing = parseListingEvent(ev);
+
+  // Stranger tries to delete seller's listing -> MUST NOT delete it!
+  const fakeDel = finalizeEvent(buildDeleteListingTemplate(listing, 'hijack'), attackerSk);
+  store.accept(fakeDel);
+  assert.ok(store.getAddressable(30402, ev.pubkey, 'desk-1'));
+
+  // Seller deletes own listing -> removed!
+  const realDel = finalizeEvent(buildDeleteListingTemplate(listing, 'sold elsewhere', ev.created_at + 5), sellerSk);
+  store.accept(realDel);
+  assert.equal(store.getAddressable(30402, ev.pubkey, 'desk-1'), null);
+});

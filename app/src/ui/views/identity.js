@@ -27,7 +27,7 @@ export function renderIdentityView(container, app) {
       const list = el('div', { class: 'stack' });
       for (const rec of app.identity.identities) {
         const isCur = active && active.id === rec.id;
-        list.appendChild(el('div', { class: 'row between', style: 'border-top:1px solid var(--line);padding-top:10px' },
+        list.appendChild(el('div', { class: 'row between list-divider' },
           el('div', {},
             el('strong', {}, rec.name),
             ' ',

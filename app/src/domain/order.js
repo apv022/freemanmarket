@@ -259,10 +259,38 @@ export function buildChatRumor({ orderId, peerPubkey, text, nowSec = Math.floor(
   };
 }
 
+const CAUSAL_STAGE = {
+  create_order: 0,
+  accept: 1,
+  inspect_ok: 2,
+  send_address: 2,
+  request_payment: 3,
+  buyer_sent: 4,
+  payment_verified: 5,
+  handoff: 6,
+  confirm_received: 7,
+  dispute: 8,
+  report_return: 9,
+  ack_return: 10,
+  report_refund: 11,
+  ack_refund: 12,
+  propose_resume: 13,
+  propose_cancel: 14,
+  cancel: 15,
+  decline_inspection: 15,
+};
+
+function eventCausalRank(ev) {
+  if (ev.kind === KIND_PAYMENT_RECEIPT) return CAUSAL_STAGE.buyer_sent;
+  if (ev.kind === KIND_DM_CHAT) return 50;
+  const action = tagVal(ev.tags, 'fm_action') || inferActionFromGamma(tagVal(ev.tags, 'type'), tagVal(ev.tags, 'status'));
+  return CAUSAL_STAGE[action] ?? 40;
+}
+
 /**
  * Deterministic, idempotent, out-of-order-safe order state reducer.
- * Replays all verified NIP-17 rumors for a given `orderId` sorted by `(created_at, id)`
- * so duplicate, late, or reordered deliveries from relays always produce the exact same state.
+ * Replays all verified NIP-17 rumors for a given `orderId` sorted by `(created_at, causalRank, id)`
+ * so duplicate, late, rapid same-second, or reordered deliveries always converge cleanly.
  */
 export function reduceOrderEvents(events, { stockLedger = null, nowSec = Math.floor(Date.now() / 1000) } = {}) {
   const unique = new Map();
@@ -270,12 +298,15 @@ export function reduceOrderEvents(events, { stockLedger = null, nowSec = Math.fl
     if (!ev || !ev.id) continue;
     unique.set(ev.id, ev);
   }
-  // Canonical ordering: create_order first, then chronological (created_at, id)
   const ordered = [...unique.values()].sort((a, b) => {
     const aCreate = a.kind === KIND_ORDER && tagVal(a.tags, 'type') === '1' ? 0 : 1;
     const bCreate = b.kind === KIND_ORDER && tagVal(b.tags, 'type') === '1' ? 0 : 1;
     if (aCreate !== bCreate) return aCreate - bCreate;
-    return (a.created_at - b.created_at) || (a.id < b.id ? -1 : 1);
+    if (a.created_at !== b.created_at) return a.created_at - b.created_at;
+    const ra = eventCausalRank(a);
+    const rb = eventCausalRank(b);
+    if (ra !== rb) return ra - rb;
+    return a.id < b.id ? -1 : 1;
   });
 
   const createEv = ordered.find((e) => e.kind === KIND_ORDER && tagVal(e.tags, 'type') === '1');

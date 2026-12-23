@@ -1,12 +1,27 @@
 # Freeman Market
 
-Sell from your own computer. A visitor opens a shop link, searches, asks a question and follows an order in a browser. No buyer installation or server. The practice market includes pickup, shipping and incoming batches. It charges no fee.
+Peer-to-peer marketplace on Nostr. Scan a QR code on any iPhone, see the item and price, tap **Pay**, and watch both phones turn **Paid** — with no middleman, no account, no app store, and no custody.
 
-**Local rehearsal only. Use fictional details and disposable practice wallets.** No real money, live deployment, guarantees or escrow. The seller hosts the guest page and can read its messages. A direct payment can be lost. Your external wallet creates and keeps your spending keys on your equipment. Freeman cannot recover your wallet. Do not connect a funded wallet. Market obtains practice receipts from a separate seller-run reader. This local test setup requires a trusted computer.
+**Payments are direct and final.** Money goes straight from the buyer's own external wallet (Bitcoin Lightning, Bitcoin on-chain, or Monero) to the seller's wallet. There is **no refund button, no escrow, and no custody**. Freeman Market never asks for wallet seeds and refuses any wallet connection that can spend. Meet in person and inspect before paying, or only send what you can afford to lose. Automated tests use regtest, signet, stagenet, or fakes only.
 
-## Try the shop
+## Phone web app on Nostr (`app/`)
 
-Linux, Git and Go 1.24 or newer. No Node.js needed to run the app.
+Static HTML/CSS/JS PWA with zero required server, zero third-party CDNs, strict CSP, and reproducible builds:
+
+```sh
+cd app
+npm ci --ignore-scripts
+npm run build        # emits app/dist + SHA-256 BUILD_HASH.json (<100 KB gzip first load)
+npm test             # unit + crypto vectors + Shopstr interop + 2-relay chaos + Chromium & WebKit iPhone E2E
+```
+
+Host `app/dist/` on any static HTTPS server (or serve locally to test), open **Sell in person**, and follow [the January 3 demo playbook](docs/DEMO.md). See [the Nostr architecture plan](docs/NOSTR_PLAN.md) for event schemas, payment flows, threat model, and sovereignty controls (bring-your-own relay hints & zero-relay signed listing links).
+
+---
+
+## Optional Go computer helper / legacy local shop
+
+Linux, Git and Go 1.24 or newer. No Node.js needed to run the Go binary or the isolated watch-only `cmd/receipts` helper.
 
 ```sh
 git clone https://github.com/apv022/freemanmarket.git

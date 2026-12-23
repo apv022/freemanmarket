@@ -145,15 +145,15 @@ export function showPaidCelebration({
     actionNodes.appendChild(el('button', { type: 'button', onClick: hidePaidCelebration }, t('common.close')));
   }
 
-  overlay.append(
+  overlay.append(...[
     rehearsal ? el('div', { class: 'pill warn' }, t('inperson.rehearsalBanner')) : null,
     el('div', { class: 'paid-mark', 'aria-hidden': 'true' }, '✓'),
     el('h1', { id: 'paid-title' }, title),
     subtitle ? el('p', {}, subtitle) : null,
     detail ? el('p', { class: 'small' }, detail) : null,
     manual ? el('p', { class: 'small' }, t('item.paidManualNote')) : null,
-    actionNodes
-  );
+    actionNodes,
+  ].filter(Boolean));
   overlay.classList.remove('hidden');
   actionNodes.querySelector('button')?.focus();
 }

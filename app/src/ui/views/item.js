@@ -273,7 +273,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
       return panel;
     }
 
-    panel.append(
+    const nodes = [
       el('a', {
         class: 'btn primary big',
         href: payUri,
@@ -304,8 +304,9 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
         )
         : null,
       el('p', { class: 'small muted' }, t('item.walletDidNotOpen')),
-      el('p', { class: 'note' }, t('item.waitingPayment'))
-    );
+      el('p', { class: 'note' }, t('item.waitingPayment')),
+    ].filter(Boolean);
+    panel.append(...nodes);
     return panel;
   }
 

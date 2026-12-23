@@ -47,3 +47,32 @@ jobs:
           path: |
             e2e/ui/shots/
             /tmp/freeman-pilot.log
+
+  nostr-pwa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install, verify reproducible build + size budget, unit vectors & two-relay chaos
+        working-directory: app
+        run: |
+          set -eu
+          npm ci --ignore-scripts --no-audit
+          npm run build
+          h1=$(jq -r .buildHash dist/BUILD_HASH.json)
+          npm run build
+          h2=$(jq -r .buildHash dist/BUILD_HASH.json)
+          test "$h1" = "$h2"
+          npm run test:unit
+          npm run test:chaos
+

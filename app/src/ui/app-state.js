@@ -159,6 +159,17 @@ export class FreemanApp {
     this.pool.setRelays(this.settings.relays);
     await this.identity.load();
 
+    // Restore cached listings FIRST so seller StockLedger is populated before replaying open orders
+    const cachedListings = await this.store.get('cached_listings_v2');
+    if (Array.isArray(cachedListings)) {
+      for (const ev of cachedListings) {
+        const res = this.pool.store.accept(ev);
+        if (res.ok || res.reason === 'duplicate') {
+          this.ingestEvent(ev);
+        }
+      }
+    }
+
     // Restore persisted orders & raw rumors so reload/iOS suspension never loses an open order
     const rawOrders = await this.store.get('order_events_v2');
     if (rawOrders && typeof rawOrders === 'object') {
@@ -168,17 +179,6 @@ export class FreemanApp {
         for (const ev of evList) if (ev?.id) m.set(ev.id, ev);
         this.orderEvents.set(orderId, m);
         this.recomputeOrder(orderId);
-      }
-    }
-
-    // Restore cached listings for instant offline/first render
-    const cachedListings = await this.store.get('cached_listings_v2');
-    if (Array.isArray(cachedListings)) {
-      for (const ev of cachedListings) {
-        const res = this.pool.store.accept(ev);
-        if (res.ok || res.reason === 'duplicate') {
-          this.ingestEvent(ev);
-        }
       }
     }
 
@@ -444,7 +444,12 @@ export class FreemanApp {
   recomputeOrder(orderId) {
     const m = this.orderEvents.get(orderId);
     if (!m) return null;
-    const order = reduceOrderEvents([...m.values()], { stockLedger: this.stock });
+    const events = [...m.values()];
+    const active = this.identity.getActiveRecord();
+    const createEv = events.find((e) => e.kind === 16 && (e.tags || []).some((t) => t[0] === 'type' && t[1] === '1'));
+    const sellerPk = createEv ? (createEv.tags || []).find((t) => t[0] === 'p')?.[1] : null;
+    const isSeller = Boolean(active && sellerPk && active.pubkey === sellerPk);
+    const order = reduceOrderEvents(events, { stockLedger: isSeller ? this.stock : null });
     if (order) this.orders.set(orderId, order);
     return order;
   }

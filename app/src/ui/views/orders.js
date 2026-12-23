@@ -315,7 +315,7 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
 
     const wrap = el('div', { class: 'stack' });
     for (const o of list) {
-      wrap.appendChild(el('a', { class: 'panel row between', style: 'text-decoration:none', href: `#/order/${o.id}` },
+      wrap.appendChild(el('a', { class: 'panel row between card-link', href: `#/order/${o.id}` },
         el('div', {},
           el('strong', {}, o.listingTitle),
           el('div', { class: 'small muted' }, `${o.amountStr} ${o.currency} · ${o.delivery} · ${o.id}`)

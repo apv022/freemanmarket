@@ -61,7 +61,7 @@ export function renderBrowseView(container, app) {
     clear(grid);
     const items = filteredListings();
     if (!items.length) {
-      grid.appendChild(el('div', { class: 'panel stack', style: 'grid-column:1/-1' },
+      grid.appendChild(el('div', { class: 'panel stack grid-full' },
         el('p', {}, t('browse.empty')),
         el('div', { class: 'actions' },
           el('a', { class: 'btn primary', href: '#/sell' }, t('browse.sellPrompt')),
