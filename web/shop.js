@@ -4,7 +4,7 @@ const get = id => document.getElementById(id);
 const screen = get('screen');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const warn = error => { get('status').textContent = error.message || error; get('status').scrollIntoView(); };
-let token, active, catalog;
+let token, active, catalog, live;
 const secrets = () => JSON.parse(localStorage.getItem('orders') || '[]');
 const save = keys => localStorage.setItem('orders', JSON.stringify(keys));
 async function call(path, body, key) {
@@ -106,6 +106,7 @@ function queue(orders,url) {
     '<p>No orders yet. Open the shop to browse available items.</p>'}`;
 }
 async function route() {
+  live?.abort(); live = null;
   try {
     active = null;
     get('status').textContent = '';
@@ -115,6 +116,7 @@ async function route() {
         const html = await (await fetch('/')).text();
         token = new DOMParser().parseFromString(html,'text/html').querySelector('[name=fm-token]').content;
       }
+      if(page==="people")return await contacts(id);
       if(page==='board')return await curate();
       const data = await call('/api/shop');
       const orders = data.orders || [];
@@ -154,7 +156,7 @@ async function act(Action, values={}) {
     else { get('status').textContent=''; order(o); screen.focus(); }
   } catch(e) { warn(e); } finally { busy=false; }
 }
-get('links').innerHTML = seller ? '<a href="/">Browse</a><a href="/#/sell">Sell</a><a href="#orders">Orders</a><a href="#board">Community</a><a href="/#/payments">Payments</a>' : '<a href="#shop">Shop</a><a href="#orders">My orders</a><a href="#board">Community</a>';
+get('links').innerHTML = seller ? '<a href="/">Browse</a><a href="/#/sell">Sell</a><a href="#orders">Orders</a><a href="#board">Community</a><a href="#people">Sol messages</a><a href="/#/payments">Payments</a>' : '<a href="#shop">Shop</a><a href="#orders">My orders</a><a href="#board">Community</a>';
 screen.onsubmit = e => { e.preventDefault(); act(e.target.dataset.act,Object.fromEntries(new FormData(e.target))); };
 screen.onclick = e => { if(e.target.dataset.do) act(e.target.dataset.do); };
 window.onhashchange = route;
@@ -239,4 +241,56 @@ async function board(){
     });
   };
   get('filter').oninput=draw;draw();
+}
+
+async function contacts(id) {
+  const sol = await call('/api/sol');
+  if (!sol.connected) {
+    screen.innerHTML = '<h1>Sol messages</h1><p>Connect Sol on this device to message people you know. Guest conversations are in <a href="#orders">Orders</a>.</p>';
+    return;
+  }
+  const people = await call('/api/sol/people');
+  const person = people.find(p=>p.ID===id);
+  if (!person) {
+    screen.innerHTML = `<h1>Sol messages</h1><p>Signed in as ${esc(sol.person)}. Manage contacts in Sol. For guests, open <a href="#orders">Orders</a>.</p>
+      ${people.map(p=>`<a class="line" href="#people/${esc(p.ID)}"><b>${esc(p.Name)}</b><span>${p.Online?'Online':'Offline'} ›</span></a>`).join('')||'<p>Pair with someone in Sol, then refresh.</p>'}${button('refresh','Refresh')}`;
+    screen.focus();
+    return;
+  }
+  const path = '/api/sol/chat/'+id;
+  screen.innerHTML = `<a href="#people">‹ Contacts</a><h1>${esc(person.Name)}</h1>
+    <section class="panel"><p>Your Sol identity is visible to this contact. Both people’s devices may retain messages. Use order forms for delivery details.</p>
+    <div id="messages" class="chat" role="log" aria-label="Conversation">Opening conversation…</div>
+    <form id="sendDirect"><label>Private message<textarea name="Text" required maxlength="1000"></textarea></label>
+    <button class="primary">Send</button> ${button('refresh','Reconnect')}</form>
+    <p class="small muted" id="connection">Connecting…</p></section>`;
+  screen.focus();
+  const log = get('messages'), form = get('sendDirect'), info = get('connection');
+  const update = async () => {
+    const messages = await call(path);
+    log.innerHTML = (messages||[]).map(m=>`<div class="bubble ${m.Mine?'mine':''}"><small>${m.Mine?'You':esc(person.Name)}</small><br>${esc(m.Text)}</div>`).join('')||'Start the conversation.';
+    log.scrollTop = log.scrollHeight;
+  };
+  form.onsubmit = async e => {
+    e.preventDefault(); e.stopPropagation();
+    const send = form.querySelector('.primary');
+    if(send.disabled)return;
+    send.disabled=true;
+    try {
+      await call(path,{Text:form.Text.value});
+      form.reset();
+      get('status').textContent='Saved to Sol. Delivery may wait until the other person reconnects.';
+    } catch(e){warn(e)} finally { send.disabled=false; }
+  };
+  const stream = live = new AbortController();
+  try {
+    const r = await fetch('/api/sol/events/'+id,{headers:{'X-FM-Token':token},signal:stream.signal});
+    if(!r.ok)throw Error();
+    const reader = r.body.getReader();
+    info.textContent='Connected to Sol · Latest 100 messages from each person';
+    while (!(await reader.read()).done) await update();
+  } catch {} finally {
+    stream.abort();
+    info.textContent='Updates stopped. Copy any draft, then reconnect.';
+  }
 }

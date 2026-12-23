@@ -13,3 +13,4 @@
 - [x] Buyer and seller return/refund statements, guard against restocking an undelivered parcel. Test acknowledgement and cancellation roles.
 - [x] Core regtest quorum recovery with abrupt daemon stops at controlled boundaries (see docs/REHEARSAL.md). Manual Bitcoin setup through the Payments screen and separate CLI send tested.
 - [x] Newcomer runbook, restore and update guidance, native select rendering adjustment. First clean suite passed at 9f454ee. Re-run scripts/check.sh on every revision before pushing.
+- [x] Paired Sol conversations and live updates. Three real Sol processes including a designated Anchor and an offline companion. Browser opens the remaining curator's link and requests an item while companion and other curator are down. Loopback only.

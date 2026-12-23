@@ -38,7 +38,7 @@ Lawful offers only. Exploitation, weapons, drugs, stolen goods and fraud are pro
 
 Stop the demo first. Owner workspace uses port 7420. The shop is off unless specified. Keep the program running on your always-on computer to serve the catalog when another device sleeps. These links stay local. **Never publish the owner workspace, peer port, wallet ports or Sol API.** The dedicated shop listener is the only candidate for Sol's public service feature, subject to security and deployment review. No live service was published.
 
-[Sol setup and boundaries](docs/REHEARSAL.md) explain the optional connection. It reads your local identity and contact count privately, saves a chosen public listing to a signed feed and posts a notice to yourself. The original marketplace identity and private messages remain separate. No APK, automatic catalog merge or global person search.
+[Sol setup and boundaries](docs/REHEARSAL.md) explain the optional connection. Open Orders → Sol messages to talk to a paired contact. Both people’s devices retain the signed history. Community can save a public listing to your devices and send a private notice. Guest orders and older private threads remain separate. No APK, automatic catalog merge or global person search.
 
 ## Back up, restore and update
 
