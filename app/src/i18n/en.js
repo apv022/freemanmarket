@@ -112,7 +112,7 @@ export const EN = {
     direct: 'You pay {seller} directly. Payments can’t be reversed.',
     bad: 'Don’t pay this one',
     used: 'This code was already paid',
-    usedBody: 'Not from this phone. Ask {seller} for a fresh one.',
+    usedBody: 'If that was you, {seller}’s screen shows it too. If not, scan again for a fresh one.',
   },
   counter: {
     noItem: 'Add something to sell',

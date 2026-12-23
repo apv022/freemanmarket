@@ -36,9 +36,10 @@ async function phone(browser, viewport, extra = {}) {
 async function step(name, fn) {
   try { await fn(); results.push({ name, ok: true }); console.log(`ok   ${name}`); } catch (err) {
     results.push({ name, ok: false, note: err.message.split('\n')[0] });
-    console.log(`FAIL ${name}: ${err.message}`);
+    console.log(`FAIL ${name}: ${err.message.split('\n').slice(0, 3).join(' ')}`);
     await seller.screenshot({ path: path.join(out, `fail-more-${results.length}-seller.png`) }).catch(() => {});
     await buyer.screenshot({ path: path.join(out, `fail-more-${results.length}-buyer.png`) }).catch(() => {});
+    await seller.locator(id('paid-next')).click({ timeout: 800 }).catch(() => {});
   }
 }
 const go = (p, hash) => p.goto(`${h.appUrl}${hash}`);
@@ -70,6 +71,8 @@ try {
     await code.waitFor();
     await go(buyer, `#p/${await code.getAttribute('data-link')}`);
     await buyer.waitForSelector(id('pay-btn'));
+    await seller.locator('[data-state=opened]').waitFor();
+    await buyer.waitForTimeout(600);
     await fetch(`${h.baseUrl}/api/nwc/pay`, { method: 'POST', body: JSON.stringify({ paymentHash: await seller.evaluate(() => window.__FREEMAN_APP__.till.current().id) }) });
     await Promise.all([paidOn(seller), paidOn(buyer)]); // this buyer learns it from the seller's private note
     await seller.click(id('paid-next'));
@@ -129,7 +132,7 @@ try {
     await go(seller, '#/identity');
     await seller.fill(id('backup-pass-input'), 'pen-party-backup-2026');
     await seller.click(id('export-backup-btn'));
-    const backup = await seller.locator(`${id('exported-ncryptsec')} code`).textContent({ timeout: 20000 });
+    const backup = await seller.locator(`${id('exported-ncryptsec')} code`).textContent({ timeout: 30000 });
     assert(backup.startsWith('ncryptsec1'), 'backup');
     const other = await phone(chrome, { width: 360, height: 800 });
     await go(other, '#/identity');

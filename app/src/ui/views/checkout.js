@@ -246,7 +246,13 @@ export function renderCheckoutView(container, app, payload) {
         else noteWrap.paying = await buyerNote(c, 'sale_paying');
       } catch { /* the sale works without them */ }
       if (gone) return;
-      sub = app.pool.subscribe([{ kinds: [1059], '#p': [key.pubkey] }], { relays, onEvent: onWrap });
+      sub = app.pool.subscribe([{ kinds: [1059], '#p': [key.pubkey] }], {
+        relays,
+        onEvent: onWrap,
+        // A wallet with nothing to ask: once a relay has said all it knows and none of it was "paid",
+        // this phone has seen the sale open.
+        onEose: () => { if (!c.verifyUrl) setTimeout(witness, 400); },
+      });
       if (now() < c.expiresAt && noteWrap.opened) app.pool.publish(noteWrap.opened, relays).catch(() => {});
     }
     if (!app.listings.has(c.coord)) app.fetchListingByCoord({ kind: KIND_LISTING, pubkey: c.sellerPubkey, d: c.d, relays: c.relays, facts: false }).catch(() => {});

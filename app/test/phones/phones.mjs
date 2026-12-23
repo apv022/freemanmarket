@@ -62,6 +62,11 @@ async function openShop(page, { name = 'APV', address = stage.wallet.address, ti
 const paidOn = (page, ms = 12000) => page.locator(`#paid-overlay:not(.hidden) ${id('paid-title')}`).waitFor({ timeout: ms });
 const nextCustomer = async (page) => { await page.click(id('paid-next')); await page.waitForSelector(id('inperson-qr-stage')); };
 const invoiceOf = async (page) => (await page.locator(id('pay-btn')).getAttribute('href')).replace('lightning:', '');
+/** Tap Pay. No wallet app on this machine, so the link goes nowhere. */
+async function tapPay(page) {
+  await page.evaluate((sel) => document.querySelector(sel).addEventListener('click', (e) => e.preventDefault()), id('pay-btn'));
+  await page.click(id('pay-btn'));
+}
 /** A phone being locked: the page is hidden and its timers stop. */
 const lock = (page) => page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
 const unlock = (page) => page.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); });
@@ -74,8 +79,11 @@ async function step(name, fn) {
     console.log(`ok   ${name}${note ? `  (${note})` : ''}`);
   } catch (err) {
     results.push({ name, ok: false, ms: Date.now() - t, note: err.message.split('\n')[0] });
-    console.log(`FAIL ${name}: ${err.message}`);
+    console.log(`FAIL ${name}: ${err.message.split('\n').slice(0, 3).join(' ')}`);
     for (const [i, ctx] of [...chrome.contexts(), ...safari.contexts()].entries()) for (const p of ctx.pages()) await p.screenshot({ path: path.join(out, `fail-${results.length}-${i}.png`) }).catch(() => {});
+    // leave the table clean for the next one
+    Object.assign(stage.wallet.faults, { down: false, hang: false });
+    await seller.locator(id('paid-next')).click({ timeout: 800 }).catch(() => {});
   }
 }
 
@@ -134,8 +142,7 @@ try {
     await buyer.locator('.sale-photo.real').waitFor();
     await shot(buyer, 'buyer-1-pay');
     await shot(seller, 'seller-6-someone-looking');
-    await buyer.evaluate((sel) => document.querySelector(sel).addEventListener('click', (e) => e.preventDefault()), id('pay-btn')); // no wallet app on this machine
-    await buyer.click(id('pay-btn'));
+    await tapPay(buyer);
     await seller.locator('[data-state=paying]').waitFor();
     await shot(seller, 'seller-7-paying');
     await buyer.locator(`${id('wallet-help')}[open]`).waitFor();
@@ -195,6 +202,7 @@ try {
     const cold = await phone('iphone'); // and a brand-new phone, with no relay in the world
     await cold.goto(local(await scan(seller)));
     await cold.waitForSelector(id('pay-btn'));
+    await tapPay(cold);
     await stage.ln.buyer.pay(await invoiceOf(cold));
     await Promise.all([paidOn(seller), paidOn(cold)]);
     await cold.context().close();
@@ -227,6 +235,7 @@ try {
     const url = local(await scan(seller));
     await buyer.goto(url);
     const inv = await invoiceOf(buyer);
+    await tapPay(buyer);
     await Promise.all([seller.goto('about:blank'), buyer.goto('about:blank')]);
     await stage.ln.buyer.pay(inv);
     await sleep(1200);
@@ -240,6 +249,7 @@ try {
     const buyer = await phone('iphone');
     await buyer.goto(local(await scan(seller)));
     const inv = await invoiceOf(buyer);
+    await tapPay(buyer);
     stage.wallet.faults.down = true;
     await stage.ln.buyer.pay(inv);
     await seller.locator('[data-state=silent]').waitFor({ timeout: 25000 });
@@ -321,6 +331,7 @@ try {
   await step('sell something yourself, from the Paid screen', async () => {
     const buyer = await phone('iphone');
     await buyer.goto(local(await scan(seller)));
+    await tapPay(buyer);
     await stage.ln.buyer.pay(await invoiceOf(buyer));
     await paidOn(buyer);
     await paidOn(seller);
