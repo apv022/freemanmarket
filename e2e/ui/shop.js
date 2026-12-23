@@ -2,7 +2,7 @@ const chrome = require('@sparticuz/chromium');
 const puppeteer = require('puppeteer-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const [owner, shop,cur,mode] = process.argv.slice(2);
+const [owner, shop,cur,mode,curator,board] = process.argv.slice(2);
 const shots = __dirname+'/shots/';
 fs.mkdirSync(shots,{recursive:true});
 const errors = [];
@@ -56,6 +56,20 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  await click(a,'a[href="/static/shop.html"]');
  await expect(a,'#shopLink');
  assert.equal(await a.$eval('#shopLink',e=>e.href),shop+'/');
+ // A different curator accepts a signed invitation through their owner UI.
+ await open(a,owner+'/static/shop.html#board');
+ await a.waitForSelector('#bundle');
+ const invite=await a.$eval('#bundle',el=>el.value);
+ const c=await browser.newPage();
+ await open(c,curator+'/static/shop.html#board');
+ await c.locator('[name=Bundle]').fill(invite);
+ await expect(c,'#preview','Oak');
+ await submit(c,'feature');await expect(c,'[data-mod]','Hide');
+ await open(b,board+'/#board');await b.waitForSelector('#filter');
+ await b.type('#filter','desk Surrey');await expect(b,'.panel a','Oak');
+ await b.click('.panel a');await expect(b,'[data-act=ask]');
+ assert.equal(new URL(b.url()).origin,shop);
+ await open(a,owner+'/static/shop.html');await expect(a,'#shopLink');
  await open(b,shop);
  await expect(b,'.item','Oak');
  const ax=JSON.stringify(await b.accessibility.snapshot());
@@ -100,6 +114,9 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  console.log('pay');
  await new Promise(resolve=>process.stdin.once('data',resolve));process.stdin.pause();
  await a.reload();await expect(a,'.note','buyer reported');
+ if(mode!=='pickup'){
+   await action(a,'reveal');await expect(a,'#address','Practice address 8311');
+ }
  await action(a,'check');await expect(a,'.note','depth reached');
  if(mode==='pickup') await action(a,'handoff');
  else{await a.type('[data-act=handoff] input','Practice-123');await submit(a,'handoff');}
@@ -136,6 +153,8 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  const publicData=await (await fetch(shop+'/catalog')).text();
  for(const secret of ['Practice address 8311','noon','Practice-123','delivery.key']) assert(!publicData.includes(secret));
  assert.equal(JSON.parse(publicData).reviews,1);
+ const community=await (await fetch(board+'/board')).text();
+ for(const secret of ['Practice address 8311','noon','Practice-123',process.env.FM_PRACTICE_ADDRESS])assert(!community.includes(secret));
  if(mode==='import') assert.equal(JSON.parse(publicData).items[0].body.stock,119);
  assert.deepEqual(errors,[]);
  console.log('complete');

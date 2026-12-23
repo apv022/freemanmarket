@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -256,7 +257,16 @@ func (n *Node) reconcile(a *solApp, me solIdentity, cursor *uint64) error {
 		}
 	})
 	for _, o := range orders {
-		if s.rows[o.ID].Version >= o.Version {
+		// A stale or divergent local restore must not silently reuse
+		// a signed version or splice together two conversations.
+		published := s.rows[o.ID]
+		if published.Version > o.Version || len(s.notes[o.ID]) > len(o.Chat) || !slices.Equal(s.notes[o.ID], o.Chat[:len(s.notes[o.ID])]) {
+			return errors.New("restore conflict")
+		}
+		if published.Version == o.Version {
+			if published != project(o) {
+				return errors.New("restore conflict")
+			}
 			continue
 		}
 		for i := len(s.notes[o.ID]); i < len(o.Chat); i++ {

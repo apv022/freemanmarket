@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
@@ -23,6 +24,19 @@ func TestShopBrowser(t *testing.T) {
 		for _, mode := range modes {
 			t.Run(cur+"/"+mode, func(t *testing.T) {
 				p := NewPeer(t, "Fern")
+				curator := NewPeer(t, "Neighborhood")
+				var companion *Peer
+				if mode == "ship" && cur == "btc" && os.Getenv("FM_SOL_BIN") != "" {
+					host, phone := newSol(t, "Always on", false), newSol(t, "Companion", true)
+					p.SolFile = host.connect()
+					host.admin("PATCH", "devices/"+host.device, map[string]bool{"anchor": true}, nil)
+					host.pair(phone, true)
+					p.SolOrders = host.device
+					p.Restart()
+					companion = phone.market(phone.connect())
+					companion.SolOrders = host.device
+					companion.Restart()
+				}
 				var w wallet
 				if cur == "btc" {
 					w = startBTC(t, os.Getenv("FM_BITCOIN_BIN"))
@@ -30,7 +44,7 @@ func TestShopBrowser(t *testing.T) {
 					w = startXMR(t, os.Getenv("FM_MONERO_BIN"))
 				}
 				cfg := w.config()
-				cmd := exec.Command("node", "ui/shop.js", p.UI, fmt.Sprintf("http://127.0.0.1:%d", p.ShopPort), cur, mode)
+				cmd := exec.Command("node", "ui/shop.js", p.UI, fmt.Sprintf("http://127.0.0.1:%d", p.ShopPort), cur, mode, curator.UI, fmt.Sprintf("http://127.0.0.1:%d", curator.ShopPort))
 				cmd.Env = append(os.Environ(), "FM_PRACTICE_ADDRESS="+cfg["address"].(string), "FM_PRACTICE_SOCKET="+cfg["verifier"].(map[string]any)["socket"].(string))
 				stdin, _ := cmd.StdinPipe()
 				stdout, _ := cmd.StdoutPipe()
@@ -51,7 +65,13 @@ func TestShopBrowser(t *testing.T) {
 						w.pay(t, cfg["address"].(string), "0.25")
 						w.mine(t, 12)
 						paid = true
-						p.Restart()
+						// Move an offline backup to a clean data directory, retaining
+						// the origin used by the guest and any encrypted label key.
+						p.Stop()
+						restored := filepath.Join(t.TempDir(), "restored")
+						run(t, "cp", "-a", p.Data, restored)
+						p.Data = restored
+						p.Start()
 						fmt.Fprintln(stdin, "restart")
 					case "refund":
 						if mode != "return" || !paid || refunded {
@@ -80,6 +100,24 @@ func TestShopBrowser(t *testing.T) {
 				}
 				if err := cmd.Wait(); err != nil || !done || !paid || (mode == "return") != refunded {
 					t.Fatalf("browser failed %v %s", err, stderr.String())
+				}
+				if companion != nil {
+					Eventually(t, "receipt and rating replicated", func() bool {
+						var out struct {
+							Rows []struct {
+								State, Payment string
+								Stars          int
+							}
+						}
+						companion.Call("GET", "/api/sol/orders", nil, &out)
+						return len(out.Rows) == 1 && out.Rows[0].State == "complete" && out.Rows[0].Payment == "depth reached" && out.Rows[0].Stars == 5
+					})
+				}
+				p.Stop()
+				for _, s := range []string{"Practice address 8311", "Practice-123", "noon", cfg["address"].(string)} {
+					if bytes.Contains(p.log.Bytes(), []byte(s)) {
+						t.Fatal("private fields in log")
+					}
 				}
 			})
 		}

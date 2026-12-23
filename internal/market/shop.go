@@ -282,8 +282,11 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 		p.Status = "buyer reported sending"
 		o.Invoice = &p
 	case "handoff":
-		if !owner || !accepted || checked == nil || checked.Status != "depth reached" {
+		if !owner || !accepted || checked == nil {
 			return wrongStep
+		}
+		if checked.Status != "depth reached" {
+			return errors.New("wallet recheck did not clear this exchange, keep the item and check the wallet again")
 		}
 		if o.Offer.Mode != "" {
 			if len(o.Delivery) == 0 || !textOK(c.Text, 160, true) {

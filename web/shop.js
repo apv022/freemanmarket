@@ -63,6 +63,12 @@ function order(o) {
   const allowEnd = !p || o.RefundAcknowledged || (unpaid && (!seller || (o.Proposal==='end'&&!o.ProposedBySeller)));
   const elapsed = p && Date.now()>p.Due;
   const canPay = open && p?.Status==='waiting' && !elapsed;
+  if(canPay) setTimeout(()=>{
+    if(active!==o)return;
+    get('destination')?.remove();
+    screen.querySelector('[data-do=sent]')?.remove();
+    warn('Payment request expired. Do not send money. Refresh to review the order.');
+  },Math.max(0,p.Due-Date.now()+1));
   const delivery = shipping ? `
     ${open&&!o.delivery&&!seller?'<form data-act="address"><label>Fictional shipping address only<textarea name="Text" maxlength="400" required></textarea></label><p>Only the seller can open it. Cleared here when the order ends. Copies may remain.</p><button>Share delivery details</button></form>':''}
     ${open&&!o.delivery&&seller?'<p>Waiting for delivery details. Refresh after the buyer responds.</p>':''}
@@ -76,7 +82,7 @@ function order(o) {
     <p>${seller?'Your wallet check':'Seller’s report'} · ${esc(p.Status)} · ${p.Depth} confirmations required</p>
     <small>Last checked ${new Date(p.Checked).toLocaleString()}. ${p.Status.includes('review')?'Pause the exchange and discuss the discrepancy.':''}</small>
     <p>Quote ends ${new Date(p.Due).toLocaleString()}. Don’t send twice.</p>
-    ${elapsed&&open?'<p>This request has expired. Pause the order to resolve any transfer.</p>':''}
+    ${elapsed&&open&&p.Status!=='depth reached'?'<p>This request has expired. Pause the order to resolve any transfer.</p>':''}
     ${(open||dispute)&&seller?button('check','Check wallet'):canPay?button('sent','I sent it'):''}</section>` : '';
   screen.innerHTML = `<div class="panel"><a href="#orders">‹ All orders</a><h1>${esc(o.Offer.title)}</h1>
     <p>${esc(o.Offer.price_unit)} ${esc(o.Offer.price)} · <strong id="stage">${esc(o.State)}</strong></p>
@@ -158,6 +164,7 @@ async function act(Action, values={}) {
     const ask = Action==='ask';
     const keys = seller ? [] : secrets();
     const key = ask ? Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('') : keys[+location.hash.split('/')[1]];
+    if(ask) { try { save(keys); } catch { throw Error('Allow this browser to remember your order before sending a request.'); } }
     const o = await call(seller?'/api/shop':'/order',{Action,Version:active.Version,ID:active.ID,Item:active.Item,Revision:active.Revision,...values},key);
     if (ask) { keys.push(key); save(keys); location.hash = 'order/'+(keys.length-1); }
     else { get('status').textContent=''; order(o); screen.focus(); }
@@ -312,7 +319,7 @@ async function deviceOrders(id){
   const path='/api/sol/orders', data=await call(path);
   const o=data.rows.find(x=>x.ID===id);
   const heading=`<h1>${esc(data.anchor.Name)} · Orders</h1>
-    <p>${data.here?data.healthy?'Order sync running.':'Sync interrupted. Check your Sol connection and feed permissions.':data.anchor.Online?'Anchor online. Changes may still be arriving.':'Offline copy. Your changes will wait up to 24 hours for the Anchor.'}
+    <p>${data.here?data.healthy?'Order sync running.':'Sync interrupted. Check your Sol connection, feed permissions and restored data before continuing.':data.anchor.Online?'Anchor online. Changes may still be arriving.':'Offline copy. Your changes will wait up to 24 hours for the Anchor.'}
     Refresh for the latest copy. Check payment and delivery on the shop computer.</p>
     ${button('refresh','Refresh')} ${data.here?'<a href="#orders">Manage orders here</a>':''}`;
   if (!o) {

@@ -222,6 +222,20 @@ func TestAnchor(t *testing.T) {
 		t.Fatal("chat missing")
 	}
 	f.Call("GET", path, nil, nil, 409)
+	var app struct{ API, Token string }
+	raw, err := os.ReadFile(ff)
+	if err != nil || json.Unmarshal(raw, &app) != nil {
+		t.Fatal("contact connection")
+	}
+	for _, feed := range []string{"orders.", "requests."} {
+		req, _ := http.NewRequest("GET", app.API+"/v1/feeds/"+host.person+"/freemanmarket/"+feed+host.device, nil)
+		req.Header.Set("Authorization", "Bearer "+app.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 403 {
+			t.Fatal("private order history readable by contact")
+		}
+		resp.Body.Close()
+	}
 	p.Call("POST", path, map[string]any{"Action": "handoff", "ID": initial.ID, "Version": 1}, nil, 409)
 	accept := map[string]any{"Action": "accept", "ID": initial.ID, "Version": 1}
 	if os.Getenv("FM_BROWSER") == "1" {
