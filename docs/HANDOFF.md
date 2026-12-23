@@ -10,7 +10,7 @@ The demo: APV sells a pen on January 3. A stranger's iPhone scans the Pixel's sc
 
 Merged to `master` on December 23, 2026, on APV's yes. Next changes start on `demo/pen-sale`, where the two-phone checks run, and reach `master` on APV's yes, because Vercel publishes `master`. **It is online** since December 23, 2026 at `https://freeman.solarae.io`; its `BUILD_HASH.json` matched a local build of `6d4aa56`. Hosting steps are in [DEPLOY.md](DEPLOY.md).
 
-Seen on the live site: the front page lists everything the public relays hold, which is mostly spam and other shops. Freeman Market listings carry the tag `t=freemanmarket`, so the front page could show those first. Waiting for APV's choice.
+Front page, APV's choice of December 23: Freeman Market listings first under "For sale", every other NIP-99 shop below under "More from Nostr", nothing hidden. A Freeman Market listing is one with the ordinary NIP-99 topic tag `["t", "freemanmarket"]`, which the app has always added. The tag only sorts the page. Any app can add it, and it says nothing about trust. The feed asks relays for that tag by name, because other shops' newest 150 would push ours out (`splitByMarket` in `src/domain/listing.js`, `startFeedSubscription` in `src/ui/app-state.js`, `src/ui/views/browse.js`).
 
 ## How a sale works
 

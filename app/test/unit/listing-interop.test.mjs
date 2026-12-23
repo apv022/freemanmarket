@@ -5,6 +5,7 @@ import {
   buildListingEventTemplate,
   parseListingEvent,
   buildDeleteListingTemplate,
+  splitByMarket,
   encodeListingNaddr,
   decodeListingNaddr,
   buildSignedListingFallbackUrl,
@@ -141,4 +142,13 @@ test('NIP-09 deletion removes only matching author listing; forged deletion by s
   const realDel = finalizeEvent(buildDeleteListingTemplate(listing, 'sold elsewhere', ev.created_at + 5), sellerSk);
   store.accept(realDel);
   assert.equal(store.getAddressable(30402, ev.pubkey, 'desk-1'), null);
+});
+
+test('Front page order: Freeman Market first, other NIP-99 shops after, none dropped', () => {
+  const at = (sec, tags) => parseListingEvent(finalizeEvent({ kind: 30402, created_at: sec, tags: [['d', String(sec)], ['title', `Item ${sec}`], ['price', '5', 'USD'], ...tags], content: '' }, generateSecretKey()));
+  const mine = parseListingEvent(finalizeEvent(buildListingEventTemplate({ title: 'Pen', price: '500', currency: 'SATS', quantity: 1, condition: 'new', category: 'other', delivery: 'pickup' }, { nowSec: 1000 }), generateSecretKey()));
+  const list = [at(3000, [['t', 'clothing']]), mine, at(4000, []), at(2000, [['t', 'FreemanMarket']])];
+  const { ours, others } = splitByMarket(list);
+  assert.deepEqual(ours.map((l) => l.title), ['Item 2000', 'Pen']);
+  assert.deepEqual(others.map((l) => l.title), ['Item 4000', 'Item 3000']);
 });

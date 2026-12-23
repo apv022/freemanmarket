@@ -33,4 +33,4 @@
 - [ ] Real phones: the nine-step rehearsal at the end of `docs/DEMO.md`. Pixel with Cake Wallet, one iPhone. Nothing on a real phone or with real money has been tried.
 - [x] Merged `demo/pen-sale` to `master` on APV's yes (December 23, 2026).
 - [x] Online at `freeman.solarae.io` from APV's Vercel account (December 23, 2026). Build hash matches.
-- [ ] Front page shows all of Nostr, spam included. Choose: Freeman Market listings first, everything else behind a filter.
+- [x] Front page: Freeman Market listings first, then "More from Nostr" (APV's choice, December 23, 2026).

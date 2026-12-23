@@ -16,6 +16,8 @@ import {
 import { isEventExpired, normalizeRelayUrl } from '../core/relays.js';
 
 export const KIND_LISTING = 30402;
+/** The ordinary NIP-99 `t` tag this app puts on what it lists. It only sorts the front page: anyone can use it, and it says nothing about trust. */
+export const MARKET_TAG = 'freemanmarket';
 export const KIND_LISTING_DRAFT = 30403;
 export const KIND_DELETION = 5;
 
@@ -105,7 +107,7 @@ export function buildListingEventTemplate(input, { draft = false, nowSec = Math.
     ['quantity', String(quantity)], // Shopstr compatibility
     ['published_at', publishedAt],
     ['t', category],
-    ['t', 'freemanmarket'],
+    ['t', MARKET_TAG],
     ['spec', 'condition', condition],
     ['spec', 'delivery', delivery],
     ['spec', 'accepts', accepts.join(',')],
@@ -143,7 +145,7 @@ export function buildListingEventTemplate(input, { draft = false, nowSec = Math.
   if (Array.isArray(input.tags)) {
     for (const extra of input.tags.slice(0, 8)) {
       const clean = String(extra || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-      if (clean && clean !== category && clean !== 'freemanmarket') tags.push(['t', clean]);
+      if (clean && clean !== category && clean !== MARKET_TAG) tags.push(['t', clean]);
     }
   }
 
@@ -300,6 +302,14 @@ export function parseListingEvent(ev, { nowSec = Math.floor(Date.now() / 1000) }
     expiresAt,
     raw: ev,
   };
+}
+
+/** Freeman Market's own listings, and everyone else's, each newest first. */
+export function splitByMarket(listings) {
+  const ours = [];
+  const others = [];
+  for (const l of [...listings].sort((a, b) => b.createdAt - a.createdAt)) (l.categories.includes(MARKET_TAG) ? ours : others).push(l);
+  return { ours, others };
 }
 
 export function buildDeleteListingTemplate(listing, reason = 'Listing removed by seller', nowSec = Math.floor(Date.now() / 1000)) {

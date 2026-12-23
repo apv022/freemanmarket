@@ -9,6 +9,7 @@ import { fetchMultiSourceRate } from '../core/fx.js';
 import {
   KIND_LISTING,
   KIND_LISTING_DRAFT,
+  MARKET_TAG,
   parseListingEvent,
   buildListingEventTemplate,
   buildDeleteListingTemplate,
@@ -306,10 +307,11 @@ export class FreemanApp {
   }
 
   async persistCachedListings() {
-    // Your own listings first, so a busy feed can't push them out of the phone.
+    // Your own listings first, then Freeman Market's, so a busy feed can't push them out of the phone.
     const mine = new Set(this.identity.identities.map((i) => i.pubkey));
+    const rank = (l) => (mine.has(l.pubkey) ? 2 : l.categories.includes(MARKET_TAG) ? 1 : 0);
     const raw = [...this.listings.values()]
-      .sort((a, b) => (mine.has(b.pubkey) - mine.has(a.pubkey)) || b.createdAt - a.createdAt)
+      .sort((a, b) => rank(b) - rank(a) || b.createdAt - a.createdAt)
       .slice(0, 120).map((l) => l.raw);
     await this.store.set('cached_listings_v2', raw);
   }
@@ -331,15 +333,18 @@ export class FreemanApp {
 
   startFeedSubscription() {
     if (this.activeFeedSub) this.activeFeedSub.close();
+    this.feedSettled = false;
     this.activeFeedSub = this.pool.subscribe(
       [
+        // Asked for by name, or other shops' newest 150 would crowd them out.
+        { kinds: [KIND_LISTING], '#t': [MARKET_TAG], limit: 100 },
         { kinds: [KIND_LISTING, 5], limit: 150 },
         { kinds: [0, KIND_REVIEW, KIND_REPORT], limit: 150 },
       ],
       {
         bulk: true,
         onEvent: (ev) => this.ingestEvent(ev),
-        onEose: () => this.notify('eose'),
+        onEose: (_url, all) => { if (all) this.feedSettled = true; this.notify('eose'); },
       }
     );
   }

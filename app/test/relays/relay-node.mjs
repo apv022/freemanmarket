@@ -114,11 +114,13 @@ wss.on('connection', (ws) => {
       const filters = rest.filter((f) => f && typeof f === 'object');
       subs.set(a1, filters);
       const pool = chaos.replayStale ? [...staleArchive, ...events] : events;
-      for (const ev of pool) {
-        if (filters.some((f) => matchesFilter(ev, f))) {
-          emitEvent(ws, a1, ev);
-        }
+      // Each filter gets its own newest `limit`, as on real relays (NIP-01).
+      const wanted = new Set();
+      for (const f of filters) {
+        const hits = pool.filter((ev) => matchesFilter(ev, f)).sort((x, y) => y.created_at - x.created_at);
+        for (const ev of typeof f.limit === 'number' ? hits.slice(0, f.limit) : hits) wanted.add(ev);
       }
+      for (const ev of pool) if (wanted.has(ev)) emitEvent(ws, a1, ev);
       if (chaos.floodCount > 0) {
         for (let i = 0; i < chaos.floodCount; i++) {
           ws.send(JSON.stringify(['EVENT', a1, {
