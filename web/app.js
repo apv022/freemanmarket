@@ -490,7 +490,7 @@ async function viewNetwork() {
 // ---------- payments ----------
 async function viewPayments() {
   const all = await api('GET', '/api/settings/payments');
-  const vkinds = { btc: ['none', 'bitcoind'], xmr: ['none', 'monero-wallet-rpc'] };
+  const vkinds = { btc: ['none', 'receipts'], xmr: ['none', 'receipts'] };
   app.innerHTML = `<h1>Payments</h1>
   <div class="note">This build works with test networks only. Freeman Market never holds a wallet, a key or your money: buyers pay from their own wallet straight to your address.</div>
   ${['xmr', 'btc'].map((code) => {
@@ -503,13 +503,9 @@ async function viewPayments() {
       <div class="two"><div><label>Network</label><select name="network">${info.networks.map((n) => `<option ${c.network === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label>Confirmations before "confirmed"</label><input name="min_conf" type="number" min="0" max="100" value="${c.min_conf ?? 1}"></div></div>
       <label>Your receiving address</label><input name="address" value="${esc(c.address)}" placeholder="${code === 'btc' ? 'bcrt1… or tb1…' : '5… (stagenet) / 4… (regtest)'}">
-      <label>Optional: check payments with your own wallet (read-only)</label>
-      <select name="vkind">${vkinds[code].map((k) => `<option ${v.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
-      <div class="vopts">
-        ${`<label>RPC URL (on this machine)</label><input name="url" value="${esc(v.url)}" placeholder="${code === 'btc' ? 'http://127.0.0.1:18443/wallet/shop' : 'http://127.0.0.1:18083'}">
-           ${code === 'btc' ? `<label>Cookie file</label><input name="cookie_file" value="${esc(v.cookie_file)}" placeholder="~/.bitcoin/regtest/.cookie">` : ''}
-           <div class="two"><div><label>RPC user</label><input name="user" value="${esc(v.user)}"></div><div><label>RPC password</label><input name="password" type="password" value="${esc(v.password)}"></div></div>`}
-      </div>
+      <label>Payment check<select name="vkind">${vkinds[code].map(k=>`<option value="${k}" ${v.kind===k?'selected':''}>${k==='none'?'Manual · older conversations only':'Local receipt reader · regtest'}</option>`).join('')}</select></label>
+      <label>Private receipt socket path<input name="socket" value="${esc(v.socket)}" placeholder="/private/shop.fm-receipts.sock"></label>
+      <p>Guest checkout needs the seller’s receipt reader. Never enter wallet logins, recovery words or keys. If you upgraded, reconnect using the rehearsal guide.</p>
       <div class="actions"><button class="primary">Save ${esc(info.name)}</button></div>
     </form>`;
   }).join('')}`;
@@ -517,7 +513,7 @@ async function viewPayments() {
     e.preventDefault();
     const g = (n) => (f.elements[n] ? f.elements[n].value.trim() : '');
     const body = { enabled: f.enabled.checked, network: g('network'), address: g('address'), min_conf: +g('min_conf') || 0,
-      verifier: { kind: g('vkind'), url: g('url'), user: g('user'), password: g('password'), cookie_file: g('cookie_file') } };
+      verifier: { kind: g('vkind'), socket:g('socket') } };
     for (const k of Object.keys(body.verifier)) if (!body.verifier[k]) delete body.verifier[k];
     await api('PUT', '/api/settings/payments/' + f.dataset.cur, body);
     await refreshState(); toast('Saved');

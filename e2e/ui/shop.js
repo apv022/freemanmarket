@@ -23,6 +23,18 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
    await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:cur==='btc'?'light':'dark'}]);
  }
  try{
+ await open(a,owner+'/#/payments');
+ const form=`form[data-cur="${cur}"] `;
+ await expect(a,form+'button');
+ assert.equal(await a.$('input[name=password],input[name=cookie_file]'),null);
+ await a.click(form+'[name=enabled]');
+ await a.select(form+'[name=network]','regtest');
+ await a.type(form+'[name=address]',process.env.FM_PRACTICE_ADDRESS);
+ await a.click(form+'[name=min_conf]',{clickCount:3});await a.keyboard.type('3');
+ await a.select(form+'[name=vkind]','receipts');
+ await a.type(form+'[name=socket]',process.env.FM_PRACTICE_SOCKET);
+ const saved=a.waitForResponse(r=>r.url().endsWith('/api/settings/payments/'+cur)&&r.status()===200);
+ await a.click(form+'button');await saved;
  const start=Date.now();
  await open(a,owner+'/#/sell');
  await expect(a,'#sf');

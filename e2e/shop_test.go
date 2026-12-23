@@ -26,8 +26,8 @@ func TestShopBrowser(t *testing.T) {
 					w = startXMR(t, os.Getenv("FM_MONERO_BIN"))
 				}
 				cfg := w.config()
-				p.Call("PUT", "/api/settings/payments/"+cur, cfg, nil)
 				cmd := exec.Command("node", "ui/shop.js", p.UI, fmt.Sprintf("http://127.0.0.1:%d", p.ShopPort), cur, mode)
+				cmd.Env = append(os.Environ(), "FM_PRACTICE_ADDRESS="+cfg["address"].(string), "FM_PRACTICE_SOCKET="+cfg["verifier"].(map[string]any)["socket"].(string))
 				stdin, _ := cmd.StdinPipe()
 				stdout, _ := cmd.StdoutPipe()
 				var stderr bytes.Buffer

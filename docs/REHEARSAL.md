@@ -27,40 +27,23 @@ Replace `btc` with `xmr` and `pickup` with `ship` or `import` for other cases. T
 
 ## Manual Bitcoin practice
 
-Keep Alice's demo running. In a second terminal on an isolated test machine use a verified Core installation. Use an empty temporary directory as below. Keep this terminal open. No external network, existing wallet or credentials are needed.
+Keep Alice's demo running. From a second terminal in this repository on an isolated Linux test machine with Python 3 and curl, set FM_BITCOIN_BIN as above. Use Core's own rpcauth.py bundled alongside its bin directory.
 
 ```sh
-umask 077
-practice=$(mktemp -d)
-core="$FM_BITCOIN_BIN"
-"$core/bitcoind" -regtest -datadir="$practice" -rpcport=19463 -listen=0 -fallbackfee=0.0002 -daemonwait
-practice_cli() {
-  "$core/bitcoin-cli" -regtest -datadir="$practice" -rpcport=19463 "$@"
-}
-practice_cli createwallet shop
-practice_cli createwallet buyer
-receive=$(practice_cli -rpcwallet=shop getnewaddress)
-mine=$(practice_cli -rpcwallet=buyer getnewaddress)
-practice_cli generatetoaddress 101 "$mine" >/dev/null
-printf 'Practice receiving address %s\nPractice cookie file %s/regtest/.cookie\n' "$receive" "$practice"
+sh scripts/practice-bitcoin.sh
 ```
 
-In [Alice's Payments](http://127.0.0.1:7420/#/payments), enable Bitcoin, choose regtest, paste the printed receiving address, choose 3 confirmations and bitcoind, set the RPC URL to `http://127.0.0.1:19463/wallet/shop` and paste the printed cookie **file path**. Save. This disposable cookie has wide privileges. The app only calls listtransactions, but software with access to it could do more. Never use this setup on a shared machine or with real funds.
+This starts a fresh offline regtest miner on port 19463 and a dedicated receipt reader. Leave it running. In [Alice's Payments](http://127.0.0.1:7420/#/payments), enable Bitcoin, choose regtest and set 3 confirmations. Enter the printed receiving address, choose Local receipt reader and enter the printed socket path. Save. Never enter a wallet login. Each order needs a new address. Use one rehearsal at a time.
 
-After buyer inspection or sharing a fictional address, refresh the owner order and request 0.25 test BTC. Verify the guest page shows exactly the printed practice destination and agreed amount. For this disposable practice only, send from the separate test buyer and mine confirmations.
+After inspection or fictional delivery details, request 0.25 test BTC. Compare the buyer's displayed amount and destination to the printed address. Type `pay` at the separate terminal for this disposable test only. The script uses the buyer wallet, mines three blocks and waits. Use **I sent it** and **Check wallet**, report handoff and have the buyer acknowledge receipt. Do not resend on timeout. Press Enter in the second terminal to stop. It leaves a private temporary directory with disposable wallet files. Keep it off shared machines.
 
-```sh
-practice_cli -rpcwallet=buyer sendtoaddress "$receive" 0.25
-practice_cli generatetoaddress 3 "$mine" >/dev/null
-```
+### Reader permissions
 
-The guest can mark **I sent it**. The owner refreshes and selects **Check wallet**, then reports handoff or supplies a tracking reference. Refresh the guest, acknowledge receipt and leave feedback. The seller can recheck before handing over. Do not act on a screenshot. Never send a second time on timeout. For another order generate a **new** practice receiving address and update Payments. After the rehearsal, stop the demo and stop the practice daemon.
+The seller runs `dist/receipts`. Only the practice wallet and observer have RPC access in the intended setup. Market sends an empty GET over a private Unix socket and receives the one address's incoming transactions, amounts and depths. No wallet login field, arbitrary RPC method, wallet path, passphrase or transfer request crosses that interface. Older RPC settings are discarded on open. Rotate any previously used credentials and protect previous backups.
 
-```sh
-practice_cli stop
-```
+Core imports a receiving descriptor with private keys disabled in watch. The named receipt user has four read methods. The test verifies denial of the unrelated listwallets method. The cookie stays with the fixture. For Monero the owner fixture restores a wallet with the address and private view key only, closes the original RPC, moves just the rebuilt wallet into an isolated directory and opens that wallet for reading. On 0.18.5.5, repeating the test with `--restricted-rpc` on this wallet returned error -7 for both refresh and get_transfers. It could not check pool and confirmed payments that way. The incoming-only RPC therefore uses the normal API. Neither the observer nor Market receives the view key from the fixture.
 
-Keep demo data disposable. Remove saved practice wallet settings before any change of environment.
+These process interfaces limit what ordinary Market requests can do. This rehearsal uses a single OS account and test-only loopback RPC. It does not sandbox a compromised local account, protect a wallet API exposed by its operator or attest that a manually selected Monero wallet lacks spending keys. An administrator could replace the reader or point it at a lying daemon. No shared machines, live money or external access.
 
 ## Sol test adapter
 

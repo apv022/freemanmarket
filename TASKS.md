@@ -16,3 +16,4 @@
 - [x] Paired Sol conversations and live updates. Three real Sol processes including a designated Anchor and an offline companion. Browser opens the remaining curator's link and requests an item while companion and other curator are down. Loopback only.
 - [x] Companion request queue, offline catch-up, order chat, stale and unauthorized action rejection with real Sol. Two consecutive paired browser runs passed.
 - [x] Device orders view with mobile accept, connection state, private chat and expired or declined requests. Guest form warns about linked devices.
+- [x] Removed wallet logins and RPC paths from Market. Private address-scoped receipt reader. Tested Core watch-only descriptor, method restrictions, fresh Monero incoming-only recovery and both regtests. Manual Core script exercised. The shared test account is not a production isolation boundary.

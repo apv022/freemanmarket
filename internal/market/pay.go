@@ -51,11 +51,8 @@ type PayConfig struct {
 
 // Verifier describes an optional read-only check against the seller's own wallet or node.
 type Verifier struct {
-	Kind       string `json:"kind"` // none, bitcoind, monero-wallet-rpc
-	URL        string `json:"url,omitempty"`
-	User       string `json:"user,omitempty"`
-	Password   string `json:"password,omitempty"`
-	CookieFile string `json:"cookie_file,omitempty"`
+	Kind   string `json:"kind"`
+	Socket string `json:"socket,omitempty"`
 }
 
 // Payment request states. Only the seller's side moves a request to seen, confirmed or

@@ -1,15 +1,15 @@
 package market
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -21,20 +21,6 @@ type match struct {
 	Confs  int
 }
 
-// findMatches asks the seller's own wallet or node, read-only, for incoming payments to the
-// request's address with its exact amount. It never sends anything.
-func findMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, error) {
-	switch v.Kind {
-	case "bitcoind":
-		return btcMatches(ctx, v, p)
-	case "monero-wallet-rpc":
-		return xmrMatches(ctx, v, p)
-	case "", "none":
-		return nil, 0, errNoVerifier
-	}
-	return nil, 0, errors.New("unknown verifier")
-}
-
 var errNoVerifier = errors.New("no wallet check set up; confirm receipt by hand")
 
 func localRPC(raw string) bool {
@@ -42,114 +28,45 @@ func localRPC(raw string) bool {
 	return err == nil && u.Scheme == "http" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost")
 }
 
-func rpcPost(ctx context.Context, url, user, pass string, req any, out any) error {
-	if !localRPC(url) {
-		return errors.New("wallet must be on this machine")
-	}
-	body, _ := json.Marshal(req)
-	r, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	r.Header.Set("Content-Type", "application/json")
-	if user != "" || pass != "" {
-		r.SetBasicAuth(user, pass)
-	}
-	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 30 * time.Second}).Do(r)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if resp.StatusCode == 401 {
-		return errors.New("wallet RPC refused the login")
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	if err := dec.Decode(out); err != nil {
-		return fmt.Errorf("wallet RPC answered %d", resp.StatusCode)
-	}
-	return nil
+func receiptPath(path string) bool {
+	return filepath.IsAbs(path) && strings.HasSuffix(path, ".fm-receipts.sock") && filepath.Clean(path) == path
 }
-
-func btcMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, error) {
-	user, pass := v.User, v.Password
-	if v.CookieFile != "" {
-		b, err := os.ReadFile(v.CookieFile)
-		if err != nil {
-			return nil, 0, fmt.Errorf("cookie file: %w", err)
-		}
-		user, pass, _ = strings.Cut(strings.TrimSpace(string(b)), ":")
+func findMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, error) {
+	if v.Kind != "receipts" || !receiptPath(v.Socket) || p.Network != "regtest" {
+		return nil, 0, errNoVerifier
 	}
-	var resp struct {
-		Result []struct {
-			Address       string      `json:"address"`
-			Category      string      `json:"category"`
-			Amount        json.Number `json:"amount"`
-			Confirmations int         `json:"confirmations"`
-			TxID          string      `json:"txid"`
-			Vout          int         `json:"vout"`
-			Time          int64       `json:"time"`
-		} `json:"result"`
-		Error *struct {
-			Message string `json:"message"`
-		} `json:"error"`
+	invalid := errors.New("check the local receipt reader, currency and address")
+	info, err := os.Lstat(v.Socket)
+	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm()&0077 != 0 {
+		return nil, 0, invalid
 	}
-	err := rpcPost(ctx, v.URL, user, pass, map[string]any{"jsonrpc": "1.0", "id": "fm", "method": "listtransactions", "params": []any{"*", 1000, 0, true}}, &resp)
+	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", v.Socket)
+	}}
+	client := http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r, _ := http.NewRequestWithContext(ctx, "GET", "http://localhost/receipts", nil)
+	res, err := client.Do(r)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, invalid
 	}
-	if resp.Error != nil {
-		return nil, 0, errors.New("bitcoind: " + resp.Error.Message)
+	defer res.Body.Close()
+	var batch struct {
+		Network, Currency, Address string
+		Matches                    []match
+		Checked                    int64
 	}
-	if p.Amount == 0 && len(resp.Result) >= 1000 {
-		return nil, 0, errors.New("wallet history incomplete")
+	d := json.NewDecoder(io.LimitReader(res.Body, 2<<20))
+	d.DisallowUnknownFields()
+	if res.StatusCode != 200 || d.Decode(&batch) != nil || d.Decode(&struct{}{}) != io.EOF || batch.Network != "regtest" || batch.Currency != p.Currency || batch.Address != p.Address || time.Now().Unix()-batch.Checked > 10 || batch.Checked > time.Now().Unix()+1 {
+		return nil, 0, invalid
 	}
 	var out []match
-	for _, t := range resp.Result {
-		if t.Category != "receive" || t.Address != p.Address {
-			continue
+	for _, m := range batch.Matches {
+		if m.ID == "" || len(m.ID) > 90 || m.Amount == 0 {
+			return nil, 0, invalid
 		}
-		amt, err := ParseAmount(t.Amount.String(), 8)
-		if err != nil || (p.Amount != 0 && amt != p.Amount) {
-			continue
-		}
-		out = append(out, match{Amount: amt, ID: fmt.Sprintf("%s:%d", t.TxID, t.Vout), Confs: t.Confirmations})
-	}
-	return out, 0, nil
-}
-
-func xmrMatches(ctx context.Context, v Verifier, p *Payment) ([]match, uint64, error) {
-	type tr struct {
-		TxID          string `json:"txid"`
-		Amount        uint64 `json:"amount"`
-		Address       string `json:"address"`
-		Confirmations int    `json:"confirmations"`
-	}
-	var refresh struct{ Error any }
-	if err := rpcPost(ctx, strings.TrimRight(v.URL, "/")+"/json_rpc", v.User, v.Password, map[string]any{"jsonrpc": "2.0", "id": "0", "method": "refresh"}, &refresh); err != nil || refresh.Error != nil {
-		return nil, 0, errors.New("wallet refresh failed")
-	}
-	var resp struct {
-		Result struct {
-			In   []tr `json:"in"`
-			Pool []tr `json:"pool"`
-		} `json:"result"`
-		Error *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	err := rpcPost(ctx, strings.TrimRight(v.URL, "/")+"/json_rpc", v.User, v.Password, map[string]any{"jsonrpc": "2.0", "id": "0", "method": "get_transfers", "params": map[string]any{"in": true, "pool": true, "all_accounts": true}}, &resp)
-	if err != nil {
-		return nil, 0, err
-	}
-	if resp.Error != nil {
-		return nil, 0, errors.New("monero-wallet-rpc: " + resp.Error.Message)
-	}
-	var out []match
-	for _, t := range append(resp.Result.In, resp.Result.Pool...) {
-		if t.Address == p.Address && (p.Amount == 0 || t.Amount == p.Amount) {
-			out = append(out, match{Amount: t.Amount, ID: t.TxID, Confs: t.Confirmations})
+		if p.Amount == 0 || m.Amount == p.Amount {
+			out = append(out, m)
 		}
 	}
 	return out, 0, nil

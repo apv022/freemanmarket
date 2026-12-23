@@ -34,6 +34,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "build failed: %v\n%s", err, out)
 		os.Exit(1)
 	}
+	out, err = exec.Command("go", "build", "-o", binPath+"-receipts", "../cmd/receipts").CombinedOutput()
+	if err != nil {
+		panic(string(out))
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

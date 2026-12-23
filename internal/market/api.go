@@ -590,9 +590,6 @@ func redact(c *PayConfig) *PayConfig {
 		return &PayConfig{MinConf: 1, Verifier: Verifier{Kind: "none"}}
 	}
 	cp := *c
-	if cp.Verifier.Password != "" {
-		cp.Verifier.Password = "********"
-	}
 	return &cp
 }
 
@@ -640,24 +637,14 @@ func (n *Node) SetPayConfig(cur string, in PayConfig) error {
 	switch in.Verifier.Kind {
 	case "", "none":
 		in.Verifier = Verifier{Kind: "none"}
-	case "bitcoind":
-		if cur != "btc" {
-			return errors.New("bitcoind checks only Bitcoin")
-		}
-	case "monero-wallet-rpc":
-		if cur != "xmr" {
-			return errors.New("monero-wallet-rpc checks only Monero")
+	case "receipts":
+		if in.Network != "regtest" || !receiptPath(in.Verifier.Socket) {
+			return errors.New("choose regtest and the private receipt socket path from the seller guide")
 		}
 	default:
-		return errors.New("unknown wallet check")
-	}
-	if u := in.Verifier.URL; u != "" && !localRPC(u) {
-		return errors.New("wallet checks talk to your own machine only (http://127.0.0.1:…)")
+		return errors.New("use the local receipt reader without wallet credentials")
 	}
 	return n.store.Do(func(st *State) (bool, error) {
-		if old := st.Settings.Pay[cur]; old != nil && in.Verifier.Password == "********" {
-			in.Verifier.Password = old.Verifier.Password
-		}
 		if !in.Enabled {
 			for _, o := range st.Own {
 				if contains(o.Body.Accepts, cur) && o.Body.Status != StatusArchived {

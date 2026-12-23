@@ -218,10 +218,11 @@ func startDaemon(t *testing.T, logPath, name string, args ...string) *exec.Cmd {
 // ---- Bitcoin Core regtest ----
 
 type btcNet struct {
-	process   *exec.Cmd
-	bin, dir  string
-	port      int
-	shop, buy string
+	process      *exec.Cmd
+	auth, socket string
+	bin, dir     string
+	port         int
+	shop, buy    string
 }
 
 func (b *btcNet) cli(t *testing.T, args ...string) string {
@@ -231,10 +232,37 @@ func (b *btcNet) cli(t *testing.T, args ...string) string {
 
 func startBTC(t *testing.T, bin string) wallet {
 	b := &btcNet{bin: bin, dir: t.TempDir(), port: freePort(t)}
+	var auth struct{ Password, RPCAUTH string }
+	raw := run(t, "python3", filepath.Join(bin, "../share/rpcauth/rpcauth.py"), "-j", "receipts")
+	if json.Unmarshal([]byte(raw), &auth) != nil || auth.Password == "" {
+		t.Fatal("generate practice user")
+	}
+	b.auth = auth.RPCAUTH
+	password := filepath.Join(b.dir, "reader")
+	if err := os.WriteFile(password, []byte(auth.Password), 0600); err != nil {
+		t.Fatal(err)
+	}
 	b.start(t)
 	b.cli(t, "createwallet", "shop")
 	b.cli(t, "createwallet", "buyer")
 	b.shop = b.cli(t, "-rpcwallet=shop", "getnewaddress")
+	b.cli(t, "createwallet", "watch", "true", "true")
+	var desc struct{ Descriptor string }
+	if json.Unmarshal([]byte(b.cli(t, "getdescriptorinfo", "addr("+b.shop+")")), &desc) != nil {
+		t.Fatal("address descriptor")
+	}
+	if !strings.Contains(b.cli(t, "-rpcwallet=watch", "importdescriptors", fmt.Sprintf(`[{"desc":"%s","timestamp":0}]`, desc.Descriptor)), `"success": true`) {
+		t.Fatal("watch import")
+	}
+	// A harmless request outside the four-method allowlist must fail.
+	denied, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d", b.port), strings.NewReader(`{"jsonrpc":"1.0","id":"probe","method":"listwallets","params":[]}`))
+	denied.SetBasicAuth("receipts", auth.Password)
+	response, err := http.DefaultClient.Do(denied)
+	if err != nil || response.StatusCode != 403 {
+		t.Fatal("Core receipt credential is not restricted")
+	}
+	response.Body.Close()
+	b.socket = startReader(t, "btc", b.port, b.shop, "-password-file", password)
 	b.buy = b.cli(t, "-rpcwallet=buyer", "getnewaddress")
 	b.cli(t, "generatetoaddress", "101", b.buy)
 	return b
@@ -242,7 +270,7 @@ func startBTC(t *testing.T, bin string) wallet {
 
 func (b *btcNet) config() map[string]any {
 	return map[string]any{"enabled": true, "network": "regtest", "address": b.shop, "min_conf": 3,
-		"verifier": map[string]any{"kind": "bitcoind", "url": fmt.Sprintf("http://127.0.0.1:%d/wallet/shop", b.port), "cookie_file": filepath.Join(b.dir, "regtest", ".cookie")}}
+		"verifier": map[string]any{"kind": "receipts", "socket": b.socket}}
 }
 func (b *btcNet) pay(t *testing.T, addr, amount string) {
 	b.cli(t, "-rpcwallet=buyer", "sendtoaddress", addr, amount)
@@ -252,6 +280,7 @@ func (b *btcNet) mine(t *testing.T, n int) { b.cli(t, "generatetoaddress", fmt.S
 // ---- Monero regtest ----
 
 type xmrNet struct {
+	socket                  string
 	daemon, shopRPC, buyRPC int
 	shop, buy               string
 }
@@ -286,14 +315,18 @@ func startXMR(t *testing.T, bin string) wallet {
 		}
 		return err == nil
 	})
+	var setup *exec.Cmd
 	for _, w := range []struct {
 		port int
 		name string
 	}{{x.shopRPC, "shop"}, {x.buyRPC, "buyer"}} {
 		wd := filepath.Join(dir, w.name)
 		os.MkdirAll(wd, 0o700)
-		startDaemon(t, filepath.Join(dir, w.name+".log"), filepath.Join(bin, "monero-wallet-rpc"), fmt.Sprintf("--daemon-address=127.0.0.1:%d", x.daemon), "--trusted-daemon",
+		walletProcess := startDaemon(t, filepath.Join(dir, w.name+".log"), filepath.Join(bin, "monero-wallet-rpc"), fmt.Sprintf("--daemon-address=127.0.0.1:%d", x.daemon), "--trusted-daemon",
 			"--allow-mismatched-daemon-version", fmt.Sprintf("--rpc-bind-port=%d", w.port), "--disable-rpc-login", "--wallet-dir", wd, "--non-interactive")
+		if w.name == "shop" {
+			setup = walletProcess
+		}
 		Eventually(t, "wallet rpc up", func() bool {
 			resp, err := http.Post(fmt.Sprintf("http://127.0.0.1:%d/json_rpc", w.port), "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":"0","method":"get_version"}`))
 			if err == nil {
@@ -304,6 +337,40 @@ func startXMR(t *testing.T, bin string) wallet {
 		xmrCall(t, w.port, "/json_rpc", "create_wallet", map[string]any{"filename": w.name, "language": "English", "password": ""})
 	}
 	x.shop = xmrCall(t, x.shopRPC, "/json_rpc", "get_address", map[string]any{"account_index": 0})["address"].(string)
+	// Reconstruct an incoming-only wallet under a new, private directory.
+	rpc := func(method string, params any) map[string]any {
+		return xmrCall(t, x.shopRPC, "/json_rpc", method, params)
+	}
+	view := rpc("query_key", map[string]string{"key_type": "view_key"})["key"]
+	rpc("close_wallet", map[string]any{})
+	rpc("generate_from_keys", map[string]any{"filename": "watch", "address": x.shop, "viewkey": view, "restore_height": 0, "password": ""})
+	if rpc("get_address", map[string]any{})["address"] != x.shop {
+		t.Fatal("wrong view wallet")
+	}
+	rpc("close_wallet", map[string]any{})
+	setup.Process.Signal(os.Interrupt)
+	if err := setup.Wait(); err != nil {
+		t.Fatal("stopping disposable setup wallet", err)
+	}
+	isolated := filepath.Join(dir, "incoming-only")
+	if err := os.Mkdir(isolated, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"watch", "watch.keys"} {
+		if err := os.Rename(filepath.Join(dir, "shop", name), filepath.Join(isolated, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	watch := freePort(t)
+	startDaemon(t, filepath.Join(dir, "watch.log"), filepath.Join(bin, "monero-wallet-rpc"), fmt.Sprintf("--daemon-address=127.0.0.1:%d", x.daemon), "--trusted-daemon", "--allow-mismatched-daemon-version", fmt.Sprintf("--rpc-bind-port=%d", watch), "--disable-rpc-login", "--wallet-file", filepath.Join(isolated, "watch"), "--password", "", "--non-interactive")
+	Eventually(t, "incoming-only observer", func() bool {
+		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d", watch))
+		if err == nil {
+			resp.Body.Close()
+		}
+		return err == nil
+	})
+	x.socket = startReader(t, "xmr", watch, x.shop, "-daemon", fmt.Sprint(x.daemon))
 	x.buy = xmrCall(t, x.buyRPC, "/json_rpc", "get_address", map[string]any{"account_index": 0})["address"].(string)
 	x.mine(t, 300) // coinbase unlocks after 60 blocks; extra outputs give the ring decoys
 	return x
@@ -311,7 +378,7 @@ func startXMR(t *testing.T, bin string) wallet {
 
 func (x *xmrNet) config() map[string]any {
 	return map[string]any{"enabled": true, "network": "regtest", "address": x.shop, "min_conf": 3,
-		"verifier": map[string]any{"kind": "monero-wallet-rpc", "url": fmt.Sprintf("http://127.0.0.1:%d", x.shopRPC)}}
+		"verifier": map[string]any{"kind": "receipts", "socket": x.socket}}
 }
 func (x *xmrNet) pay(t *testing.T, addr, amount string) {
 	xmrCall(t, x.buyRPC, "/json_rpc", "refresh", map[string]any{})
@@ -329,9 +396,22 @@ func (x *xmrNet) mine(t *testing.T, n int) {
 
 func (b *btcNet) start(t *testing.T) {
 	bin := b.bin
-	b.process = startDaemon(t, filepath.Join(b.dir, "log"), filepath.Join(bin, "bitcoind"), "-regtest", "-datadir="+b.dir, fmt.Sprintf("-rpcport=%d", b.port), "-listen=0", "-server", "-fallbackfee=0.0002", "-txindex=0")
+	b.process = startDaemon(t, filepath.Join(b.dir, "log"), filepath.Join(bin, "bitcoind"), "-regtest", "-datadir="+b.dir, fmt.Sprintf("-rpcport=%d", b.port), "-listen=0", "-server", "-fallbackfee=0.0002", "-txindex=0", "-rpcauth="+b.auth, "-rpcwhitelistdefault=0", "-rpcwhitelist=receipts:getblockchaininfo,getaddressinfo,getwalletinfo,listtransactions")
 	Eventually(t, "bitcoind up", func() bool {
 		_, err := exec.Command(filepath.Join(bin, "bitcoin-cli"), "-regtest", "-datadir="+b.dir, fmt.Sprintf("-rpcport=%d", b.port), "getblockcount").Output()
 		return err == nil
 	})
+}
+
+func startReader(t *testing.T, currency string, port int, address string, extra ...string) string {
+	dir, err := os.MkdirTemp("", "fm-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "shop.fm-receipts.sock")
+	args := []string{"-currency", currency, "-port", fmt.Sprint(port), "-address", address, "-socket", socket}
+	startDaemon(t, filepath.Join(dir, "receipts.log"), binPath+"-receipts", append(args, extra...)...)
+	Eventually(t, "receipt socket", func() bool { _, err := os.Stat(socket); return err == nil })
+	return socket
 }

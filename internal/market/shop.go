@@ -454,7 +454,7 @@ func (n *Node) hold(s *State, o *Order, status string) error {
 
 func (n *Node) observe(r *http.Request, c change, prev *Invoice, cfg *PayConfig) (*Invoice, error) {
 	cur := Currencies[c.Currency]
-	if cur == nil || cfg == nil || !cfg.Enabled || cfg.Network != "regtest" || !localRPC(cfg.Verifier.URL) {
+	if cur == nil || cfg == nil || !cfg.Enabled || cfg.Network != "regtest" || cfg.Verifier.Kind != "receipts" {
 		return nil, errors.New("set up a local practice wallet in Payments first")
 	}
 	var p Invoice
@@ -470,7 +470,7 @@ func (n *Node) observe(r *http.Request, c change, prev *Invoice, cfg *PayConfig)
 	if err != nil || amount == 0 || len(p.Amount) > 30 || ValidateAddress(c.Currency, "regtest", p.Address) != nil {
 		return nil, errors.New("check amount and receiving address")
 	}
-	ms, _, err := findMatches(r.Context(), cfg.Verifier, &Payment{Address: p.Address})
+	ms, _, err := findMatches(r.Context(), cfg.Verifier, &Payment{Address: p.Address, Currency: p.Currency, Network: "regtest"})
 	if err != nil {
 		return nil, errors.New("cannot check wallet, reconnect and retry before exchanging anything")
 	}

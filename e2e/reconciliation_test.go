@@ -26,17 +26,6 @@ func TestReconciliation(t *testing.T) {
 				w = startBTC(t, bitcoin)
 			} else {
 				x := startXMR(t, monero).(*xmrNet)
-				// This local disposable fixture replaces the seller wallet with an
-				// incoming-only wallet. No secret goes to the market process.
-				rpc := func(method string, params any) map[string]any {
-					return xmrCall(t, x.shopRPC, "/json_rpc", method, params)
-				}
-				view := rpc("query_key", map[string]string{"key_type": "view_key"})["key"]
-				rpc("close_wallet", map[string]any{})
-				rpc("generate_from_keys", map[string]any{"filename": "watch", "address": x.shop, "viewkey": view, "restore_height": 0, "password": ""})
-				if rpc("get_address", map[string]any{})["address"] != x.shop {
-					t.Fatal("wrong restored wallet")
-				}
 				w = x
 			}
 			cfg := w.config()

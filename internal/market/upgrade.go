@@ -8,6 +8,10 @@ func (n *Node) upgrade() error {
 	return n.store.Do(func(s *State) (bool, error) {
 		changed := false
 		for c := range s.Settings.Pay {
+			if p := s.Settings.Pay[c]; p != nil && p.Verifier.Kind != "receipts" && p.Verifier.Kind != "none" {
+				p.Verifier = Verifier{Kind: "none"}
+				changed = true
+			}
 			if Currencies[c] == nil {
 				delete(s.Settings.Pay, c)
 				changed = true
