@@ -1,0 +1,192 @@
+// Identity & Account view:
+// Simplest first:
+//  1. Browse/Buy: no sign-in needed (silent per-seller ephemeral key)
+//  2. New seller: "Pick a name" -> local encrypted vault + NIP-49 backup/restore
+//  3. Existing Nostr user: NIP-07, NIP-46 (bunker:// & nostrconnect://), nsec (last choice), npub (strictly view-only)
+//  + Multiple identities switcher
+import { el, clear, copyText, showToast, trustedSvg } from '../dom.js';
+import { t } from '../../i18n/en.js';
+import { SIGNER_TYPES, buildNostrConnectSession } from '../../domain/identity.js';
+import { renderQrSvg } from '../../core/qr.js';
+
+export function renderIdentityView(container, app) {
+  let nostrConnectSession = null;
+  let exportedBackup = '';
+
+  function render() {
+    clear(container);
+    const active = app.identity.getActiveRecord();
+
+    container.append(
+      el('h1', {}, t('identity.title')),
+      el('p', { class: 'note' }, t('identity.browseNote'))
+    );
+
+    // Current active identities switcher
+    if (app.identity.identities.length) {
+      const list = el('div', { class: 'stack' });
+      for (const rec of app.identity.identities) {
+        const isCur = active && active.id === rec.id;
+        list.appendChild(el('div', { class: 'row between', style: 'border-top:1px solid var(--line);padding-top:10px' },
+          el('div', {},
+            el('strong', {}, rec.name),
+            ' ',
+            rec.type === SIGNER_TYPES.VIEW_ONLY
+              ? el('span', { class: 'pill warn', dataset: { testid: 'view-only-badge' } }, t('identity.viewOnlyBadge'))
+              : el('span', { class: 'pill' }, rec.type),
+            el('div', { class: 'small muted mono' }, `${rec.npub.slice(0, 22)}…`)
+          ),
+          isCur
+            ? el('span', { class: 'pill ok' }, 'Active')
+            : el('button', {
+              type: 'button', class: 'small',
+              onClick: async () => {
+                await app.identity.switchActive(rec.id);
+                app.restartDmSubscription();
+                showToast(`Switched to ${rec.name}`);
+                render();
+              },
+            }, 'Use')
+        ));
+      }
+      container.appendChild(el('section', { class: 'panel stack' },
+        el('h2', {}, t('identity.identitiesTitle')),
+        list
+      ));
+    }
+
+    // NIP-49 Encrypted Backup for local accounts
+    if (active && active.type === SIGNER_TYPES.LOCAL) {
+      const passIn = el('input', { type: 'password', placeholder: 'Strong backup passphrase', dataset: { testid: 'backup-pass-input' } });
+      container.appendChild(el('section', { class: 'panel stack' },
+        el('h2', {}, t('identity.backupTitle')),
+        el('p', { class: 'small muted' }, t('sell.backupPromptBody')),
+        el('label', {}, t('identity.backupPassLabel'), passIn),
+        el('button', {
+          type: 'button', class: 'primary', dataset: { testid: 'export-backup-btn' },
+          onClick: async () => {
+            try {
+              exportedBackup = await app.identity.exportNip49Backup(passIn.value);
+              showToast('Encrypted ncryptsec backup ready.');
+              render();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }, t('identity.exportBackupBtn')),
+        exportedBackup
+          ? el('div', { class: 'note ok stack', dataset: { testid: 'exported-ncryptsec' } },
+            el('code', { class: 'mono small' }, exportedBackup),
+            el('button', { type: 'button', class: 'small', onClick: () => copyText(exportedBackup) }, 'Copy ncryptsec')
+          )
+          : null,
+        el('p', { class: 'small muted' }, t('identity.storageHonesty'))
+      ));
+    }
+
+    // Path 2: New seller ("Pick a name")
+    const nameIn = el('input', { type: 'text', placeholder: t('identity.pickNamePlaceholder'), maxlength: '60', dataset: { testid: 'new-seller-name' } });
+    const newPanel = el('form', {
+      class: 'panel stack',
+      onSubmit: async (e) => {
+        e.preventDefault();
+        try {
+          const rec = await app.identity.createNewSeller(nameIn.value);
+          await app.publishProfile({ name: rec.name });
+          app.restartDmSubscription();
+          showToast(`Account created: ${rec.name}`);
+          render();
+        } catch (err) { showToast(err.message, true); }
+      },
+    },
+      el('h2', {}, app.identity.identities.length ? t('identity.addSeparateBtn') : t('identity.newSellerTitle')),
+      el('label', {}, t('identity.pickNameLabel'), nameIn),
+      el('button', { type: 'submit', class: 'primary', dataset: { testid: 'create-seller-btn' } }, t('identity.createAccountBtn'))
+    );
+
+    // Path 3: Already on Nostr (NIP-07, NIP-46, nsec/ncryptsec, view-only npub)
+    const bunkerIn = el('input', { type: 'text', placeholder: 'bunker://<pubkey>?relay=wss://…', dataset: { testid: 'bunker-input' } });
+    const secIn = el('input', { type: 'password', placeholder: 'nsec1… or ncryptsec1…', dataset: { testid: 'nsec-input' } });
+    const secPassIn = el('input', { type: 'password', placeholder: 'Passphrase (for ncryptsec backup)', dataset: { testid: 'nsec-pass-input' } });
+    const npubIn = el('input', { type: 'text', placeholder: 'npub1…', dataset: { testid: 'npub-input' } });
+
+    const existingPanel = el('section', { class: 'panel stack' },
+      el('h2', {}, t('identity.existingTitle')),
+      el('div', { class: 'actions' },
+        el('button', {
+          type: 'button', class: 'primary', dataset: { testid: 'nip07-btn' },
+          onClick: async () => {
+            try {
+              const rec = await app.identity.connectNip07();
+              app.restartDmSubscription();
+              showToast(`Connected NIP-07: ${rec.npub.slice(0, 14)}…`);
+              render();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }, t('identity.nip07Btn')),
+        el('button', {
+          type: 'button',
+          onClick: () => {
+            nostrConnectSession = buildNostrConnectSession({ relays: app.settings.relays, url: location.origin });
+            render();
+          },
+        }, t('identity.nip46GenerateBtn'))
+      ),
+      nostrConnectSession
+        ? el('div', { class: 'qr-stage' },
+          el('div', { class: 'qr-box' }, trustedSvg(renderQrSvg(nostrConnectSession.uri, { label: 'Nostr Connect QR' }))),
+          el('a', { class: 'btn small', href: nostrConnectSession.uri }, 'Open signer app'),
+          el('button', { type: 'button', class: 'small', onClick: () => copyText(nostrConnectSession.uri) }, 'Copy nostrconnect:// link')
+        )
+        : null,
+      el('label', {}, t('identity.nip46Label'), bunkerIn),
+      el('button', {
+        type: 'button',
+        onClick: async () => {
+          try {
+            const rec = await app.identity.connectNip46Bunker(bunkerIn.value, app.pool);
+            app.restartDmSubscription();
+            showToast(`Connected remote signer: ${rec.npub.slice(0, 14)}…`);
+            render();
+          } catch (err) { showToast(err.message, true); }
+        },
+      }, t('identity.nip46ConnectBtn')),
+
+      el('details', { class: 'disclosure' },
+        el('summary', {}, 'Restore ncryptsec backup or paste nsec (last choice)'),
+        el('p', { class: 'note warn' }, t('identity.nsecWarning')),
+        el('label', {}, t('identity.nsecLabel'), secIn),
+        el('label', {}, t('identity.nsecPasswordLabel'), secPassIn),
+        el('button', {
+          type: 'button', dataset: { testid: 'import-secret-btn' },
+          onClick: async () => {
+            try {
+              const rec = await app.identity.importSecret(secIn.value, { backupPassword: secPassIn.value });
+              app.restartDmSubscription();
+              showToast(`Restored account ${rec.npub.slice(0, 14)}…`);
+              render();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }, t('identity.importKeyBtn'))
+      ),
+
+      el('details', { class: 'disclosure' },
+        el('summary', {}, 'Browse a profile with npub (view-only)'),
+        el('label', {}, t('identity.npubLabel'), npubIn),
+        el('button', {
+          type: 'button', dataset: { testid: 'open-npub-btn' },
+          onClick: async () => {
+            try {
+              await app.identity.openViewOnly(npubIn.value);
+              showToast('Opened view-only profile (cannot sign or sell).');
+              render();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }, t('identity.npubBtn'))
+      )
+    );
+
+    container.append(newPanel, existingPanel);
+  }
+
+  render();
+  return () => {};
+}

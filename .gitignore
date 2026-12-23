@@ -3,3 +3,6 @@
 *.test
 /e2e/ui/node_modules/
 /e2e/ui/shots/
+/app/node_modules/
+/app/dist/
+

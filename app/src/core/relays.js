@@ -1,0 +1,543 @@
+// Multi-relay Nostr WebSocket pool with failover, signature verification, deduplication,
+// addressable newest-version resolution, NIP-09 deletion handling, NIP-40 expiry,
+// NIP-42 AUTH, and client-side flood/rate limits.
+import { verifyEvent, validateEvent, randomHex } from './crypto.js';
+import { logInfo, logWarn } from './log.js';
+
+export const DEFAULT_RELAYS = [
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://relay.snort.social',
+];
+
+const MAX_EVENT_BYTES = 128 * 1024;
+const MAX_EVENTS_PER_SEC_PER_RELAY = 60;
+const MAX_FUTURE_SKEW_SEC = 15 * 60; // Reject events dated >15 min in the future
+
+export function normalizeRelayUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  try {
+    const u = new URL(s);
+    const isLocal = u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]';
+    if (u.protocol !== 'wss:' && !(u.protocol === 'ws:' && isLocal)) return null;
+    if (u.username || u.password) return null;
+    return u.toString().replace(/\/$/, '');
+  } catch {
+    return null;
+  }
+}
+
+export function isEventExpired(ev, nowSec = Math.floor(Date.now() / 1000)) {
+  if (!ev || !Array.isArray(ev.tags)) return false;
+  for (const tag of ev.tags) {
+    if (Array.isArray(tag) && tag[0] === 'expiration' && tag[1]) {
+      const exp = Number(tag[1]);
+      if (Number.isFinite(exp) && exp > 0 && nowSec >= exp) return true;
+    }
+  }
+  return false;
+}
+
+export function getAddressableKey(ev) {
+  if (!ev) return null;
+  if (ev.kind === 0 || ev.kind === 3 || (ev.kind >= 10000 && ev.kind < 20000)) {
+    return `${ev.kind}:${ev.pubkey}:`;
+  }
+  if (ev.kind >= 30000 && ev.kind < 40000) {
+    const dTag = (ev.tags || []).find((t) => Array.isArray(t) && t[0] === 'd');
+    const dVal = dTag ? String(dTag[1] ?? '') : '';
+    return `${ev.kind}:${ev.pubkey}:${dVal}`;
+  }
+  return null;
+}
+
+/**
+ * Pure verified event reducer: deduplicates, verifies BIP-340 signature, filters expired
+ * events, tracks NIP-09 deletions (checking author === target author), and retains only
+ * the newest valid version for replaceable/addressable events (tie-break lowest id per NIP-01).
+ */
+export class VerifiedEventStore {
+  constructor() {
+    this.byId = new Map();
+    this.addressable = new Map(); // coord -> event
+    this.deletedIds = new Map();  // eventId -> authorPubkey
+    this.deletedCoords = new Map(); // coord -> { pubkey, created_at }
+    this.rejected = { badSig: 0, expired: 0, future: 0, oversized: 0, flood: 0, deleted: 0 };
+  }
+
+  accept(ev, nowSec = Math.floor(Date.now() / 1000)) {
+    if (!ev || typeof ev !== 'object') return { ok: false, reason: 'malformed' };
+    const rawLen = JSON.stringify(ev).length;
+    if (rawLen > MAX_EVENT_BYTES) {
+      this.rejected.oversized++;
+      return { ok: false, reason: 'oversized' };
+    }
+    if (!validateEvent(ev) || !verifyEvent(ev)) {
+      this.rejected.badSig++;
+      return { ok: false, reason: 'bad_signature' };
+    }
+    if (ev.created_at > nowSec + MAX_FUTURE_SKEW_SEC) {
+      this.rejected.future++;
+      return { ok: false, reason: 'future_timestamp' };
+    }
+    if (isEventExpired(ev, nowSec)) {
+      this.rejected.expired++;
+      return { ok: false, reason: 'expired' };
+    }
+    if (this.byId.has(ev.id)) {
+      return { ok: false, reason: 'duplicate' };
+    }
+
+    // NIP-09 deletion request handling
+    if (ev.kind === 5) {
+      this.byId.set(ev.id, ev);
+      for (const tag of ev.tags || []) {
+        if (tag[0] === 'e' && tag[1]) {
+          this.deletedIds.set(tag[1], ev.pubkey);
+          const existing = this.byId.get(tag[1]);
+          if (existing && existing.pubkey === ev.pubkey) {
+            this.byId.delete(tag[1]);
+            const coord = getAddressableKey(existing);
+            if (coord && this.addressable.get(coord)?.id === existing.id) {
+              this.addressable.delete(coord);
+            }
+          }
+        }
+        if (tag[0] === 'a' && tag[1]) {
+          const parts = String(tag[1]).split(':');
+          if (parts.length >= 3 && parts[1] === ev.pubkey) {
+            const prevDel = this.deletedCoords.get(tag[1]);
+            if (!prevDel || ev.created_at >= prevDel.created_at) {
+              this.deletedCoords.set(tag[1], { pubkey: ev.pubkey, created_at: ev.created_at });
+            }
+            const cur = this.addressable.get(tag[1]);
+            if (cur && cur.pubkey === ev.pubkey && cur.created_at <= ev.created_at) {
+              this.addressable.delete(tag[1]);
+            }
+          }
+        }
+      }
+      return { ok: true, event: ev, replaced: false };
+    }
+
+    // Check if already deleted by its own author
+    if (this.deletedIds.get(ev.id) === ev.pubkey) {
+      this.rejected.deleted++;
+      return { ok: false, reason: 'deleted' };
+    }
+    const coord = getAddressableKey(ev);
+    if (coord) {
+      const del = this.deletedCoords.get(coord);
+      if (del && del.pubkey === ev.pubkey && ev.created_at <= del.created_at) {
+        this.rejected.deleted++;
+        return { ok: false, reason: 'deleted' };
+      }
+      const prev = this.addressable.get(coord);
+      if (prev) {
+        const isOlder = ev.created_at < prev.created_at ||
+          (ev.created_at === prev.created_at && ev.id > prev.id);
+        if (isOlder) {
+          return { ok: false, reason: 'stale' };
+        }
+        this.addressable.set(coord, ev);
+        this.byId.set(ev.id, ev);
+        return { ok: true, event: ev, replaced: true, previous: prev };
+      }
+      this.addressable.set(coord, ev);
+    }
+
+    this.byId.set(ev.id, ev);
+    return { ok: true, event: ev, replaced: false };
+  }
+
+  getAddressable(kind, pubkey, d = '') {
+    return this.addressable.get(`${kind}:${pubkey}:${d}`) || null;
+  }
+
+  listByKind(kind) {
+    const out = [];
+    if (kind === 0 || kind === 3 || (kind >= 10000 && kind < 20000) || (kind >= 30000 && kind < 40000)) {
+      for (const ev of this.addressable.values()) {
+        if (ev.kind === kind && !isEventExpired(ev)) out.push(ev);
+      }
+    } else {
+      for (const ev of this.byId.values()) {
+        if (ev.kind === kind && !isEventExpired(ev)) out.push(ev);
+      }
+    }
+    return out.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1));
+  }
+}
+
+class RelayConnection {
+  constructor(url, pool) {
+    this.url = url;
+    this.pool = pool;
+    this.ws = null;
+    this.state = 'closed'; // connecting | open | closed
+    this.lastError = '';
+    this.latencyMs = null;
+    this.reconnectAttempts = 0;
+    this.reconnectTimer = null;
+    this.closedManually = false;
+    this.subs = new Map(); // subId -> { filters, onEvent, onEose }
+    this.pendingPublish = new Map(); // eventId -> { resolve, timer }
+    this.windowSec = 0;
+    this.windowCount = 0;
+  }
+
+  connect() {
+    if (this.closedManually) return;
+    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return;
+    this.state = 'connecting';
+    const started = Date.now();
+    try {
+      const WS = this.pool.WebSocketImpl || globalThis.WebSocket;
+      const ws = new WS(this.url);
+      this.ws = ws;
+      ws.onopen = () => {
+        this.state = 'open';
+        this.latencyMs = Date.now() - started;
+        this.lastError = '';
+        this.reconnectAttempts = 0;
+        logInfo('relay', `connected ${this.url}`);
+        // Replay all active subscriptions
+        for (const [subId, sub] of this.subs.entries()) {
+          this.sendRaw(['REQ', subId, ...sub.filters]);
+        }
+        this.pool.emitStatus();
+      };
+      ws.onmessage = (msg) => {
+        this.handleMessage(typeof msg.data === 'string' ? msg.data : String(msg.data));
+      };
+      ws.onerror = () => {
+        this.lastError = 'connection error';
+      };
+      ws.onclose = () => {
+        this.state = 'closed';
+        this.ws = null;
+        for (const [eid, p] of this.pendingPublish.entries()) {
+          clearTimeout(p.timer);
+          p.resolve({ relay: this.url, ok: false, message: 'disconnected' });
+          this.pendingPublish.delete(eid);
+        }
+        this.pool.emitStatus();
+        if (!this.closedManually) this.scheduleReconnect();
+      };
+    } catch (err) {
+      this.state = 'closed';
+      this.lastError = err?.message || 'failed to open';
+      this.pool.emitStatus();
+      if (!this.closedManually) this.scheduleReconnect();
+    }
+  }
+
+  scheduleReconnect() {
+    if (this.reconnectTimer || this.closedManually) return;
+    const delay = Math.min(15000, 500 * Math.pow(2, Math.min(this.reconnectAttempts, 5)));
+    this.reconnectAttempts++;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, delay);
+  }
+
+  sendRaw(arr) {
+    if (this.ws && this.ws.readyState === 1) {
+      try {
+        this.ws.send(JSON.stringify(arr));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  handleMessage(raw) {
+    if (raw.length > MAX_EVENT_BYTES + 2048) {
+      this.pool.store.rejected.oversized++;
+      return;
+    }
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+    if (!Array.isArray(msg) || msg.length < 2) return;
+
+    const [type, arg1, arg2, arg3] = msg;
+    if (type === 'EVENT' && typeof arg1 === 'string' && arg2 && typeof arg2 === 'object') {
+      const sec = Math.floor(Date.now() / 1000);
+      if (sec !== this.windowSec) {
+        this.windowSec = sec;
+        this.windowCount = 0;
+      }
+      this.windowCount++;
+      if (this.windowCount > this.pool.maxEventsPerSec) {
+        this.pool.store.rejected.flood++;
+        return;
+      }
+      const res = this.pool.store.accept(arg2);
+      const sub = this.subs.get(arg1);
+      if (res.ok && sub && sub.onEvent) {
+        sub.onEvent(res.event, this.url);
+      }
+    } else if (type === 'EOSE' && typeof arg1 === 'string') {
+      const sub = this.subs.get(arg1);
+      if (sub && sub.onEose) sub.onEose(this.url);
+    } else if (type === 'OK' && typeof arg1 === 'string') {
+      const p = this.pendingPublish.get(arg1);
+      if (p) {
+        clearTimeout(p.timer);
+        this.pendingPublish.delete(arg1);
+        p.resolve({ relay: this.url, ok: Boolean(arg2), message: String(arg3 || '') });
+      }
+    } else if (type === 'AUTH' && typeof arg1 === 'string' && this.pool.authSigner) {
+      // NIP-42 AUTH response
+      this.pool.authSigner({
+        kind: 22242,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [['relay', this.url], ['challenge', arg1]],
+        content: '',
+      }).then((signed) => {
+        if (signed) this.sendRaw(['AUTH', signed]);
+      }).catch(() => {});
+    } else if (type === 'NOTICE' && typeof arg1 === 'string') {
+      logWarn('relay-notice', `${this.url}: ${arg1.slice(0, 120)}`);
+    }
+  }
+
+  subscribe(subId, filters, onEvent, onEose) {
+    this.subs.set(subId, { filters, onEvent, onEose });
+    if (this.state === 'open') {
+      this.sendRaw(['REQ', subId, ...filters]);
+    } else {
+      this.connect();
+    }
+  }
+
+  unsubscribe(subId) {
+    this.subs.delete(subId);
+    if (this.state === 'open') this.sendRaw(['CLOSE', subId]);
+  }
+
+  publish(event, timeoutMs = 4500) {
+    return new Promise((resolve) => {
+      const finish = (res) => resolve(res);
+      const attemptSend = () => {
+        const timer = setTimeout(() => {
+          this.pendingPublish.delete(event.id);
+          finish({ relay: this.url, ok: false, message: 'timeout' });
+        }, timeoutMs);
+        this.pendingPublish.set(event.id, { resolve: finish, timer });
+        if (!this.sendRaw(['EVENT', event])) {
+          clearTimeout(timer);
+          this.pendingPublish.delete(event.id);
+          finish({ relay: this.url, ok: false, message: 'send failed' });
+        }
+      };
+      if (this.state === 'open') {
+        attemptSend();
+        return;
+      }
+      this.connect();
+      const waitStart = Date.now();
+      const poll = setInterval(() => {
+        if (this.state === 'open') {
+          clearInterval(poll);
+          attemptSend();
+        } else if (Date.now() - waitStart >= timeoutMs) {
+          clearInterval(poll);
+          finish({ relay: this.url, ok: false, message: 'connect timeout' });
+        }
+      }, 60);
+    });
+  }
+
+  close() {
+    this.closedManually = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    for (const [, p] of this.pendingPublish.entries()) {
+      clearTimeout(p.timer);
+      p.resolve({ relay: this.url, ok: false, message: 'closed' });
+    }
+    this.pendingPublish.clear();
+    if (this.ws) {
+      try { this.ws.close(); } catch { /* ignore */ }
+      this.ws = null;
+    }
+    this.state = 'closed';
+  }
+}
+
+export class RelayPool {
+  constructor({ relays = DEFAULT_RELAYS, WebSocketImpl = null, maxEventsPerSec = MAX_EVENTS_PER_SEC_PER_RELAY } = {}) {
+    this.WebSocketImpl = WebSocketImpl;
+    this.maxEventsPerSec = maxEventsPerSec;
+    this.store = new VerifiedEventStore();
+    this.conns = new Map();
+    this.statusListeners = new Set();
+    this.authSigner = null;
+    this.setRelays(relays);
+  }
+
+  setAuthSigner(fn) {
+    this.authSigner = fn;
+  }
+
+  onStatus(fn) {
+    this.statusListeners.add(fn);
+    return () => this.statusListeners.delete(fn);
+  }
+
+  emitStatus() {
+    const list = this.getStatus();
+    for (const fn of this.statusListeners) {
+      try { fn(list); } catch { /* ignore */ }
+    }
+  }
+
+  getStatus() {
+    return [...this.conns.values()].map((c) => ({
+      url: c.url,
+      state: c.state,
+      latencyMs: c.latencyMs,
+      lastError: c.lastError,
+    }));
+  }
+
+  getRelays() {
+    return [...this.conns.keys()];
+  }
+
+  ensureRelay(rawUrl) {
+    const url = normalizeRelayUrl(rawUrl);
+    if (!url) return null;
+    if (!this.conns.has(url)) {
+      const conn = new RelayConnection(url, this);
+      this.conns.set(url, conn);
+    }
+    return this.conns.get(url);
+  }
+
+  setRelays(urls) {
+    const normalized = [...new Set((urls || []).map(normalizeRelayUrl).filter(Boolean))];
+    for (const [url, conn] of this.conns.entries()) {
+      if (!normalized.includes(url)) {
+        conn.close();
+        this.conns.delete(url);
+      }
+    }
+    for (const url of normalized) {
+      this.ensureRelay(url);
+    }
+    this.emitStatus();
+  }
+
+  reconnectAll() {
+    for (const conn of this.conns.values()) {
+      conn.closedManually = false;
+      if (conn.state !== 'open') conn.connect();
+    }
+  }
+
+  async publish(event, targetRelays = null, timeoutMs = 4500) {
+    if (!verifyEvent(event)) throw new Error('Refusing to publish unsigned or invalid event');
+    this.store.accept(event);
+    const urls = targetRelays && targetRelays.length
+      ? [...new Set(targetRelays.map(normalizeRelayUrl).filter(Boolean))]
+      : this.getRelays();
+    const conns = urls.map((u) => this.ensureRelay(u)).filter(Boolean);
+    const results = await Promise.all(conns.map((c) => c.publish(event, timeoutMs)));
+    const accepted = results.filter((r) => r.ok).length;
+    return { ok: accepted > 0, accepted, total: results.length, results };
+  }
+
+  subscribe(filters, { relays = null, onEvent = null, onEose = null } = {}) {
+    const subId = `fm_${randomHex(6)}`;
+    const filterList = Array.isArray(filters) ? filters : [filters];
+    const urls = relays && relays.length
+      ? [...new Set(relays.map(normalizeRelayUrl).filter(Boolean))]
+      : this.getRelays();
+    const conns = urls.map((u) => this.ensureRelay(u)).filter(Boolean);
+    const seenSub = new Set();
+    let eoseCount = 0;
+    const wrappedEvent = (ev, relayUrl) => {
+      if (seenSub.has(ev.id)) return;
+      seenSub.add(ev.id);
+      if (onEvent) onEvent(ev, relayUrl);
+    };
+    const wrappedEose = (relayUrl) => {
+      eoseCount++;
+      if (onEose) onEose(relayUrl, eoseCount >= conns.length);
+    };
+    for (const c of conns) {
+      c.subscribe(subId, filterList, wrappedEvent, wrappedEose);
+    }
+    return {
+      subId,
+      close: () => {
+        for (const c of conns) c.unsubscribe(subId);
+      },
+    };
+  }
+
+  async queryOnce(filters, { relays = null, timeoutMs = 2500 } = {}) {
+    return new Promise((resolve) => {
+      const events = [];
+      let done = false;
+      let sub = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (sub) sub.close();
+        resolve(events);
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      sub = this.subscribe(filters, {
+        relays,
+        onEvent: (ev) => events.push(ev),
+        onEose: (_url, allDone) => { if (allDone) finish(); },
+      });
+    });
+  }
+
+  async checkRelayHealth(url, timeoutMs = 2500) {
+    const conn = this.ensureRelay(url);
+    if (!conn) return { url, ok: false, latencyMs: null, error: 'invalid url' };
+    const start = Date.now();
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok, error = '') => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ url: conn.url, ok, latencyMs: ok ? Date.now() - start : null, error });
+      };
+      const timer = setTimeout(() => done(false, 'timeout'), timeoutMs);
+      if (conn.state === 'open') {
+        done(true);
+        return;
+      }
+      conn.connect();
+      const poll = setInterval(() => {
+        if (conn.state === 'open') {
+          clearInterval(poll);
+          done(true);
+        } else if (conn.lastError) {
+          clearInterval(poll);
+          done(false, conn.lastError);
+        }
+      }, 60);
+      setTimeout(() => clearInterval(poll), timeoutMs + 50);
+    });
+  }
+
+  closeAll() {
+    for (const conn of this.conns.values()) conn.close();
+  }
+}

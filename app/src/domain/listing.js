@@ -1,0 +1,396 @@
+// NIP-99 (kind:30402 / draft 30403) + Gamma Markets listing builder, parser, naddr short links,
+// NIP-09 deletion requests, and Shopstr-compatible tag interoperability.
+import { nip19, randomHex, isHex64 } from '../core/crypto.js';
+import { CURRENCIES, parseDecimalToUnits, formatUnitsToDecimal } from '../core/money.js';
+import {
+  CATEGORIES,
+  CONDITIONS,
+  DELIVERY_MODES,
+  LIMITS,
+  isLawfulOffer,
+  validateText,
+  checkCoarseLocation,
+  clampCoarseGeohash,
+  isSafeImageUrl,
+} from './rules.js';
+import { isEventExpired, normalizeRelayUrl } from '../core/relays.js';
+
+export const KIND_LISTING = 30402;
+export const KIND_LISTING_DRAFT = 30403;
+export const KIND_DELETION = 5;
+
+function getTag(tags, name) {
+  const row = (tags || []).find((t) => Array.isArray(t) && t[0] === name);
+  return row ? row.slice(1) : null;
+}
+
+function getAllTags(tags, name) {
+  return (tags || []).filter((t) => Array.isArray(t) && t[0] === name).map((t) => t.slice(1));
+}
+
+function getSpecMap(tags) {
+  const map = {};
+  for (const row of getAllTags(tags, 'spec')) {
+    if (row[0]) map[String(row[0]).toLowerCase()] = String(row[1] ?? '');
+  }
+  return map;
+}
+
+/**
+ * Validate and build an unsigned NIP-99 + Gamma Markets listing event template.
+ * Compatible with Shopstr's canonical 30402 parser and Gamma Markets clients.
+ */
+export function buildListingEventTemplate(input, { draft = false, nowSec = Math.floor(Date.now() / 1000) } = {}) {
+  const title = String(input.title || '').trim();
+  const summary = String(input.summary || '').trim();
+  const description = String(input.description || '').trim();
+  const terms = String(input.terms || '').trim();
+  const currency = String(input.currency || 'SATS').trim().toUpperCase();
+  const curInfo = CURRENCIES[currency];
+  if (!curInfo) throw new Error(`Unsupported currency: ${currency}`);
+  if (!validateText(title, LIMITS.titleMax, true)) {
+    throw new Error(`Title is required (at most ${LIMITS.titleMax} characters).`);
+  }
+  if (!validateText(summary, LIMITS.summaryMax, false)) {
+    throw new Error(`Summary must be at most ${LIMITS.summaryMax} characters.`);
+  }
+  if (!validateText(description, LIMITS.descriptionMax, false)) {
+    throw new Error(`Description must be at most ${LIMITS.descriptionMax} characters.`);
+  }
+  if (!validateText(terms, LIMITS.termsMax, false)) {
+    throw new Error(`Terms must be at most ${LIMITS.termsMax} characters.`);
+  }
+  if (!isLawfulOffer({ title, summary, description, terms })) {
+    throw new Error('This offer conflicts with market rules. Lawful goods only.');
+  }
+
+  const priceUnits = parseDecimalToUnits(String(input.price ?? ''), curInfo.decimals);
+  if (priceUnits <= 0n && input.category !== 'free') {
+    throw new Error('Price must be greater than zero (or choose the "free" category).');
+  }
+  const canonicalPrice = formatUnitsToDecimal(priceUnits, curInfo.decimals, curInfo.decimals > 2);
+
+  const delivery = DELIVERY_MODES.includes(input.delivery) ? input.delivery : 'pickup';
+  if (delivery === 'shipping' && !terms) {
+    throw new Error('Shipping listings must include handling time, shipping region, and return terms.');
+  }
+
+  let area = '';
+  if (delivery !== 'digital') {
+    const loc = checkCoarseLocation(input.location);
+    if (!loc.ok) throw new Error(loc.error);
+    area = loc.area;
+  } else if (input.location) {
+    const loc = checkCoarseLocation(input.location);
+    area = loc.ok ? loc.area : '';
+  }
+
+  const category = CATEGORIES.includes(input.category) ? input.category : 'other';
+  const condition = CONDITIONS.includes(input.condition) ? input.condition : 'good';
+  const quantity = Math.max(0, Math.min(LIMITS.maxStock, Math.floor(Number(input.quantity ?? 1))));
+  const status = ['active', 'reserved', 'sold', 'paused'].includes(input.status) ? input.status : (quantity > 0 ? 'active' : 'sold');
+  const visibility = status === 'paused' ? 'hidden' : 'on-sale';
+  const productFormat = delivery === 'digital' ? 'digital' : 'physical';
+
+  const dTag = String(input.d || `fm-${randomHex(6)}`).trim().slice(0, 64);
+  const publishedAt = String(input.publishedAt || nowSec);
+  const accepts = (Array.isArray(input.accepts) && input.accepts.length ? input.accepts : ['lightning'])
+    .filter((m) => ['lightning', 'btc', 'xmr'].includes(m));
+
+  const tags = [
+    ['d', dTag],
+    ['title', title],
+    ['price', canonicalPrice, currency],
+    ['status', status === 'sold' ? 'sold' : 'active'],
+    ['visibility', visibility],
+    ['type', 'simple', productFormat],
+    ['stock', String(quantity)],
+    ['quantity', String(quantity)], // Shopstr compatibility
+    ['published_at', publishedAt],
+    ['t', category],
+    ['t', 'freemanmarket'],
+    ['spec', 'condition', condition],
+    ['spec', 'delivery', delivery],
+    ['spec', 'accepts', accepts.join(',')],
+    ['spec', 'fm_status', status],
+  ];
+
+  if (summary) tags.push(['summary', summary]);
+  if (area) tags.push(['location', area]);
+  const geohash = clampCoarseGeohash(input.geohash);
+  if (geohash) tags.push(['g', geohash]);
+  if (terms) tags.push(['spec', 'terms', terms]);
+  if (input.expiresAt && Number(input.expiresAt) > nowSec) {
+    tags.push(['expiration', String(Math.floor(Number(input.expiresAt)))]);
+  }
+  if (input.shippingCost && delivery === 'shipping') {
+    const shipUnits = parseDecimalToUnits(String(input.shippingCost), curInfo.decimals);
+    tags.push(['shipping', 'Added Cost', formatUnitsToDecimal(shipUnits, curInfo.decimals, curInfo.decimals > 2), currency]);
+  } else if (delivery === 'pickup') {
+    tags.push(['shipping', 'Pickup', '0', currency]);
+  } else if (delivery === 'digital') {
+    tags.push(['shipping', 'N/A', '0', currency]);
+  }
+
+  const images = Array.isArray(input.images) ? input.images.slice(0, LIMITS.maxPhotos) : [];
+  images.forEach((img, idx) => {
+    const url = typeof img === 'string' ? img : img?.url;
+    if (!isSafeImageUrl(url)) return;
+    const dim = typeof img === 'object' && img?.dimensions ? String(img.dimensions) : '';
+    tags.push(['image', url, dim, String(idx)]);
+    if (typeof img === 'object' && img?.sha256 && isHex64(img.sha256)) {
+      tags.push(['imeta', `url ${url}`, `x ${img.sha256}`, ...(img.fallbacks || []).filter(isSafeImageUrl).map((f) => `fallback ${f}`)]);
+    }
+  });
+
+  if (Array.isArray(input.tags)) {
+    for (const extra of input.tags.slice(0, 8)) {
+      const clean = String(extra || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      if (clean && clean !== category && clean !== 'freemanmarket') tags.push(['t', clean]);
+    }
+  }
+
+  return {
+    kind: draft ? KIND_LISTING_DRAFT : KIND_LISTING,
+    created_at: nowSec,
+    tags,
+    content: description || summary || title,
+  };
+}
+
+/**
+ * Parse ANY NIP-99 (kind:30402/30403) listing from Freeman Market, Gamma Markets, or Shopstr.
+ * Returns normalized listing object or null if invalid/unlawful.
+ */
+export function parseListingEvent(ev, { nowSec = Math.floor(Date.now() / 1000) } = {}) {
+  if (!ev || (ev.kind !== KIND_LISTING && ev.kind !== KIND_LISTING_DRAFT)) return null;
+  if (!Array.isArray(ev.tags) || !isHex64(ev.pubkey)) return null;
+  if (isEventExpired(ev, nowSec)) return null;
+
+  const d = getTag(ev.tags, 'd')?.[0];
+  const title = (getTag(ev.tags, 'title')?.[0] || '').trim();
+  if (!d || !title || [...title].length > LIMITS.titleMax) return null;
+
+  const summary = (getTag(ev.tags, 'summary')?.[0] || '').trim();
+  const description = typeof ev.content === 'string' ? ev.content.trim().slice(0, LIMITS.descriptionMax) : '';
+  const specs = getSpecMap(ev.tags);
+  const terms = specs.terms || (getTag(ev.tags, 'restrictions')?.[0] || '').trim();
+
+  if (!isLawfulOffer({ title, summary, description, terms })) return null;
+
+  const priceTag = getTag(ev.tags, 'price');
+  let priceRaw = '0';
+  let currency = 'SATS';
+  let priceUnits = 0n;
+  let priceValid = false;
+  if (priceTag && priceTag[0]) {
+    priceRaw = String(priceTag[0]).trim();
+    const rawCur = String(priceTag[1] || 'SATS').trim().toUpperCase();
+    currency = rawCur === 'SAT' || rawCur === 'SATS' ? 'SATS' : rawCur;
+    const info = CURRENCIES[currency];
+    try {
+      if (info) {
+        priceUnits = parseDecimalToUnits(priceRaw, info.decimals);
+        priceValid = true;
+      } else {
+        // Interoperate with other ISO currencies (e.g. GBP, AUD) using 2 decimals
+        priceUnits = parseDecimalToUnits(priceRaw, 2);
+        priceValid = true;
+      }
+    } catch {
+      priceValid = false;
+    }
+  }
+
+  const rawStatus = (specs.fm_status || getTag(ev.tags, 'status')?.[0] || 'active').toLowerCase();
+  const visibility = (getTag(ev.tags, 'visibility')?.[0] || 'on-sale').toLowerCase();
+  const stockTag = getTag(ev.tags, 'stock')?.[0] ?? getTag(ev.tags, 'quantity')?.[0];
+  let quantity = 1;
+  if (stockTag !== undefined && /^\d+$/.test(String(stockTag))) {
+    quantity = Math.min(LIMITS.maxStock, parseInt(String(stockTag), 10));
+  }
+  let status = 'active';
+  if (rawStatus === 'sold' || quantity === 0) status = 'sold';
+  else if (rawStatus === 'reserved') status = 'reserved';
+  else if (rawStatus === 'paused' || visibility === 'hidden' || ev.kind === KIND_LISTING_DRAFT) status = 'paused';
+
+  const typeTag = getTag(ev.tags, 'type');
+  const shipTag = getTag(ev.tags, 'shipping');
+  let delivery = specs.delivery || '';
+  if (!DELIVERY_MODES.includes(delivery)) {
+    if (typeTag?.[1] === 'digital' || shipTag?.[0] === 'N/A') delivery = 'digital';
+    else if (shipTag && /shipping|added cost|free|worldwide/i.test(String(shipTag[0]))) delivery = 'shipping';
+    else delivery = 'pickup';
+  }
+
+  let shippingCostUnits = 0n;
+  if (delivery === 'shipping' && shipTag && shipTag[1]) {
+    try {
+      const info = CURRENCIES[currency] || { decimals: 2 };
+      shippingCostUnits = parseDecimalToUnits(String(shipTag[1]), info.decimals);
+    } catch { shippingCostUnits = 0n; }
+  }
+
+  // Parse images + imeta fallbacks & hashes
+  const imetaByUrl = new Map();
+  for (const row of getAllTags(ev.tags, 'imeta')) {
+    const entry = { fallbacks: [] };
+    for (const part of row) {
+      const [k, ...rest] = String(part).split(' ');
+      const v = rest.join(' ').trim();
+      if (k === 'url') entry.url = v;
+      else if (k === 'x' && isHex64(v)) entry.sha256 = v;
+      else if (k === 'fallback' && isSafeImageUrl(v)) entry.fallbacks.push(v);
+    }
+    if (entry.url) imetaByUrl.set(entry.url, entry);
+  }
+  const images = getAllTags(ev.tags, 'image')
+    .filter((r) => isSafeImageUrl(r[0]))
+    .map((r, i) => {
+      const meta = imetaByUrl.get(r[0]);
+      return {
+        url: r[0],
+        dimensions: r[1] || '',
+        order: r[2] !== undefined && /^\d+$/.test(r[2]) ? parseInt(r[2], 10) : i,
+        sha256: meta?.sha256 || '',
+        fallbacks: meta?.fallbacks || [],
+      };
+    })
+    .sort((a, b) => a.order - b.order)
+    .slice(0, LIMITS.maxPhotos);
+
+  const location = (getTag(ev.tags, 'location')?.[0] || '').trim().slice(0, LIMITS.areaMax);
+  const geohash = clampCoarseGeohash(getTag(ev.tags, 'g')?.[0] || '');
+  const categories = getAllTags(ev.tags, 't').map((r) => String(r[0] || '').trim().toLowerCase()).filter(Boolean);
+  const primaryCategory = categories.find((c) => CATEGORIES.includes(c)) || 'other';
+  const condition = CONDITIONS.includes(specs.condition) ? specs.condition : (getTag(ev.tags, 'condition')?.[0] || 'good');
+  const accepts = (specs.accepts ? specs.accepts.split(',') : ['lightning']).filter((m) => ['lightning', 'btc', 'xmr'].includes(m));
+  if (!accepts.length) accepts.push('lightning');
+
+  const expTag = getTag(ev.tags, 'expiration')?.[0];
+  const expiresAt = expTag && /^\d+$/.test(expTag) ? parseInt(expTag, 10) : null;
+  const pubTag = getTag(ev.tags, 'published_at')?.[0];
+  const publishedAt = pubTag && /^\d+$/.test(pubTag) ? parseInt(pubTag, 10) : ev.created_at;
+
+  return {
+    id: ev.id,
+    coord: `${ev.kind}:${ev.pubkey}:${d}`,
+    kind: ev.kind,
+    pubkey: ev.pubkey,
+    d,
+    title,
+    summary,
+    description,
+    priceRaw,
+    priceUnits,
+    priceValid,
+    currency,
+    status,
+    visibility,
+    quantity,
+    delivery,
+    shippingCostUnits,
+    terms,
+    location,
+    geohash,
+    categories,
+    category: primaryCategory,
+    condition,
+    accepts,
+    images,
+    publishedAt,
+    createdAt: ev.created_at,
+    expiresAt,
+    raw: ev,
+  };
+}
+
+export function buildDeleteListingTemplate(listing, reason = 'Listing removed by seller', nowSec = Math.floor(Date.now() / 1000)) {
+  return {
+    kind: KIND_DELETION,
+    created_at: nowSec,
+    tags: [
+      ['a', `${listing.kind}:${listing.pubkey}:${listing.d}`],
+      ...(listing.id ? [['e', listing.id]] : []),
+      ['k', String(listing.kind)],
+    ],
+    content: String(reason || '').slice(0, 200),
+  };
+}
+
+/**
+ * Encode a compact NIP-19 `naddr` with up to 3 relay hints so any fresh phone can fetch the listing.
+ */
+export function encodeListingNaddr(listing, relays = []) {
+  const cleanRelays = [...new Set((relays || []).map(normalizeRelayUrl).filter(Boolean))].slice(0, 3);
+  return nip19.naddrEncode({
+    kind: listing.kind || KIND_LISTING,
+    pubkey: listing.pubkey,
+    identifier: listing.d,
+    relays: cleanRelays,
+  });
+}
+
+export function decodeListingNaddr(naddrStr) {
+  const decoded = nip19.decode(String(naddrStr || '').trim());
+  if (decoded.type !== 'naddr') throw new Error('Expected a valid naddr listing link');
+  const { kind, pubkey, identifier, relays } = decoded.data;
+  if (kind !== KIND_LISTING && kind !== KIND_LISTING_DRAFT) {
+    throw new Error('Link does not point to a NIP-99 listing');
+  }
+  return {
+    kind,
+    pubkey,
+    d: identifier,
+    relays: (relays || []).map(normalizeRelayUrl).filter(Boolean),
+  };
+}
+
+export function buildListingShareUrl(baseOriginPath, listing, relays = []) {
+  const naddr = encodeListingNaddr(listing, relays);
+  const base = String(baseOriginPath || '').split('#')[0];
+  return `${base}#item/${naddr}`;
+}
+
+function toBase64UrlBytes(bytes) {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const b64 = typeof btoa === 'function' ? btoa(bin) : Buffer.from(bytes).toString('base64');
+  return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64UrlBytes(str) {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  if (typeof atob === 'function') {
+    const bin = atob(padded);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  return new Uint8Array(Buffer.from(padded, 'base64'));
+}
+
+/**
+ * Zero-relay sovereignty link: embeds the seller-signed NIP-99 event + optional DM relay hints
+ * directly in the URL fragment so a buyer's phone verifies the signature even if every public
+ * catalog relay drops the listing.
+ */
+export function buildSignedListingFallbackUrl(baseOriginPath, rawEvent, dmRelays = []) {
+  const payload = JSON.stringify({ ev: rawEvent, r: (dmRelays || []).map(normalizeRelayUrl).filter(Boolean).slice(0, 3) });
+  const encoded = toBase64UrlBytes(new TextEncoder().encode(payload));
+  const base = String(baseOriginPath || '').split('#')[0];
+  return `${base}#signed/${encoded}`;
+}
+
+export function decodeSignedListingFallback(encoded) {
+  const bytes = fromBase64UrlBytes(String(encoded || '').trim());
+  const parsed = JSON.parse(new TextDecoder().decode(bytes));
+  if (!parsed || !parsed.ev || typeof parsed.ev !== 'object') {
+    throw new Error('Malformed signed listing payload');
+  }
+  return {
+    event: parsed.ev,
+    relays: Array.isArray(parsed.r) ? parsed.r.map(normalizeRelayUrl).filter(Boolean) : [],
+  };
+}
+

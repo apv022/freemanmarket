@@ -1,0 +1,31 @@
+{
+  "id": "/freeman-market/",
+  "name": "Freeman Market",
+  "short_name": "Freeman",
+  "description": "Direct peer-to-peer marketplace on Nostr. Pay straight from wallet to wallet with Bitcoin Lightning, Bitcoin on-chain, and Monero.",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#101010",
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

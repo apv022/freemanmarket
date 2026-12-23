@@ -1,0 +1,122 @@
+// Shared monochrome navigation rail and browser-local System/Light/Dark appearance controls.
+import { el, clear, trustedSvg } from './dom.js';
+import { t } from '../i18n/en.js';
+
+const THEME_KEY = 'freeman.appearance';
+const THEMES = ['system', 'light', 'dark'];
+
+const ICON_PATHS = {
+  sell: 'M12 5v14M5 12h14',
+  inperson: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v6h-6v-2h4z',
+  browse: 'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z',
+  orders: 'm12 2 9 5v10l-9 5-9-5V7Zm0 10 9-5M3 7l9 5v10M7.5 4.5l9 5',
+  wallets: 'M20 8H6a2 2 0 0 1 0-4h12v4M4 6v12a2 2 0 0 0 2 2h14V8m0 4h-5v4h5',
+  identity: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0',
+  settings: 'M10 14l4-4m-5 1-3 3a3.5 3.5 0 0 0 5 5l3-3m1-3 3-3a3.5 3.5 0 0 0-5-5l-3 3',
+  system: 'M2 4h20v13H2z M12 17v3m-4 0h8',
+  light: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  dark: 'M21 14a9.5 9.5 0 0 1-11-11 9.5 9.5 0 1 0 11 11Z',
+  menu: 'M3 6h18M3 12h18M3 18h18',
+  close: 'M5 5l14 14M5 19 19 5',
+};
+
+export function iconSvg(name) {
+  const d = ICON_PATHS[name] || ICON_PATHS.browse;
+  return trustedSvg(`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+}
+
+export function applyTheme(value) {
+  const mode = THEMES.includes(value) ? value : 'system';
+  document.documentElement.dataset.theme = mode;
+  const radio = document.querySelector(`#appearance input[value="${mode}"]`);
+  if (radio) radio.checked = true;
+}
+
+export function mountShell() {
+  const head = document.querySelector('.top');
+  const nav = document.getElementById('main-nav');
+  const more = document.getElementById('menu-toggle');
+  const appearance = document.getElementById('appearance');
+
+  const items = [
+    ['sell', t('nav.sell'), '#/sell'],
+    ['inperson', t('nav.inperson'), '#/inperson'],
+    ['browse', t('nav.browse'), '#/'],
+    ['orders', t('nav.orders'), '#/orders'],
+    ['wallets', t('nav.wallets'), '#/wallets'],
+    ['identity', t('nav.identity'), '#/identity'],
+    ['settings', t('nav.settings'), '#/settings'],
+  ];
+
+  clear(nav);
+  for (const [id, label, href] of items) {
+    nav.appendChild(el('a', { href, dataset: { route: id } }, iconSvg(id), label));
+  }
+
+  const setOpen = (open) => {
+    head.classList.toggle('expanded', open);
+    more.setAttribute('aria-expanded', String(open));
+    more.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    clear(more);
+    more.appendChild(iconSvg(open ? 'close' : 'menu'));
+  };
+  setOpen(false);
+  more.addEventListener('click', () => setOpen(!head.classList.contains('expanded')));
+  nav.addEventListener('click', () => setOpen(false));
+  head.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && head.classList.contains('expanded')) {
+      setOpen(false);
+      more.focus();
+    }
+  });
+
+  // Appearance switcher (System / Light / Dark)
+  clear(appearance);
+  appearance.appendChild(el('legend', { class: 'sr-only' }, t('appearance.legend')));
+  for (const mode of THEMES) {
+    const input = el('input', { type: 'radio', name: 'appearance', value: mode });
+    appearance.appendChild(el('label', {}, input, iconSvg(mode), t(`appearance.${mode}`)));
+  }
+
+  let initial = 'system';
+  try { initial = localStorage.getItem(THEME_KEY) || 'system'; } catch { /* ignore */ }
+  applyTheme(initial);
+
+  appearance.addEventListener('change', (e) => {
+    applyTheme(e.target.value);
+    try { localStorage.setItem(THEME_KEY, document.documentElement.dataset.theme); } catch { /* ignore */ }
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key === THEME_KEY || e.key === null) applyTheme(e.newValue);
+  });
+
+  return {
+    setRoute(route) {
+      document.documentElement.dataset.page = route;
+      const mapped = route === 'item' ? 'browse' : route === 'order' ? 'orders' : route;
+      for (const a of nav.children) {
+        if (a.dataset.route === mapped) a.setAttribute('aria-current', 'page');
+        else a.removeAttribute('aria-current');
+      }
+    },
+    setFooterIdentity(label) {
+      const slot = document.getElementById('foot-id');
+      if (slot) slot.textContent = label || '';
+    },
+    setNetworkBanner(message, action = null) {
+      const box = document.getElementById('net-banner');
+      if (!box) return;
+      clear(box);
+      if (!message) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.appendChild(el('span', {}, message));
+      if (action) {
+        box.appendChild(document.createTextNode(' '));
+        box.appendChild(el('button', { type: 'button', class: 'small', onClick: action.onClick }, action.label));
+      }
+      box.classList.remove('hidden');
+    },
+  };
+}

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' wss: https: ws://127.0.0.1:* http://127.0.0.1:* ws://localhost:* http://localhost:*; media-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101010" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Freeman Market">
+  <title>Freeman Market</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="top" role="banner">
+    <a class="brand" href="#/" aria-label="Freeman Market home">
+      <img src="./assets/logo.svg" alt="" width="32" height="32">
+      <span>Freeman Market</span>
+    </a>
+    <button type="button" class="more" id="menu-toggle" aria-expanded="false" aria-controls="main-nav appearance" aria-label="Open menu"></button>
+    <nav id="main-nav" aria-label="Primary"></nav>
+    <fieldset id="appearance">
+      <legend class="sr-only">Appearance</legend>
+    </fieldset>
+  </header>
+  <div id="net-banner" class="net-banner hidden" role="status" aria-live="polite"></div>
+  <main id="main" tabindex="-1" aria-live="polite">
+    <div class="panel"><p class="muted">Loading Freeman Market…</p></div>
+  </main>
+  <footer class="foot" role="contentinfo">
+    <span id="foot-copy">Freeman Market · Peer-to-peer on Nostr · AGPL-3.0-only</span>
+    <span id="foot-id"></span>
+  </footer>
+  <div id="toast" class="toast hidden" role="status" aria-live="assertive"></div>
+  <div id="paid-overlay" class="paid-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="paid-title"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
