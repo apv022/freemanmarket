@@ -1,8 +1,8 @@
-front page: 1034 ms
-account: 1635 ms
-wallet: 1606 ms
-counter: 4137 ms
-buyer page: 243 ms
-buyer invoice: 340 ms
-paid: 2401 ms
-practice: 582 ms
+front page: 1089 ms
+account: 1669 ms
+wallet: 1626 ms
+counter: 4182 ms
+buyer page: 327 ms
+buyer invoice: 446 ms
+paid: 2444 ms
+practice: 650 ms
