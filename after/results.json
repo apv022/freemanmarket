@@ -3,115 +3,115 @@
     {
       "name": "first-time setup, by thumb",
       "ok": true,
-      "ms": 4480,
-      "note": "0.8 s from Start selling to a live code"
+      "ms": 4249,
+      "note": "0.6 s from Start selling to a live code"
     },
     {
       "name": "check everything",
       "ok": true,
-      "ms": 221,
+      "ms": 250,
       "note": ""
     },
     {
       "name": "the pen sale",
       "ok": true,
-      "ms": 8752,
-      "note": "page ready 208 ms after the scan, both screens Paid 1724 ms after the wallet started paying"
+      "ms": 14373,
+      "note": "page ready 244 ms after the scan, both screens Paid 415 ms after the wallet started paying"
     },
     {
       "name": "someone else with a photo of the old code gets no bill and no green screen",
       "ok": true,
-      "ms": 1277,
+      "ms": 887,
       "note": ""
     },
     {
       "name": "backup plan: scan from inside a wallet",
       "ok": true,
-      "ms": 2796,
+      "ms": 1963,
       "note": ""
     },
     {
       "name": "every relay dies in the middle of a sale",
       "ok": true,
-      "ms": 6168,
+      "ms": 5694,
       "note": ""
     },
     {
       "name": "the seller’s phone is locked while they pay, then opened",
       "ok": true,
-      "ms": 4776,
-      "note": "Paid 49 ms after unlocking"
+      "ms": 5214,
+      "note": "Paid 38 ms after unlocking"
     },
     {
       "name": "the browser throws both pages away while they pay",
       "ok": false,
-      "ms": 13988,
+      "ms": 13915,
       "note": "locator.waitFor: Timeout 12000ms exceeded."
     },
     {
       "name": "the wallet’s server goes down: no false Paid, says so, then catches up",
-      "ok": false,
-      "ms": 384,
-      "note": "the QR on the seller’s screen could not be read"
+      "ok": true,
+      "ms": 8891,
+      "note": ""
     },
     {
       "name": "marking it by hand asks first and says who decided",
-      "ok": false,
-      "ms": 343,
-      "note": "the QR on the seller’s screen could not be read"
+      "ok": true,
+      "ms": 1278,
+      "note": ""
     },
     {
       "name": "an old code",
-      "ok": false,
-      "ms": 391,
-      "note": "the QR on the seller’s screen could not be read"
+      "ok": true,
+      "ms": 522,
+      "note": ""
     },
     {
       "name": "a tampered code is refused",
-      "ok": false,
-      "ms": 196,
-      "note": "the QR on the seller’s screen could not be read"
+      "ok": true,
+      "ms": 486,
+      "note": ""
     },
     {
       "name": "practice can’t be mistaken for the real thing",
-      "ok": false,
-      "ms": 12009,
-      "note": "page.click: Timeout 12000ms exceeded."
+      "ok": true,
+      "ms": 1384,
+      "note": ""
     },
     {
       "name": "sell something yourself, from the Paid screen",
       "ok": false,
-      "ms": 375,
-      "note": "the QR on the seller’s screen could not be read"
+      "ms": 342,
+      "note": "page.evaluate: TypeError: null is not an object (evaluating 'document.querySelector(sel).addEventListener')"
     },
     {
       "name": "browse, item page, money page, dark mode",
       "ok": false,
-      "ms": 12863,
+      "ms": 12795,
       "note": "locator.waitFor: Timeout 12000ms exceeded."
     },
     {
       "name": "sold out, then restocked",
       "ok": false,
-      "ms": 12022,
+      "ms": 12009,
       "note": "page.waitForSelector: Timeout 12000ms exceeded."
     },
     {
       "name": "order from the item page while standing there",
-      "ok": true,
-      "ms": 2458,
-      "note": ""
+      "ok": false,
+      "ms": 15805,
+      "note": "page.waitForSelector: Timeout 12000ms exceeded."
     },
     {
       "name": "reopens with no signal at all",
-      "ok": true,
-      "ms": 1896,
-      "note": ""
+      "ok": false,
+      "ms": 12067,
+      "note": "page.waitForSelector: Timeout 12000ms exceeded."
     },
     {
       "name": "works from a subfolder too",
       "ok": true,
-      "ms": 171,
+      "ms": 107,
       "note": ""
     },
     {

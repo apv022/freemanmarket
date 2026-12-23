@@ -1,285 +1,31 @@
-ok   first-time setup, by thumb  (0.8 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.6 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 208 ms after the scan, both screens Paid 1724 ms after the wallet started paying)
+ok   the pen sale  (page ready 244 ms after the scan, both screens Paid 415 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 49 ms after unlocking)
-FAIL the browser throws both pages away while they pay: locator.waitFor: Timeout 12000ms exceeded.
-Call log:
-  - waiting for locator('#paid-overlay:not(.hidden) [data-testid="paid-title"]') to be visible
-
-FAIL the wallet’s server goes down: no false Paid, says so, then catches up: the QR on the seller’s screen could not be read
-FAIL marking it by hand asks first and says who decided: the QR on the seller’s screen could not be read
-FAIL an old code: the QR on the seller’s screen could not be read
-FAIL a tampered code is refused: the QR on the seller’s screen could not be read
-FAIL practice can’t be mistaken for the real thing: page.click: Timeout 12000ms exceeded.
-Call log:
-  - waiting for locator('[data-testid="rehearsal-toggle-btn"]')
-    - locator resolved to <button type="button" data-testid="rehearsal-toggle-btn">Practice with fake money</button>
-  - attempting click action
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <h1 id="paid-title" data-testid="paid-title">Paid</h1> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  - retrying click action
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-  - retrying click action
-    - waiting 20ms
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <h1 id="paid-title" data-testid="paid-title">Paid</h1> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  2 × retrying click action
-      - waiting 100ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <svg fill="none" stroke-width="2.6" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">…</svg> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  5 × retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <h1 id="paid-title" data-testid="paid-title">Paid</h1> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <svg fill="none" stroke-width="2.6" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">…</svg> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <svg fill="none" stroke-width="2.6" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">…</svg> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  - retrying click action
-    - waiting 500ms
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-  - retrying click action
-    - waiting 500ms
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <h1 id="paid-title" data-testid="paid-title">Paid</h1> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  - retrying click action
-    - waiting 500ms
-
-FAIL sell something yourself, from the Paid screen: the QR on the seller’s screen could not be read
-FAIL browse, item page, money page, dark mode: locator.waitFor: Timeout 12000ms exceeded.
-Call log:
-  - waiting for locator('[data-testid="listing-card"]').nth(1) to be visible
-
-FAIL sold out, then restocked: page.waitForSelector: Timeout 12000ms exceeded.
-Call log:
-  - waiting for locator('[data-testid="restock-btn"]') to be visible
-
-ok   order from the item page while standing there
-ok   reopens with no signal at all
+ok   the seller’s phone is locked while they pay, then opened  (Paid 38 ms after unlocking)
+FAIL the browser throws both pages away while they pay: locator.waitFor: Timeout 12000ms exceeded. Call log:   - waiting for locator('#paid-overlay:not(.hidden) [data-testid="paid-title"]') to be visible
+ok   the wallet’s server goes down: no false Paid, says so, then catches up
+ok   marking it by hand asks first and says who decided
+ok   an old code
+ok   a tampered code is refused
+ok   practice can’t be mistaken for the real thing
+FAIL sell something yourself, from the Paid screen: page.evaluate: TypeError: null is not an object (evaluating 'document.querySelector(sel).addEventListener')
+FAIL browse, item page, money page, dark mode: locator.waitFor: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="listing-card"]').nth(1) to be visible
+FAIL sold out, then restocked: page.waitForSelector: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="restock-btn"]') to be visible
+FAIL order from the item page while standing there: page.waitForSelector: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="inperson-qr-stage"]') to be visible
+FAIL reopens with no signal at all: page.waitForSelector: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="inperson-qr-stage"]') to be visible
 ok   works from a subfolder too
 ok   no script errors on either phone
 
-11 of 20 passed
+14 of 20 passed
 ok   a wallet connection that can spend is refused, a receive-only one works
-FAIL a counter sale over the wallet connection: locator.waitFor: Timeout 9000ms exceeded.
-Call log:
-  - waiting for locator('#paid-overlay:not(.hidden) [data-testid="paid-title"]') to be visible
-
-FAIL private keys are refused, a watch-only key is checked first: page.click: Timeout 9000ms exceeded.
-Call log:
-  - waiting for locator('[data-fold=btc] summary')
-    - locator resolved to <summary>Bitcoin on-chain</summary>
-  - attempting click action
-    2 × waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-    - retrying click action
-    - waiting 20ms
-    2 × waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 100ms
-    4 × waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  - retrying click action
-    - waiting 500ms
-
-FAIL a shipped order, start to finish, with hostile text in the title: page.click: Timeout 9000ms exceeded.
-Call log:
-  - waiting for locator('[data-testid="publish-listing-btn"]')
-    - locator resolved to <button type="submit" class="primary big" data-testid="publish-listing-btn">Put it up for sale</button>
-  - attempting click action
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  - retrying click action
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-  - retrying click action
-    - waiting 20ms
-    2 × waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 100ms
-    4 × waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <button class="btn" type="button" data-testid="paid-next">Next customer</button> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  - retrying click action
-    - waiting 500ms
-
-FAIL backup made on one phone opens on another: page.click: Timeout 9000ms exceeded.
-Call log:
-  - waiting for locator('[data-testid="export-backup-btn"]')
-    - locator resolved to <button type="button" class="primary" data-testid="export-backup-btn">Make a backup</button>
-  - attempting click action
-    2 × waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-    - retrying click action
-    - waiting 20ms
-    - waiting for element to be visible, enabled and stable
-    - element is visible, enabled and stable
-    - scrolling into view if needed
-    - done scrolling
-    - <h1 id="paid-title" data-testid="paid-title">Paid</h1> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  2 × retrying click action
-      - waiting 100ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <svg fill="none" stroke-width="2.6" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">…</svg> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  4 × retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <h1 id="paid-title" data-testid="paid-title">Paid</h1> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <svg fill="none" stroke-width="2.6" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">…</svg> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-    - retrying click action
-      - waiting 500ms
-      - waiting for element to be visible, enabled and stable
-      - element is visible, enabled and stable
-      - scrolling into view if needed
-      - done scrolling
-      - <svg fill="none" stroke-width="2.6" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">…</svg> from <div role="dialog" id="paid-overlay" aria-modal="true" class="paid-overlay" aria-labelledby="paid-title">…</div> subtree intercepts pointer events
-  - retrying click action
-    - waiting 500ms
-
+ok   a counter sale over the wallet connection
+ok   private keys are refused, a watch-only key is checked first
+ok   a shipped order, start to finish, with hostile text in the title
+ok   backup made on one phone opens on another
 ok   nothing spills off a 320 px screen, menu works from the keyboard
 ok   no script errors
 
-3 of 7 passed
+7 of 7 passed
