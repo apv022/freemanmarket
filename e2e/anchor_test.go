@@ -167,6 +167,9 @@ func TestAnchor(t *testing.T) {
 	}
 	p.Stop()
 	phone.stop()
+	h.SolOrders = host.device
+	h.Restart()
+	p.SolOrders = host.device
 	h.Call("POST", "/api/listings", map[string]string{"title": "Oak desk", "category": "home", "price": "50", "price_unit": "CAD", "area": "Surrey", "condition": "good"}, nil)
 	var export struct {
 		Own []json.RawMessage
@@ -181,10 +184,63 @@ func TestAnchor(t *testing.T) {
 	if os.Getenv("FM_BROWSER") == "1" {
 		browser("stranger", fmt.Sprintf("http://127.0.0.1:%d", second.ShopPort))
 	}
+	if os.Getenv("FM_BROWSER") != "1" {
+		var item struct {
+			ID  string
+			Rev uint64
+		}
+		json.Unmarshal(export.Own[0], &item)
+		body := asJSON(t, map[string]any{"Item": item.ID, "Revision": item.Rev, "Action": "ask", "Text": "Can I see the desk?"})
+		req, _ := http.NewRequest("POST", export.URL+"/order", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+strings.Repeat("d", 64))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatal("guest request")
+		}
+		res.Body.Close()
+	}
 	phone.start()
 	p.SolFile = phone.connect()
 	p.Start()
 	receive(p, friend.person, "Ready", false)
+	path := "/api/sol/orders"
+	type row struct {
+		ID, State, Result string
+		Version           int
+		Chat              []struct{ Text string }
+	}
+	wait := func(v int, state string) row {
+		var data struct{ Rows []row }
+		Eventually(t, "device order "+state, func() bool {
+			p.Call("GET", path, nil, &data)
+			return len(data.Rows) == 1 && data.Rows[0].Version == v && data.Rows[0].State == state
+		})
+		return data.Rows[0]
+	}
+	initial := wait(1, "requested")
+	if initial.Chat[0].Text != "Can I see the desk?" {
+		t.Fatal("chat missing")
+	}
+	f.Call("GET", path, nil, nil, 409)
+	p.Call("POST", path, map[string]any{"Action": "handoff", "ID": initial.ID, "Version": 1}, nil, 409)
+	accept := map[string]any{"Action": "accept", "ID": initial.ID, "Version": 1}
+	if os.Getenv("FM_BROWSER") == "1" {
+		browser("orders", p.UI)
+	} else {
+		p.Call("POST", path, accept, nil)
+	}
+	wait(2, "accepted")
+	p.Call("POST", path, accept, nil, 409)
+	h.Stop()
+	p.Call("POST", path, map[string]any{"Action": "message", "Text": "At noon", "ID": initial.ID, "Version": 2}, nil)
+	h.Start()
+	reply := wait(3, "accepted")
+	if len(reply.Chat) != 2 || reply.Chat[1].Text != "At noon" {
+		t.Fatal("offline replay")
+	}
+	h.Restart()
+	h.Call("POST", "/api/shop", map[string]any{"Action": "dispute", "ID": initial.ID, "Version": 3}, nil)
+	wait(4, "disputed")
 	if host.person != phone.person || host.person == friend.person {
 		t.Fatal("pairing")
 	}

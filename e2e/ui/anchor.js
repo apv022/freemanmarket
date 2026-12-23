@@ -30,6 +30,11 @@ const assert=require('node:assert/strict');
    await sender.keyboard.press('Tab');await sender.keyboard.press('Enter');
    await recipient.waitForFunction(()=>document.querySelector('#messages').textContent.includes('See you at noon'));
    assert(JSON.stringify(await recipient.accessibility.snapshot()).includes('Private message'));
+ }else if(mode==='orders'){
+   const p=await open(first+'/static/shop.html#devices',360);
+   await p.locator('a.line').click(); await p.waitForSelector('#reply');
+   await layout(p); await p.click('[data-remote=accept]');
+   await p.waitForFunction(()=>document.body.innerText.includes('Waiting for Anchor')||document.body.innerText.includes('Applied by Anchor'));
  }else if(mode==='stranger'){
    const buyer=await open(first+'/#board',360);
    await buyer.locator('.panel a').click();

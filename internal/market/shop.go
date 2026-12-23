@@ -17,6 +17,7 @@ import (
 // Order is private to this host. The ID is a hash of a browser-generated
 // capability, never a credential that can be used to read the order.
 type Order struct {
+	LastCommand                                            string `json:",omitempty"`
 	ID, Item, State                                        string
 	Quantity, Stars                                        int
 	Tracking, Before, Proposal                             string
@@ -99,7 +100,9 @@ func (n *Node) shopMux(static http.Handler) http.Handler {
 		if r.Method == "GET" {
 			n.store.View(func(s *State) {
 				if o := s.Orders[id]; o != nil {
-					writeJSON(w, 200, o)
+					public := *o
+					public.LastCommand = ""
+					writeJSON(w, 200, public)
 				} else {
 					writeErr(w, 404, errNotFound)
 				}
@@ -209,6 +212,8 @@ func (n *Node) changeOrder(w http.ResponseWriter, r *http.Request, id string) {
 		writeErr(w, 409, err)
 		return
 	}
+	n.wakeOrders()
+	out.LastCommand = ""
 	writeJSON(w, 200, out)
 }
 

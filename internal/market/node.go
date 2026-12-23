@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +28,7 @@ type Config struct {
 	DataDir       string
 	ShopAddr      string
 	SolConnection string
+	SolOrders     string
 	UIAddr        string        // local UI and API, loopback only
 	P2PAddr       string        // where peers connect
 	Advertise     string        // endpoint published in the profile (defaults to http://P2PAddr)
@@ -37,13 +39,16 @@ type Config struct {
 
 // Node is one running Freeman Market peer.
 type Node struct {
-	cfg    Config
-	id     *Identity
-	store  *Store
-	photos string
-	client *http.Client
-	token  string
-	logf   func(string, ...any)
+	replica   replica
+	orderWake chan struct{}
+	syncOK    atomic.Bool
+	cfg       Config
+	id        *Identity
+	store     *Store
+	photos    string
+	client    *http.Client
+	token     string
+	logf      func(string, ...any)
 
 	ctx     context.Context
 	cancel  context.CancelFunc

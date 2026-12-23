@@ -41,6 +41,8 @@ func (n *Node) apiMux(index func(token string) []byte, static http.Handler) http
 	api.HandleFunc("GET /api/shop/address/{id}", n.readAddress)
 	api.HandleFunc("GET /api/board", n.boardAdmin)
 	api.HandleFunc("POST /api/board", n.boardAdmin)
+	api.HandleFunc("GET /api/sol/orders", n.solOrders)
+	api.HandleFunc("POST /api/sol/orders", n.solOrders)
 	api.HandleFunc("GET /api/sol", n.solStatus)
 	api.HandleFunc("GET /api/sol/people", n.solMessages)
 	api.HandleFunc("GET /api/sol/events/{person}", n.solEvents)

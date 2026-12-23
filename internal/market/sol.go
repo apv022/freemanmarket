@@ -69,8 +69,8 @@ func (n *Node) solStatus(w http.ResponseWriter, r *http.Request) {
 	var me struct {
 		Person struct{ Name string }
 		Device struct {
-			Name   string
-			Anchor bool
+			ID, Name string
+			Anchor   bool
 		}
 		App struct{ ID string }
 	}
@@ -79,7 +79,7 @@ func (n *Node) solStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, solUnavailable)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"connected": true, "person": me.Person.Name, "device": me.Device.Name, "anchor": me.Device.Anchor, "contacts": len(people)})
+	writeJSON(w, 200, map[string]any{"orders": n.cfg.SolOrders != "", "deviceID": me.Device.ID, "connected": true, "person": me.Person.Name, "device": me.Device.Name, "anchor": me.Device.Anchor, "contacts": len(people)})
 }
 func (n *Node) solSync(w http.ResponseWriter, r *http.Request) {
 	a, err := n.connectedSol()

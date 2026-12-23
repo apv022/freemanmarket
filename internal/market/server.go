@@ -39,6 +39,7 @@ func (n *Node) Start(index func(token string) []byte, static http.Handler) error
 	ui := &http.Server{Handler: n.apiMux(index, static), ReadHeaderTimeout: 10 * time.Second}
 	p2p := &http.Server{Handler: n.p2pMux(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second}
 	n.srv = []*http.Server{ui, p2p}
+	n.orderWake = make(chan struct{}, 1)
 	if n.cfg.ShopAddr != "" {
 		ln, err := net.Listen("tcp", n.cfg.ShopAddr)
 		if err != nil || !ln.Addr().(*net.TCPAddr).IP.IsLoopback() {
@@ -55,10 +56,15 @@ func (n *Node) Start(index func(token string) []byte, static http.Handler) error
 		n.srv = append(n.srv, shop)
 		go shop.Serve(ln)
 	}
-	go ui.Serve(uiLn)
-	go p2p.Serve(p2pLn)
+
 	n.wg.Add(1)
 	go n.loop()
+	if n.cfg.SolOrders != "" && n.cfg.ShopAddr != "" {
+		n.wg.Add(1)
+		go n.replicate()
+	}
+	go ui.Serve(uiLn)
+	go p2p.Serve(p2pLn)
 	return nil
 }
 
