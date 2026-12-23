@@ -3,6 +3,7 @@
 //  1. Browse/Buy: silent ephemeral keypair generated per distinct seller (never reused across unrelated sellers).
 //  2. New seller: "Pick a name" -> local key encrypted at rest (Web Crypto AES-GCM), prompt NIP-49 backup after first listing.
 //  3. Existing Nostr user: NIP-07 (window.nostr), NIP-46 (bunker:// & nostrconnect://), nsec (last resort), npub (strictly view-only).
+import { lockKey, openBackup } from '../core/backup.js';
 import {
   generateSecretKey,
   getPublicKey,
@@ -10,8 +11,6 @@ import {
   verifyEvent,
   nip44Encrypt,
   nip44Decrypt,
-  nip49EncryptKey,
-  nip49DecryptKey,
   decodePubkeyInput,
   decodeSecretInput,
   encryptLocalSecret,
@@ -601,7 +600,7 @@ export class IdentityManager {
     let sk;
     if (trimmed.startsWith('ncryptsec1')) {
       if (!backupPassword) throw new Error('Enter the backup passphrase to decrypt ncryptsec.');
-      sk = nip49DecryptKey(trimmed, backupPassword);
+      sk = await openBackup(trimmed, backupPassword);
     } else {
       sk = decodeSecretInput(trimmed);
     }
@@ -659,14 +658,14 @@ export class IdentityManager {
     return this.unlockedSigners.get(rec.id);
   }
 
-  async exportNip49Backup(passphrase, logN = 16) {
+  async exportNip49Backup(passphrase) {
     const rec = this.getActiveRecord();
     const signer = this.getActiveSigner();
     if (!rec || rec.type !== SIGNER_TYPES.LOCAL || !signer?.exportRawSecret) {
       throw new Error('Only locally stored accounts can export an ncryptsec backup here.');
     }
     const sk = signer.exportRawSecret();
-    const ncryptsec = nip49EncryptKey(sk, passphrase, logN);
+    const ncryptsec = await lockKey(sk, passphrase);
     sk.fill(0);
     rec.backedUp = true;
     await this.persist();

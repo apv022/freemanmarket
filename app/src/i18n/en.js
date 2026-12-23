@@ -295,6 +295,8 @@ export const EN = {
     backupReady: 'Keep this and its password somewhere safe.',
     saveFile: 'Save as a file',
     exportBackupBtn: 'Make a backup',
+    locking: 'Locking it. This can take a minute…',
+    unlocking: 'Opening it. This can take a minute…',
     storageHonesty: 'Your key is encrypted on this phone. That doesn’t protect it from a hacked phone, or from a hacked copy of this site.',
   },
   wallets: {

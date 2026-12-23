@@ -65,6 +65,12 @@ const result = await esbuild.build({
   },
 });
 
+// The backup worker is its own file, so it never adds a request to a buyer's first load.
+await esbuild.build({
+  entryPoints: [path.join(root, 'src', 'backup-worker.js')], outdir: dist, bundle: true, format: 'iife', minify: true,
+  target: ['es2022', 'safari16', 'chrome110'], legalComments: 'none',
+});
+
 // 4. Compute deterministic build hashes over all output files (excluding BUILD_HASH.json itself)
 const files = listFilesSorted(dist).filter(f => f !== 'BUILD_HASH.json');
 const manifest = {};

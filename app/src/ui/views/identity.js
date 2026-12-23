@@ -64,11 +64,18 @@ export function renderIdentityView(container, app) {
         el('label', {}, t('identity.backupPassLabel'), passIn),
         el('button', {
           type: 'button', class: 'primary', dataset: { testid: 'export-backup-btn' },
-          onClick: async () => {
+          onClick: async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            btn.textContent = t('identity.locking');
             try {
               exportedBackup = await app.identity.exportNip49Backup(passIn.value);
                             render();
-            } catch (err) { showToast(err.message, true); }
+            } catch (err) {
+              btn.disabled = false;
+              btn.textContent = t('identity.exportBackupBtn');
+              showToast(err.message, true);
+            }
           },
         }, t('identity.exportBackupBtn')),
         exportedBackup
@@ -171,13 +178,16 @@ export function renderIdentityView(container, app) {
         el('label', {}, t('identity.nsecPasswordLabel'), secPassIn),
         el('button', {
           type: 'button', dataset: { testid: 'import-secret-btn' },
-          onClick: async () => {
+          onClick: async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            btn.textContent = t('identity.unlocking');
             try {
               const rec = await app.identity.importSecret(secIn.value, { backupPassword: secPassIn.value });
               app.restartDmSubscription();
               showToast(`Restored account ${rec.npub.slice(0, 14)}…`);
               render();
-            } catch (err) { showToast(err.message, true); }
+            } catch (err) { btn.disabled = false; btn.textContent = t('identity.importKeyBtn'); showToast(err.message, true); }
           },
         }, t('identity.importKeyBtn'))
       ),
