@@ -3,6 +3,7 @@
 // post-accept encrypted shipping address + local erase, payment requests, disputes, and buyer notes.
 import { el, clear, showToast, copyText } from '../dom.js';
 import { t } from '../../i18n/en.js';
+import { priceText } from '../price.js';
 import { ORDER_STATES } from '../../domain/order.js';
 
 export function renderOrdersView(container, app, selectedOrderId = null) {
@@ -17,7 +18,7 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
       el('div', { class: 'row between' },
         el('div', {},
           el('h1', {}, order.listingTitle),
-          el('p', { class: 'small muted mono' }, `Order ${order.id} · ${order.delivery} · qty ${order.quantity}`)
+          el('p', { class: 'small muted' }, `${priceText(order.amountStr, order.currency)} · ${t(`sell.${order.delivery}`)}${order.quantity > 1 ? ` · ${order.quantity}` : ''}`)
         ),
         el('span', { class: order.state === ORDER_STATES.PAID || order.state === ORDER_STATES.COMPLETED ? 'pill ok' : 'pill', dataset: { testid: 'order-state-pill' } }, order.state)
       ),
@@ -285,6 +286,15 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
 
   function render() {
     if (destroyed) return;
+    // A message arriving must not wipe what someone is typing.
+    const typing = document.activeElement;
+    const kept = container.contains(typing) && typing.dataset?.testid && 'value' in typing ? [typing.dataset.testid, typing.value] : null;
+    draw();
+    const box = kept && container.querySelector(`[data-testid="${kept[0]}"]`);
+    if (box) { box.value = kept[1]; box.focus({ preventScroll: true }); }
+  }
+
+  function draw() {
     clear(container);
 
     if (selectedOrderId) {
@@ -300,6 +310,14 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
 
     container.appendChild(el('h1', {}, t('orders.title')));
     const list = [...app.orders.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    const bought = Object.entries(app.purchases).filter(([, p]) => p.at);
+    if (bought.length) {
+      container.appendChild(el('section', { class: 'panel' }, el('h2', {}, t('orders.bought')),
+        el('ul', { class: 'sales' }, ...bought.slice(0, 30).map(([, p]) => el('li', {},
+          el('span', {}, p.title, el('span', { class: 'small muted' }, ` ${t('buy.from', { seller: p.seller || t('buy.someone') })}`)),
+          el('span', { class: p.rehearsal ? 'pill warn' : 'pill ok' }, p.rehearsal ? t('practice.paid') : p.amount))))));
+    }
+    if (!list.length && bought.length) return;
     if (!list.length) {
       container.appendChild(el('div', { class: 'panel' }, el('p', { class: 'muted' }, t('orders.empty'))));
       return;
@@ -310,7 +328,7 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
       wrap.appendChild(el('a', { class: 'panel row between card-link', href: `#/order/${o.id}` },
         el('div', {},
           el('strong', {}, o.listingTitle),
-          el('div', { class: 'small muted' }, `${o.amountStr} ${o.currency} · ${o.delivery} · ${o.id}`)
+          el('div', { class: 'small muted' }, `${priceText(o.amountStr, o.currency)} · ${t(`sell.${o.delivery}`)}`)
         ),
         el('span', { class: o.state === ORDER_STATES.PAID || o.state === ORDER_STATES.COMPLETED ? 'pill ok' : 'pill' }, o.state)
       ));
