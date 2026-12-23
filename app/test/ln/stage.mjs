@@ -34,7 +34,7 @@ export async function startRelay(port = 0) {
     proc.stdout.once('data', (d) => resolve(JSON.parse(String(d).split('\n')[0])));
     proc.once('exit', () => reject(new Error('relay died')));
   });
-  return { ...info, kill: () => new Promise((r) => { proc.once('exit', r); proc.kill('SIGKILL'); }) };
+  return { ...info, kill: () => new Promise((r) => { if (proc.exitCode !== null || proc.signalCode) { r(); return; } proc.once('exit', r); proc.kill('SIGKILL'); }) };
 }
 
 /** Lightning address server over a real node. */
@@ -87,6 +87,6 @@ export async function startStage({ dist = path.resolve(here, '../../dist'), rela
   return {
     ln, site, relays: rs, wallet,
     url: `${site.url}?relays=${rs.map((r) => encodeURIComponent(r.url)).join(',')}`,
-    async stop() { await Promise.all([ln.stop(), site.stop(), wallet.stop(), ...rs.map((r) => r.kill().catch(() => {}))]); },
+    async stop() { await Promise.all([ln.stop(), site.stop(), wallet.stop(), ...this.relays.map((r) => r.kill())]); },
   };
 }

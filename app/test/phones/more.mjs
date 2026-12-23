@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { startRelay } from '../ln/stage.mjs';
+import { onlyThisMachine } from './fence.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.resolve(process.argv[2] || 'shots');
@@ -26,7 +27,7 @@ const [chrome, safari] = await Promise.all([chromium.launch(), webkit.launch()])
 
 async function phone(browser, viewport, extra = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, ...extra });
-  ctx.setDefaultTimeout(9000);
+  ctx.setDefaultTimeout(9000); await onlyThisMachine(ctx);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => problems.push(e.message));
   p.on('dialog', (d) => { hacked.push(d.message()); d.dismiss(); });

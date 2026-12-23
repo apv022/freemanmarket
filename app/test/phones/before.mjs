@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, webkit } from 'playwright';
 import { startStage } from '../ln/stage.mjs';
+import { onlyThisMachine } from './fence.mjs';
 
 const out = path.resolve(process.argv[3]);
 fs.mkdirSync(out, { recursive: true });
@@ -11,7 +12,7 @@ const id = (x) => `[data-testid="${x}"]`;
 const stage = await startStage({ dist: path.resolve(process.argv[2]) });
 const [chrome, safari] = await Promise.all([chromium.launch(), webkit.launch()]);
 const base = { deviceScaleFactor: 2, isMobile: true, hasTouch: true };
-const open = async (b, viewport) => { const c = await b.newContext({ ...base, viewport }); c.setDefaultTimeout(9000); return c.newPage(); };
+const open = async (b, viewport) => { const c = await b.newContext({ ...base, viewport }); c.setDefaultTimeout(9000); await onlyThisMachine(c); return c.newPage(); };
 const seller = await open(chrome, { width: 412, height: 785 });
 const buyer = await open(safari, { width: 393, height: 659 });
 const log = [];

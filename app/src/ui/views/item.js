@@ -67,6 +67,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     celebrated = open?.state === ORDER_STATES.PAID;
     page.show('item', () => [photo, facts, buy, trust]);
     draw();
+    if (!app.profiles.has(listing.pubkey)) app.fetchSellerFacts(listing.pubkey, app.settings.relays).catch(() => {});
     if (listing.currency === 'SATS') app.fiatFor(listing.priceUnits).then((f) => { if (f && f.cents > 0n) { fiat = formatCentsToFiat(f.cents, f.currency); draw(); } }).catch(() => {});
   }
 

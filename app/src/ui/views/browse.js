@@ -83,7 +83,7 @@ export function renderBrowseView(container, app) {
         el('div', { class: 'body' },
           el('div', { class: 'price' }, listingPrice(l)),
           el('div', { class: 'title' }, l.title),
-          el('div', { class: 'small muted' }, [l.location || l.delivery, sellerName].filter(Boolean).join(' · ')),
+          el('div', { class: 'small muted' }, [l.location || t(`sell.${l.delivery}`), sellerName].filter(Boolean).join(' · ')),
           l.status === 'sold' ? el('span', { class: 'pill sold' }, t('item.soldBadge')) : null
         )
       );

@@ -39,7 +39,12 @@ export function renderCheckoutView(container, app, payload) {
   const key = saleKey(c);
 
   let gone = false;
-  let paid = app.purchases[c.paymentHash] || null; // survives reloads and iOS throwing the page away
+  const record = app.purchases[c.paymentHash]; // survives reloads and iOS throwing the page away
+  let paid = record?.at ? record : null;
+  // Did this phone ever see the sale unpaid? If not, somebody else paid it: a photo of an old code must
+  // never turn someone's screen green.
+  let witnessed = Boolean(record);
+  let used = false;
   let paying = false;
   let help = false;
   let qr = false;
@@ -71,7 +76,15 @@ export function renderCheckoutView(container, app, payload) {
       money, action, status, more),
   ].filter(Boolean));
 
+  const facts = { title: c.title, seller: c.sellerName, sellerPubkey: c.sellerPubkey, coord: c.coord, amount, rehearsal: c.rehearsal };
+  function witness() {
+    if (witnessed || used) return;
+    witnessed = true;
+    app.rememberPurchase(c.paymentHash, { ...facts, seenAt: now() });
+  }
+
   function payTapped() {
+    witness();
     paying = true;
     if (noteWrap.paying) app.deliver(noteWrap.paying, relays);
     clearTimeout(helpTimer);
@@ -89,12 +102,13 @@ export function renderCheckoutView(container, app, payload) {
       return el('p', {}, fiat ? t('buy.about', { amount: fiat }) : '\u00a0');
     });
 
-    action.show([Boolean(paid), over, c.rehearsal && paying], () => {
+    action.show([Boolean(paid), over, used, c.rehearsal && paying], () => {
+      if (used) return el('div', { class: 'note warn', dataset: { testid: 'checkout-used' } }, el('strong', {}, t('buy.used')), el('p', {}, t('buy.usedBody', { seller })));
       if (paid) {
         return [
           el('div', { class: c.rehearsal ? 'receipt practice' : 'receipt', dataset: { testid: 'receipt' } },
             el('strong', {}, c.rehearsal ? t('practice.paid') : t('paid.title')),
-            el('span', {}, t('paid.receipt', { time: clockTime(paid.at) }))),
+            el('span', {}, clockTime(paid.at))),
           el('a', { class: 'btn primary big', href: '#/sell', dataset: { testid: 'sell-yourself-cta' } }, t('paid.sellCta')),
         ];
       }
@@ -107,8 +121,8 @@ export function renderCheckoutView(container, app, payload) {
 
     const left = c.expiresAt - now();
     const closing = !paid && !over && left < 180 ? formatCountdown(c.expiresAt) : '';
-    status.show([Boolean(paid), over, paying, slow, navigator.onLine === false, closing], () => {
-      if (paid) return null;
+    status.show([Boolean(paid), over, used, paying, slow, navigator.onLine === false, closing], () => {
+      if (paid || used) return null;
       const line = c.rehearsal ? (paying ? (slow ? t('practice.slow') : t('practice.telling')) : t('practice.explain'))
         : navigator.onLine === false ? t('buy.offline')
         : over ? (paying ? t('buy.expiredPaying') : '')
@@ -120,12 +134,12 @@ export function renderCheckoutView(container, app, payload) {
       ];
     });
 
-    more.show([Boolean(paid), over, help, qr, c.rehearsal], () => {
-      if (paid || over || c.rehearsal) return null;
+    more.show([Boolean(paid), over, used, help, qr, c.rehearsal], () => {
+      if (paid || over || used || c.rehearsal) return null;
       return [
         el('div', { class: 'pair' },
-          el('button', { type: 'button', dataset: { testid: 'copy-invoice-btn' }, onClick: async () => { await copyText(c.invoice); paying = true; draw(); schedule(1500); } }, t('buy.copy')),
-          el('button', { type: 'button', 'aria-expanded': String(qr), dataset: { testid: 'invoice-qr-btn' }, onClick: () => { qr = !qr; draw(); } }, qr ? t('buy.hideQr') : t('buy.qr'))),
+          el('button', { type: 'button', dataset: { testid: 'copy-invoice-btn' }, onClick: async () => { witness(); await copyText(c.invoice); paying = true; draw(); schedule(1500); } }, t('buy.copy')),
+          el('button', { type: 'button', 'aria-expanded': String(qr), dataset: { testid: 'invoice-qr-btn' }, onClick: () => { witness(); qr = !qr; draw(); } }, qr ? t('buy.hideQr') : t('buy.qr'))),
         qr ? el('div', { class: 'qr-box' }, trustedSvg(invoiceQr(c.invoice, t('buy.pay', { amount })))) : null,
         el('details', { class: 'help', open: help, dataset: { testid: 'wallet-help' } },
           el('summary', {}, t('buy.nothing')),
@@ -138,10 +152,11 @@ export function renderCheckoutView(container, app, payload) {
 
   // ---- finding out ----
   async function settle(by, manual = false) {
-    if (paid || gone) return;
+    if (paid || gone || used) return;
+    if (!witnessed) { used = true; draw(); return; }
     paid = { at: now(), by, manual };
     clearTimeout(helpTimer);
-    app.rememberPurchase(c.paymentHash, { ...paid, title: c.title, seller: c.sellerName, sellerPubkey: c.sellerPubkey, coord: c.coord, amount, rehearsal: c.rehearsal });
+    app.rememberPurchase(c.paymentHash, { ...facts, ...paid });
     draw();
     showPaid({
       amount, title: c.title, rehearsal: c.rehearsal, sound: app.soundEnabled,
@@ -154,19 +169,20 @@ export function renderCheckoutView(container, app, payload) {
   }
 
   async function check() {
-    if (gone || paid || checking || c.rehearsal || !c.verifyUrl) return;
+    if (gone || paid || used || checking || c.rehearsal || !c.verifyUrl) return;
     checking = true;
     try {
       const res = await checkLud21Verify(c.verifyUrl, {
         paymentHash: c.paymentHash, invoice: c.invoice, expectedAmountMsat: c.amountMsat, requirePreimage: true,
       });
       if (res.settled) await settle('proof');
+      else if (res.status === 'waiting') witness();
     } catch { /* no signal: the timer asks again */ } finally { checking = false; }
   }
 
   function schedule(ms) {
     clearTimeout(timer);
-    if (gone || paid) return;
+    if (gone || paid || used) return;
     timer = setTimeout(async () => {
       if (document.visibilityState !== 'hidden') { await check(); draw(); }
       const over = now() - c.expiresAt;
@@ -184,6 +200,7 @@ export function renderCheckoutView(container, app, payload) {
   }
 
   function pretend() {
+    witness();
     paying = true;
     slow = false;
     draw();

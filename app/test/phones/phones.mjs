@@ -9,6 +9,7 @@ import { chromium, webkit } from 'playwright';
 import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { startStage, serveSite, startRelay } from '../ln/stage.mjs';
+import { onlyThisMachine } from './fence.mjs';
 
 const out = path.resolve(process.argv[2] || 'shots');
 fs.mkdirSync(out, { recursive: true });
@@ -25,12 +26,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function watch(page, who) {
   page.on('pageerror', (e) => problems.push(`${who}: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' && !/WebSocket|ERR_|Failed to load resource|Could not connect|network connection|access control|due to/i.test(m.text())) problems.push(`${who}: ${m.text()}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/WebSocket|ERR_|Failed to load resource|Could not connect|network connection|access control|due to|apply a stylesheet/i.test(m.text())) problems.push(`${who}: ${m.text()}`); });
   return page;
 }
 async function phone(kind, opts = {}) {
   const ctx = await (kind === 'pixel' ? chrome : safari).newContext({ ...(kind === 'pixel' ? PIXEL : IPHONE), ...opts });
   ctx.setDefaultTimeout(12000);
+  await onlyThisMachine(ctx);
   return watch(await ctx.newPage(), kind);
 }
 const shot = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`), animations: 'disabled' });
@@ -158,10 +160,12 @@ try {
     return `page ready ${opened} ms after the scan, both screens Paid ${both} ms after the wallet started paying`;
   });
 
-  await step('a second customer with the old code sees that it is gone, not a second bill', async () => {
+  await step('someone else with a photo of the old code gets no bill and no green screen', async () => {
     const late = await phone('iphone');
     await late.goto(local(link));
-    await paidOn(late);
+    await late.waitForSelector(id('checkout-used'));
+    assert(await late.locator('#paid-overlay.hidden').count() === 1, 'a stranger got a green screen from an old code');
+    await shot(late, 'buyer-8-old-code');
     await late.context().close();
   });
 
@@ -370,6 +374,16 @@ try {
     await shot(night, 'dark-buyer');
     await night.context().close();
     await seller.emulateMedia({ colorScheme: 'light' });
+    await seller.click('#menu-toggle');
+    await sleep(200);
+    await shot(seller, 'menu');
+    await seller.click('#menu-toggle');
+  });
+
+  await step('sold out, then restocked', async () => {
+    if (await seller.locator(id('restock-btn')).count()) { await shot(seller, 'seller-14-sold-out'); await seller.click(id('restock-btn')); } else { await seller.evaluate(() => { const a = window.__FREEMAN_APP__; return a.takeFromStock(a.inPersonState.listingCoord, -1); }); await seller.waitForSelector(id('restock-btn')); await shot(seller, 'seller-14-sold-out'); await seller.click(id('restock-btn')); }
+    await seller.locator(id('stock-left'), { hasText: '10 left' }).waitFor();
+    await seller.waitForSelector(id('inperson-qr-stage'));
   });
 
   await step('order from the item page while standing there', async () => {

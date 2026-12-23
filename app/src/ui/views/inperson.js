@@ -101,12 +101,16 @@ export function renderInPersonView(container, app) {
     const line = slot({ class: 'counter-line', role: 'status', 'aria-live': 'polite', dataset: { testid: 'inperson-status' } });
     const buttons = slot();
     const sales = slot({ class: 'panel', dataset: { testid: 'sales-list' } });
-    const more = slot();
+    const more = slot({ class: 'counter-more' });
     const item = () => selected();
     const sale = () => app.till.current();
 
     parts = [
-      () => bar.show([app.rehearsalMode], () => (app.rehearsalMode ? el('div', { class: 'practice-bar', dataset: { testid: 'rehearsal-banner' } }, t('practice.bar')) : null)),
+      () => {
+        const test = !app.rehearsalMode && sale() && sale().network !== 'bc';
+        bar.show([app.rehearsalMode, test], () => (app.rehearsalMode ? el('div', { class: 'practice-bar', dataset: { testid: 'rehearsal-banner' } }, t('practice.bar'))
+          : test ? el('div', { class: 'practice-bar' }, t('practice.test')) : null));
+      },
       () => {
         const l = item();
         head.show([l.title, l.priceRaw, l.currency, l.quantity], () => [
