@@ -42,7 +42,7 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  await a.select('#category','furniture');await a.select('#condition','good');
  await a.type('#price','50');await a.type('#area','Surrey');
  if(mode!=='pickup'){
-   await a.select('#mode',mode);
+   await a.select('#mode',mode==='return'?'ship':mode);
    await a.type('#variant','Brass handles');
    await a.type('#terms','Canada, CAD 5 postage, two weeks, 30 day returns. Seller handles customs and warranty.');
    if(mode==='import'){
@@ -105,6 +105,30 @@ const open = async (page,url)=>{await page.goto(url,{waitUntil:'domcontentloaded
  else{await a.type('[data-act=handoff] input','Practice-123');await submit(a,'handoff');}
  await expect(a,'#stage','seller reports');
  await b.reload();await expect(b,'#stage','seller reports');
+ if(mode==='return'){
+   await action(b,'dispute');await expect(b,'#stage','disputed');
+   assert.equal(await b.$('[data-do=end],#destination,[data-do=receive]'),null);
+   await action(b,'return');await expect(b,'.note','Buyer reports return');
+   await action(a,'refresh');await expect(a,'.note','Buyer reports return');
+   await action(a,'returned');await expect(a,'.note','Seller acknowledges');
+   console.log('refund');
+   await new Promise(resolve=>{process.stdin.once('data',resolve);process.stdin.resume()});process.stdin.pause();
+   await a.reload();await expect(a,'#stage','disputed');
+   await action(a,'refund');await expect(a,'.note','Seller reports refund');
+   assert.equal(await a.$('[data-do=end]'),null);
+   await action(b,'refresh');await expect(b,'.note','Seller reports refund');
+   await action(b,'refund_received');await expect(b,'.note','Buyer acknowledges');
+   await action(b,'end');await expect(b,'.note','Buyer proposes');
+   await action(a,'refresh');await expect(a,'.note','Buyer proposes');
+   await action(a,'end');await expect(a,'#stage','canceled');
+   await action(b,'refresh');await expect(b,'#stage','canceled');
+   assert.equal(await b.$('#destination,[data-act=review]'),null);
+   assert.equal(await a.$('[data-do=reveal]'),null);
+   const after=await (await fetch(shop+'/catalog')).json();
+   assert.equal(after.items[0].body.stock,1);assert.equal(after.reviews,0);
+   assert.deepEqual(errors,[]);
+   console.log('complete');return;
+ }
  await action(b,'receive');await expect(b,'#stage','complete');
  await submit(b,'review');await expect(b,'#review','5 / 5');
  await action(a,'refresh');await expect(a,'#stage','complete');await expect(a,'#review','5 / 5');

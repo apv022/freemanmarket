@@ -36,6 +36,7 @@ type Note struct {
 	Text   string
 }
 type Invoice struct {
+	Observed                          bool
 	Currency, Address, Amount, Status string
 	Depth                             int
 	Due, Checked                      int64
@@ -152,11 +153,11 @@ func (n *Node) changeOrder(w http.ResponseWriter, r *http.Request, id string) {
 	// Never hold the store lock while consulting a wallet. Check the version
 	// again at commit in case either person acted during the request.
 	var checked *Invoice
-	if owner && (c.Action == "quote" || c.Action == "check" || c.Action == "handoff") {
+	if owner && (c.Action == "end" || c.Action == "quote" || c.Action == "check" || c.Action == "handoff") {
 		var prev *Invoice
 		var cfg *PayConfig
 		n.store.View(func(s *State) {
-			if o := s.Orders[id]; o != nil && o.Version == c.Version && o.State == "accepted" {
+			if o := s.Orders[id]; o != nil && o.Version == c.Version && (o.State == "accepted" || o.State == "disputed" && (c.Action == "check" || c.Action == "end" && !o.RefundAcknowledged)) {
 				prev = o.Invoice
 				if prev != nil {
 					c.Currency = prev.Currency
@@ -235,6 +236,15 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 			return err
 		}
 		o.State = "accepted"
+	case "decline_inspection":
+		if owner || !accepted || o.Offer.Mode != "" || o.Invoice != nil {
+			return wrongStep
+		}
+		if err := n.hold(s, o, StatusAvailable); err != nil {
+			return err
+		}
+		o.State = "canceled"
+		o.Inspected = false
 	case "cancel":
 		if o.State != "requested" && (!accepted || o.Invoice != nil) {
 			return wrongStep
@@ -247,7 +257,7 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 		o.State = "canceled"
 		o.Delivery = nil
 	case "quote", "check":
-		if !owner || !accepted || checked == nil || (c.Action == "quote") != (o.Invoice == nil) {
+		if !owner || !(accepted || c.Action == "check" && o.State == "disputed") || checked == nil || (c.Action == "quote") != (o.Invoice == nil) {
 			return wrongStep
 		}
 		if c.Action == "quote" {
@@ -360,8 +370,18 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 		if c.Action == "resume" && (o.RefundClaim || o.ReturnClaim) {
 			return wrongStep
 		}
-		if c.Action == "end" && o.Invoice != nil && (o.Invoice.Status == "depth reached" || o.RefundClaim) && !o.RefundAcknowledged {
-			return errors.New("buyer must acknowledge the refund first")
+		if c.Action == "end" && o.Invoice != nil && !o.RefundAcknowledged {
+			// Before any transfer, only the buyer may assert that nothing
+			// was sent. The seller must independently recheck on acceptance.
+			if o.RefundClaim || o.Before != "accepted" || !o.Invoice.empty() {
+				return errors.New("resolve the payment and have the buyer acknowledge the refund first")
+			}
+			if owner {
+				if o.Proposal != "end" || o.ProposedBySeller || checked == nil || !checked.empty() {
+					return errors.New("wait for buyer cancellation and recheck the wallet")
+				}
+				o.Invoice = checked
+			}
 		}
 		if o.State != "disputed" {
 			return wrongStep
@@ -384,6 +404,9 @@ func (n *Node) move(s *State, o *Order, c change, owner bool, checked *Invoice) 
 				o.Delivery = nil
 			} else {
 				o.State = o.Before
+				if o.Invoice == nil {
+					o.Inspected = false
+				}
 			}
 			o.Before = ""
 			o.Proposal = ""
@@ -477,11 +500,18 @@ func (n *Node) observe(r *http.Request, c change, prev *Invoice, cfg *PayConfig)
 	if prev == nil && len(ms) > 0 {
 		return nil, errors.New("address already used, create a new receiving address")
 	}
+	p.Observed = p.Observed || len(ms) > 0
 	p.Status = receipt(ms, amount, p.Depth, p.Status, n.now() > p.Due)
+	if prev != nil && prev.Status == "buyer reported sending" && p.Status == "waiting" {
+		p.Status = prev.Status
+	}
 	p.Checked = n.now()
 	return &p, nil
 }
 
+func (p *Invoice) empty() bool {
+	return !p.Observed && (p.Status == "waiting" || p.Status == "expired, review")
+}
 func receipt(ms []match, want uint64, depth int, old string, late bool) string {
 	var total uint64
 	seen := map[string]bool{}

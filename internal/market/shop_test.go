@@ -157,3 +157,27 @@ func TestRefundRequiresBothPeople(t *testing.T) {
 		}
 	}
 }
+
+func TestDisputeCannotDiscardMoney(t *testing.T) {
+	n, err := NewNode(Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"buyer reported sending", "confirming", "partial, review amount", "extra payment, review", "reversed, review", "expired, review", "conflict, review", "depth reached"} {
+		o := Order{State: "disputed", Before: "accepted", Invoice: &Invoice{Status: status, Observed: status == "expired, review"}}
+		for _, seller := range []bool{true, false} {
+			if n.move(newState(), &o, change{Action: "end"}, seller, nil) == nil {
+				t.Fatal("dismissed", status)
+			}
+		}
+	}
+	o := Order{State: "disputed", Before: "accepted", Invoice: &Invoice{Status: "waiting"}}
+	if n.move(newState(), &o, change{Action: "end"}, false, nil) != nil {
+		t.Fatal("buyer cannot request cancellation")
+	}
+	for _, check := range []*Invoice{nil, {Status: "partial, review amount", Observed: true}, {Status: "waiting", Observed: true}} {
+		if n.move(newState(), &o, change{Action: "end"}, true, check) == nil {
+			t.Fatal("missing or ambiguous recheck")
+		}
+	}
+}

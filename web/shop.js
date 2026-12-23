@@ -59,6 +59,10 @@ function order(o) {
   const ready = shipping ? o.delivery : o.Inspected;
   const reported = o.State === 'seller reports handoff';
   const dispute = o.State === 'disputed';
+  const unpaid = p && !p.Observed && ['waiting','expired, review'].includes(p.Status) && o.Before==='accepted' && !o.RefundClaim;
+  const allowEnd = !p || o.RefundAcknowledged || (unpaid && (!seller || (o.Proposal==='end'&&!o.ProposedBySeller)));
+  const elapsed = p && Date.now()>p.Due;
+  const canPay = open && p?.Status==='waiting' && !elapsed;
   const delivery = shipping ? `
     ${open&&!o.delivery&&!seller?'<form data-act="address"><label>Fictional shipping address only<textarea name="Text" maxlength="400" required></textarea></label><p>Only the seller can open it. Cleared here when the order ends. Copies may remain.</p><button>Share delivery details</button></form>':''}
     ${open&&!o.delivery&&seller?'<p>Waiting for delivery details. Refresh after the buyer responds.</p>':''}
@@ -68,21 +72,23 @@ function order(o) {
     ${open&&seller&&p?.Status==='depth reached'?'<form data-act="handoff"><label>Tracking reference<input required name="Text" maxlength="160"></label><button>Report dispatch</button></form>':''}` : '';
   const pay = p ? `<section class="note"><b>${esc(p.Amount)} ${esc(p.Currency.toUpperCase())} · practice only</b>
     <p>Use an isolated regtest wallet only. Real wallets can lose funds. Direct payments cannot be undone.</p>
-    <code id="destination">${esc(p.Address)}</code>
+    ${canPay?`<code id="destination">${esc(p.Address)}</code>`:'<p>Do not send another payment. Check with the seller before taking any further action.</p>'}
     <p>${seller?'Your wallet check':'Seller’s report'} · ${esc(p.Status)} · ${p.Depth} confirmations required</p>
     <small>Last checked ${new Date(p.Checked).toLocaleString()}. ${p.Status.includes('review')?'Pause the exchange and discuss the discrepancy.':''}</small>
     <p>Quote ends ${new Date(p.Due).toLocaleString()}. Don’t send twice.</p>
-    ${open ? seller ? button('check','Check wallet') : p.Status === 'waiting' ? button('sent','I sent it') : '' : ''}</section>` : '';
+    ${elapsed&&open?'<p>This request has expired. Pause the order to resolve any transfer.</p>':''}
+    ${(open||dispute)&&seller?button('check','Check wallet'):canPay?button('sent','I sent it'):''}</section>` : '';
   screen.innerHTML = `<div class="panel"><a href="#orders">‹ All orders</a><h1>${esc(o.Offer.title)}</h1>
     <p>${esc(o.Offer.price_unit)} ${esc(o.Offer.price)} · <strong id="stage">${esc(o.State)}</strong></p>
     ${requested&&!seller ? '<p>Waiting for the seller to accept. Refresh to check for a reply.</p>' : ''}
     <p>Quantity · ${o.Quantity||1}</p>${terms(o.Offer)}${delivery}
-    ${open&&!shipping&&!ready?(seller?'<p>Wait for the buyer to inspect the item.</p>':button('inspect','I inspected the item')):''}
+    ${open&&!shipping&&!ready?(seller?'<p>Wait for the buyer to inspect the item.</p>':`<p>Meet in public. Check condition and fit first. You can walk away without paying.</p>${button('inspect','I inspected the item')} ${button('decline_inspection','Decline after inspection')}`):''}
     ${dispute?`<div class="note">Order paused. Discuss the problem here. Both must agree to proceed or cancel. No funds are held or returned by Freeman.
       ${o.Proposal?`<p>${o.ProposedBySeller?'Seller':'Buyer'} proposes to ${o.Proposal==='end'?'cancel':'resume'}.</p>`:''}
       ${o.Before==='seller reports handoff'?o.Returned?'Seller acknowledges return.':o.ReturnClaim?`Buyer reports return. ${seller?button('returned','I got the item back'):''}`:!seller?button('return','I returned the item'):'' : ''}
       ${p?o.RefundAcknowledged?'Buyer acknowledges refund.':o.RefundClaim?`Seller reports refund. ${!seller?button('refund_received','I got the refund'):''}`:seller?button('refund','I sent a refund separately'):'' : ''}
-      ${!o.ReturnClaim&&!o.RefundClaim?button('resume','Agree to resume'):''}${button('end','Agree to cancel')}</div>`:''}
+      ${!o.ReturnClaim&&!o.RefundClaim?button('resume','Agree to resume'):''}${allowEnd?button('end',unpaid?(seller?'Recheck wallet and cancel':'I sent nothing · request cancellation'):'Agree to cancel'):'<p>Check the wallet first. For a transfer, confirm the refund separately before agreeing to cancel. Without a transfer, wait for the buyer to request cancellation.</p>'}</div>`:''}
+    ${closed?`<p>${o.State==='complete'?'Buyer acknowledged receipt.':'Order canceled. No automatic refund.'} ${o.RefundAcknowledged?'Buyer acknowledged a separate refund.':''} ${o.Returned?'Seller acknowledged the return.':''}</p>`:''}
     ${o.State==='complete'&&!seller&&!o.Stars?'<form data-act="review"><label>Rate this order<select name="Stars"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label><p>Contributes to the shop average. The seller sees this rating.</p><button>Leave feedback</button></form>':''}
     ${o.Stars?`<p id="review">Feedback · ${o.Stars} / 5</p>`:''}
     ${pay}

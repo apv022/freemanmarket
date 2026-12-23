@@ -16,7 +16,11 @@ func TestShopBrowser(t *testing.T) {
 		t.Skip("set FM_BROWSER=1 after npm ci in e2e/ui")
 	}
 	for _, cur := range []string{"btc", "xmr"} {
-		for _, mode := range []string{"pickup", "ship", "import"} {
+		modes := []string{"pickup", "ship", "import"}
+		if cur == "btc" {
+			modes = append(modes, "return")
+		}
+		for _, mode := range modes {
 			t.Run(cur+"/"+mode, func(t *testing.T) {
 				p := NewPeer(t, "Fern")
 				var w wallet
@@ -37,7 +41,7 @@ func TestShopBrowser(t *testing.T) {
 				}
 				defer cmd.Process.Kill()
 				scan := bufio.NewScanner(stdout)
-				paid, done := false, false
+				paid, done, refunded := false, false, false
 				for scan.Scan() {
 					switch scan.Text() {
 					case "pay":
@@ -49,13 +53,32 @@ func TestShopBrowser(t *testing.T) {
 						paid = true
 						p.Restart()
 						fmt.Fprintln(stdin, "restart")
+					case "refund":
+						if mode != "return" || !paid || refunded {
+							t.Fatal("invalid separate refund")
+						}
+						core := w.(*btcNet)
+						// Supply the fee independently of the invoice and read the
+						// buyer's receipt before permitting the UI acknowledgment.
+						fee := core.cli(t, "-rpcwallet=shop", "getnewaddress")
+						core.pay(t, fee, "0.01")
+						core.mine(t, 1)
+						back := core.cli(t, "-rpcwallet=buyer", "getnewaddress")
+						core.cli(t, "-rpcwallet=shop", "sendtoaddress", back, "0.25")
+						core.mine(t, 3)
+						if core.cli(t, "-rpcwallet=buyer", "getreceivedbyaddress", back, "3") != "0.25000000" {
+							t.Fatal("missing return transfer")
+						}
+						refunded = true
+						p.Restart()
+						fmt.Fprintln(stdin, "returned")
 					case "complete":
 						done = true
 					default:
 						t.Fatal("unexpected browser output")
 					}
 				}
-				if err := cmd.Wait(); err != nil || !done || !paid {
+				if err := cmd.Wait(); err != nil || !done || !paid || (mode == "return") != refunded {
 					t.Fatalf("browser failed %v %s", err, stderr.String())
 				}
 			})
