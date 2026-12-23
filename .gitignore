@@ -5,4 +5,7 @@
 /e2e/ui/shots/
 /app/node_modules/
 /app/dist/
+__pycache__/
+*.pyc
+
 
