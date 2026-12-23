@@ -4,6 +4,8 @@
 **Branch:** `nostr/pwa` (branched from `master` at `1465153`)  
 **Status:** Design & protocol specification governing the `app/` phone web app. Supersedes `docs/DECISIONS.md` items 2 and 3, and narrows `AGENTS.md` on mainnet payments as directed by APV.
 
+> **Changed on 2026-12-23, branch `demo/pen-sale`.** In-person sales no longer go through relays. The seller's code carries the signed invoice (see [PROTOCOL.md](PROTOCOL.md)). Sections 7.4 (which QR to show), 10.1 (the pen sale) and 10.4 (which wallet) below describe the first version. For the current state read [HANDOFF.md](HANDOFF.md).
+
 ---
 
 ## 1. The Target Moment & Core Constraints

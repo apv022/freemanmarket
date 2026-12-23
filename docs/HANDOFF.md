@@ -1,0 +1,72 @@
+# Handoff
+
+For whoever picks this up next, person or agent. Read this, then [TASKS.md](../TASKS.md) and [AGENTS.md](../AGENTS.md).
+
+## What this is
+
+`app/` is the product: a static web app for selling things on Nostr and getting paid in bitcoin. The Go code in the rest of the repo is the earlier local pilot and is not part of the January 3 demo.
+
+The demo: APV sells a pen on January 3. A stranger's iPhone scans the Pixel's screen, pays from any Lightning wallet, both phones say Paid. [DEMO.md](DEMO.md) is what APV follows on the day.
+
+Work branch: `demo/pen-sale`, made from `nostr/pwa`. `master` does not have it yet. **Merging to `master` and going live both wait for APV's yes**, because Vercel would publish `master`. Address picked: `freeman.solarae.io`, steps in [DEPLOY.md](DEPLOY.md).
+
+## How a sale works
+
+1. `src/domain/till.js` asks the seller's wallet for an invoice, signs it with the item (`src/domain/checkout.js`), and stores the sale on the phone.
+2. `src/ui/views/inperson.js` shows it as a QR code. The format is in [PROTOCOL.md](PROTOCOL.md).
+3. The buyer's phone opens `src/ui/views/checkout.js`. Nothing it needs comes from a relay.
+4. Both phones ask the wallet's server until it shows the payment's secret. `src/main.js` puts the green screen up wherever the seller is in the app.
+
+`src/ui/app-state.js` ties it together: accounts, relays, listings, private orders, the outbox of unsent messages. `src/pay/lightning.js` is the only code that talks to wallets, and it refuses any connection that can spend.
+
+## Rules that must not break
+
+- Never green without the wallet's word or the seller's own tap, and the tap says it was a tap.
+- No answer from a wallet is not "unpaid".
+- Practice mode is yellow and black stripes. Never green, never a tick.
+- No keys, wallet strings or real addresses in the repo or in logs. Tests use test money only.
+- Copy lives in `src/i18n/en.js`. Plain words, short.
+- The large drawing and the hand icon are APV's. Resize them, don't redraw them.
+
+## Build and test
+
+```sh
+cd app
+npm ci --ignore-scripts
+npm run build          # app/dist, same bytes every time
+npm run test:unit
+npm run test:chaos     # relays that lie, flood, drop and die
+```
+
+Real Lightning on one machine, with test money. About two minutes the first time:
+
+```sh
+GOBIN=$HOME/fm-tools go install github.com/btcsuite/btcd@v0.24.2
+# lnd v0.18.5-beta from github.com/lightningnetwork/lnd/releases, put `lnd` in ~/fm-tools
+export FM_BTCD_BIN=$HOME/fm-tools/btcd FM_LND_BIN=$HOME/fm-tools/lnd
+npm run test:ln        # the seller's logic against two real nodes
+cd test/phones && npm ci && npx playwright install chromium webkit
+node phones.mjs shots  # Pixel-sized Chromium sells to iPhone-sized WebKit, with pictures
+node more.mjs shots    # shipping, wallet connections, backup, small screens
+```
+
+`.github/workflows/phones.yml` runs all of it on every push to `demo/pen-sale` and keeps the pictures on the `ci/screens` branch. That branch holds pictures only and is never merged.
+
+To look at it by hand: `npm run build`, then serve `app/dist` with any static server on `localhost`. `?relays=ws://127.0.0.1:7777` picks relays, on localhost only.
+
+## Not proved
+
+Only real phones can answer these. The order to test them in is at the end of [DEMO.md](DEMO.md).
+
+- That cake.cash answers payment checks the way Breez's open-source server does. The app tests this when the address is added and says so.
+- That each iPhone wallet opens from the Pay button with the amount filled in.
+- Vanadium on GrapheneOS: install, sound, screen staying on, coming back after a lock.
+- Public relays accepting the listings and private messages from a phone. The sale doesn't need them.
+- Bitcoin on-chain and Monero on real phones.
+
+## Known gaps
+
+- Bitcoin on-chain and Monero are offered on item pages and orders, not in the counter code.
+- Stock is counted on the seller's phone. Two seller phones with one account can oversell.
+- A price in dollars needs two exchange-rate sources to agree. Sats prices need none.
+- The seller's phone believes its own wallet server if it says settled without giving the secret.

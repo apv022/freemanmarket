@@ -9,3 +9,5 @@ __pycache__/
 *.pyc
 
 
+/app/test/phones/node_modules/
+/app/test/phones/shots/

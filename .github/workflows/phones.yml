@@ -70,8 +70,10 @@ jobs:
           cd app/test/phones
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium webkit
-          node phones.mjs /tmp/screens/after 2>&1 | tee /tmp/phones.log
-          exit "${PIPESTATUS[0]}"
+          set +e
+          timeout 420 node phones.mjs /tmp/screens/after 2>&1 | tee /tmp/phones.log; a=${PIPESTATUS[0]}
+          timeout 240 node more.mjs /tmp/screens/after 2>&1 | tee -a /tmp/phones.log; b=${PIPESTATUS[0]}
+          exit $((a + b))
         shell: bash
       - name: The version before this work
         if: always() && steps.phones.outcome != 'skipped'
