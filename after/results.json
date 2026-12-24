@@ -3,121 +3,121 @@
     {
       "name": "first-time setup, by thumb",
       "ok": true,
-      "ms": 4360,
-      "note": "0.7 s from Start selling to a live code"
+      "ms": 4518,
+      "note": "0.8 s from Start selling to a live code"
     },
     {
       "name": "check everything",
       "ok": true,
-      "ms": 184,
+      "ms": 234,
       "note": ""
     },
     {
       "name": "the pen sale",
       "ok": true,
-      "ms": 8334,
-      "note": "page ready 140 ms after the scan, both screens Paid 941 ms after the wallet started paying"
+      "ms": 7950,
+      "note": "page ready 220 ms after the scan, both screens Paid 950 ms after the wallet started paying"
     },
     {
       "name": "someone else with a photo of the old code gets no bill and no green screen",
       "ok": true,
-      "ms": 911,
+      "ms": 861,
       "note": ""
     },
     {
       "name": "backup plan: scan from inside a wallet",
       "ok": true,
-      "ms": 3551,
+      "ms": 3679,
       "note": ""
     },
     {
       "name": "every relay dies in the middle of a sale",
       "ok": true,
-      "ms": 5748,
+      "ms": 5925,
       "note": ""
     },
     {
       "name": "the seller’s phone is locked while they pay, then opened",
       "ok": true,
-      "ms": 5259,
-      "note": "Paid 32 ms after unlocking"
+      "ms": 4846,
+      "note": "Paid 46 ms after unlocking"
     },
     {
       "name": "the browser throws both pages away while they pay",
       "ok": true,
-      "ms": 2970,
+      "ms": 2644,
       "note": ""
     },
     {
       "name": "the wallet’s server goes down: no false Paid, says so, then catches up",
       "ok": true,
-      "ms": 8574,
+      "ms": 8502,
       "note": ""
     },
     {
       "name": "marking it by hand asks first and says who decided",
-      "ok": false,
-      "ms": 12708,
-      "note": "locator.waitFor: Timeout 12000ms exceeded."
+      "ok": true,
+      "ms": 1391,
+      "note": ""
     },
     {
       "name": "an old code",
       "ok": true,
-      "ms": 637,
+      "ms": 719,
       "note": ""
     },
     {
       "name": "a tampered code is refused",
       "ok": true,
-      "ms": 525,
+      "ms": 637,
       "note": ""
     },
     {
       "name": "practice can’t be mistaken for the real thing",
-      "ok": false,
-      "ms": 13558,
-      "note": "locator.waitFor: Timeout 12000ms exceeded."
+      "ok": true,
+      "ms": 1642,
+      "note": ""
     },
     {
       "name": "sell something yourself, from the Paid screen",
-      "ok": false,
-      "ms": 590,
-      "note": "Cannot read properties of null (reading 'replace')"
+      "ok": true,
+      "ms": 5852,
+      "note": "0.7 s of machine time, 5 fields"
     },
     {
       "name": "browse, item page, money page, dark mode",
-      "ok": false,
-      "ms": 12850,
-      "note": "locator.waitFor: Timeout 12000ms exceeded."
+      "ok": true,
+      "ms": 4546,
+      "note": ""
     },
     {
       "name": "front page: Freeman Market first, the rest of Nostr below, neither lost",
       "ok": true,
-      "ms": 7769,
+      "ms": 7964,
       "note": ""
     },
     {
       "name": "sold out, then restocked",
       "ok": true,
-      "ms": 146,
+      "ms": 169,
       "note": ""
     },
     {
       "name": "order from the item page while standing there",
-      "ok": false,
-      "ms": 12772,
-      "note": "locator.getAttribute: Timeout 12000ms exceeded."
+      "ok": true,
+      "ms": 3003,
+      "note": ""
     },
     {
       "name": "reopens with no signal at all",
       "ok": true,
-      "ms": 1862,
+      "ms": 1898,
       "note": ""
     },
     {
       "name": "works from a subfolder too",
       "ok": true,
-      "ms": 176,
+      "ms": 191,
       "note": ""
     },
     {

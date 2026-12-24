@@ -1,45 +1,45 @@
-ok   first-time setup, by thumb  (0.7 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.8 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 140 ms after the scan, both screens Paid 941 ms after the wallet started paying)
+ok   the pen sale  (page ready 220 ms after the scan, both screens Paid 950 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 32 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 46 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
-FAIL marking it by hand asks first and says who decided: locator.waitFor: Timeout 12000ms exceeded. Call log:   - waiting for locator('#paid-overlay:not(.hidden) [data-testid="paid-title"]') to be visible
+ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
-FAIL practice can’t be mistaken for the real thing: locator.waitFor: Timeout 12000ms exceeded. Call log:   - waiting for locator('#paid-overlay:not(.hidden) [data-testid="paid-title"]') to be visible
-FAIL sell something yourself, from the Paid screen: Cannot read properties of null (reading 'replace')
-FAIL browse, item page, money page, dark mode: locator.waitFor: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="listing-card"]').nth(1) to be visible
+ok   practice can’t be mistaken for the real thing
+ok   sell something yourself, from the Paid screen  (0.7 s of machine time, 5 fields)
+ok   browse, item page, money page, dark mode
 ok   front page: Freeman Market first, the rest of Nostr below, neither lost
 ok   sold out, then restocked
-FAIL order from the item page while standing there: locator.getAttribute: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="open-wallet-link"]')
+ok   order from the item page while standing there
 ok   reopens with no signal at all
 ok   works from a subfolder too
 ok   no script errors on either phone
 
-16 of 21 passed
+21 of 21 passed
 ok   a wallet connection that can spend is refused, a receive-only one works
-FAIL a counter sale over the wallet connection: locator.waitFor: Timeout 9000ms exceeded. Call log:   - waiting for locator('#paid-overlay:not(.hidden) [data-testid="paid-title"]') to be visible
+ok   a counter sale over the wallet connection
 ok   private keys are refused, a watch-only key is checked first
 ok   a shipped order, start to finish, with hostile text in the title
 ok   backup made on one phone opens on another
 ok   nothing spills off a 320 px screen, menu works from the keyboard
 ok   no script errors
 
-6 of 7 passed
+7 of 7 passed
 ok   every way in asks about your own account first, and makes nothing by itself
 ok   sign in with a signer app on the phone
-FAIL sell with it, also after a reload: page.fill: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="setup-title"]')
-FAIL My listings finds items from other apps and other relays: locator.waitFor: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="my-listing"]').filter({ hasText: 'Pen' }) to be visible
-FAIL an edit replaces the same listing and keeps what the other app wrote: the change is missing
+ok   sell with it, also after a reload
+ok   My listings finds items from other apps and other relays
+ok   an edit replaces the same listing and keeps what the other app wrote
 ok   mark sold, put back up
-FAIL take down asks first, says what it can’t promise, and it stays down: locator.waitFor: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="my-listing"]').filter({ hasText: 'Pen' }) to be visible
-FAIL a signer app that has gone quiet gets a plain message: locator.click: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="my-listing"]').filter({ hasText: 'Pen' }).locator('[data-testid="mark-sold"]')
+ok   take down asks first, says what it can’t promise, and it stays down
+ok   a signer app that has gone quiet gets a plain message
 ok   a signer in the browser signs straight in
 ok   switch from an account made here to your own, and lose nothing
 ok   no script errors
 
-6 of 11 passed
+11 of 11 passed
