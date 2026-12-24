@@ -5,7 +5,7 @@ name: Pen sale on two phones
 on:
   workflow_dispatch:
   push:
-    branches: [demo/pen-sale]
+    branches: ['demo/**']
     paths: ['app/**', '.github/workflows/phones.yml']
 
 permissions:
@@ -61,6 +61,7 @@ jobs:
         id: phones
         shell: bash
         run: |
+          set +e # run both suites even if the first one fails
           mkdir -p /tmp/screens
           cd app/test/phones
           timeout 420 node phones.mjs /tmp/screens/after 2>&1 | tee /tmp/screens/phones.log; a=${PIPESTATUS[0]}
