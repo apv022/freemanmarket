@@ -231,7 +231,7 @@ function orderPage(container, app, orderId) {
     }
     if (o.state === S.PAID && !seller && mustSay(o)) return whereTo(o);
     if ((o.state === S.HANDED_OFF || (o.state === S.PAID && o.delivery !== 'shipping')) && !seller) {
-      return el('button', { type: 'button', class: 'primary big', disabled: o.state === S.PAID && !o.inPerson, dataset: { testid: 'confirm-received-btn' }, onClick: job(() => send('confirm_received')) }, t('orders.confirmReceived'));
+      return el('button', { type: 'button', class: 'primary big', dataset: { testid: 'confirm-received-btn' }, onClick: job(() => send('confirm_received')) }, t('orders.confirmReceived'));
     }
     if (o.state === S.COMPLETED && !seller && !o.reviewed) {
       const good = el('textarea', { placeholder: t('orders.notePh'), maxlength: '500', dataset: { testid: 'buyer-note-input' } });

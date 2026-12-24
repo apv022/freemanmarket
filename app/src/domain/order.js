@@ -551,7 +551,7 @@ function applyTransition(state, { ev, actor, isSeller, isBuyer, action, stockLed
       return true;
     }
     case 'confirm_received': {
-      if (!isBuyer || (state.state !== ORDER_STATES.HANDED_OFF && !(state.inPerson && state.state === ORDER_STATES.PAID))) return false;
+      if (!isBuyer || (state.state !== ORDER_STATES.HANDED_OFF && state.state !== ORDER_STATES.PAID)) return false;
       if (stockLedger) stockLedger.commitSold(state.listingCoord, state.id);
       state.state = ORDER_STATES.COMPLETED;
       state.shippingAddress = null;
