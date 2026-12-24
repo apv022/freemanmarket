@@ -40,8 +40,8 @@
 - [x] My listings on a second device explains itself and brings the account over. An installed copy looks for a new version whenever it's opened again.
 - [ ] Try Amber on the Pixel.
 - [x] Front page: Freeman Market listings first, then "More from Nostr" (APV's choice, December 23, 2026).
-- [x] Accounts behind a profile picture: switch, add, back up, remove from this device. Several photos and videos per listing, areas from a town list, our own dropdowns. `demo/accounts-and-pictures`, waiting for APV's yes.
+- [x] Accounts behind a profile picture: switch, add, back up, remove from this device. Several photos and videos per listing, areas from a town list, our own dropdowns. APV said yes on December 23, 2026 (Pacific); live in `master` at `28fd2eb`.
 - [x] Picture uploads spelled the way Primal reads them. They were being refused.
 - [x] Following or hiding a seller no longer replaces the account's public follow and mute lists.
-- [x] Online orders a stranger can finish alone: the ranked list in `docs/HANDOFF.md`. `demo/orders`, on top of `demo/accounts-and-pictures`, waiting for APV's yes.
+- [x] Online orders a stranger can finish alone: the ranked list in `docs/HANDOFF.md`. `demo/orders`, on top of APV said yes on December 23, 2026 (Pacific); live in `master` at `28fd2eb`.
 - [ ] One real online order between two real phones, with a small payment made while the seller's phone is off.

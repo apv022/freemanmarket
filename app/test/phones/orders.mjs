@@ -165,6 +165,7 @@ try {
     await other.goto(`${base}${mail.slice(mail.indexOf('#'))}`);
     await other.locator(id('order-state-pill')).waitFor();
     await other.locator('.bubble', { hasText: 'red hat' }).waitFor();
+    await other.getByText('From APV').waitFor(); // it has never seen this seller, so it has to go and ask
     assert(!await spills(other), 'spills off a small screen');
     await shot(other, 'order-12-other-phone', true);
   });

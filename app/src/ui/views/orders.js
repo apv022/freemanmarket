@@ -197,7 +197,7 @@ function orderPage(container, app, orderId) {
       typed['shipping-address-input'] = '';
       editing = false;
       draw();
-    }) }, el('label', {}, t('orders.addressLabel'), text), el('p', { class: 'small muted' }, t('orders.addressNote', { who: Them(o) })),
+    }) }, el('label', {}, t('orders.addressLabel'), text), el('p', { class: 'small muted' }, t('orders.addressNote', { them: them(o) })),
     el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'send-address-btn' } }, t('orders.sendAddress')));
   }
 
@@ -305,14 +305,26 @@ function orderPage(container, app, orderId) {
   function celebrate(o, seller) {
     const paid = PAID_STATES.includes(o.state) || Boolean(paidHere(o));
     if (was === false && paid && !seller) {
-      showPaid({ amount: money(o), title: o.listingTitle, manual: o.paidManual && !paidHere(o), sound: app.soundEnabled, note: t(`orders.say.paid.${o.delivery}`, { who: Them(o) }), actions: [{ label: t('paid.done'), testid: 'paid-done' }] });
+      showPaid({ amount: money(o), title: o.listingTitle, manual: o.paidManual && !paidHere(o), sound: app.soundEnabled, note: t(`orders.say.paid.${o.delivery}`, { who: Them(o), them: them(o) }), actions: [{ label: t('paid.done'), testid: 'paid-done' }] });
     }
     was = paid;
+  }
+
+  // A phone that opened a private link knows neither the seller nor the item, and the order itself arrives a moment later.
+  let looked = false;
+  function lookUp(o) {
+    if (looked) return;
+    looked = true;
+    if (!app.profiles.has(o.sellerPubkey)) app.fetchSellerFacts(o.sellerPubkey, app.settings.relays).catch(() => {});
+    if (app.listings.has(o.listingCoord)) return;
+    const [kind, pubkey, ...d] = o.listingCoord.split(':');
+    app.fetchListingByCoord({ kind: Number(kind), pubkey, d: d.join(':'), facts: false }).catch(() => {});
   }
 
   async function beat() {
     draw();
     const o = get();
+    if (o) lookUp(o);
     if (!o || checking || app.isSellerOf(o) || !PAYABLE.concat(S.CANCELLED).includes(o.state) || document.visibilityState === 'hidden') return;
     if (paidHere(o) || Date.now() - checkedAt < (paying ? 1500 : 4000)) return;
     checking = true;
@@ -322,11 +334,7 @@ function orderPage(container, app, orderId) {
   const unsub = app.subscribeChange((why) => { if (why === `order:${orderId}` || /^(paid:|listing|profile|wallets|resume|identity)/.test(why)) draw(); });
   const timer = setInterval(beat, 1000);
   draw();
-  app.fetchSellerFacts && get() && !app.profiles.has(get().sellerPubkey) && app.fetchSellerFacts(get().sellerPubkey, app.settings.relays).catch(() => {});
-  if (get() && !app.listings.has(get().listingCoord)) {
-    const [kind, pubkey, ...d] = get().listingCoord.split(':');
-    app.fetchListingByCoord({ kind: Number(kind), pubkey, d: d.join(':'), facts: false }).catch(() => {});
-  }
+  if (get()) lookUp(get());
   return () => { gone = true; clearInterval(timer); unsub(); };
 
   function job(fn) {
