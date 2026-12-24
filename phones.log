@@ -1,23 +1,23 @@
-ok   first-time setup, by thumb  (0.8 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.7 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 225 ms after the scan, both screens Paid 924 ms after the wallet started paying)
+ok   the pen sale  (page ready 172 ms after the scan, both screens Paid 919 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 48 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 35 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
 ok   practice can’t be mistaken for the real thing
-ok   sell something yourself, from the Paid screen  (0.7 s of machine time, 5 fields)
+ok   sell something yourself, from the Paid screen  (0.5 s of machine time, 5 fields)
 ok   browse, item page, money page, dark mode
-FAIL front page: Freeman Market first, the rest of Nostr below, neither lost: locator.waitFor: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="browse-more"] [data-testid="listing-card"]').nth(20) to be visible
-ok   sold out, then restocked
-ok   order from the item page while standing there
-ok   reopens with no signal at all
+ok   front page: Freeman Market first, the rest of Nostr below, neither lost
+FAIL sold out, then restocked: page.waitForSelector: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="restock-btn"]') to be visible
+FAIL order from the item page while standing there: page.waitForSelector: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="inperson-qr-stage"]') to be visible
+FAIL reopens with no signal at all: page.waitForSelector: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="inperson-qr-stage"]') to be visible
 ok   works from a subfolder too
 ok   no script errors on either phone
 
-20 of 21 passed
+18 of 21 passed
