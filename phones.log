@@ -1,26 +1,26 @@
-ok   first-time setup, by thumb  (0.8 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.7 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 234 ms after the scan, both screens Paid 2371 ms after the wallet started paying)
+ok   the pen sale  (page ready 116 ms after the scan, both screens Paid 910 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 45 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 38 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
 ok   practice can’t be mistaken for the real thing
-ok   sell something yourself, from the Paid screen  (0.7 s of machine time, 5 fields)
+ok   sell something yourself, from the Paid screen  (0.5 s of machine time, 5 fields)
 ok   browse, item page, money page, dark mode
 ok   front page: Freeman Market first, the rest of Nostr below, neither lost
-ok   sold out, then restocked
-ok   order from the item page while standing there
-ok   reopens with no signal at all
+FAIL sold out, then restocked: page.evaluate: TypeError: Cannot read properties of undefined (reading 'quantity')     at eval (eval at evaluate (:377:30), <anonymous>:1:110)     at UtilityScript.evaluate (<anonymous>:379:16)
+FAIL order from the item page while standing there: page.waitForSelector: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="inperson-qr-stage"]') to be visible
+FAIL reopens with no signal at all: page.waitForSelector: Timeout 12000ms exceeded. Call log:   - waiting for locator('[data-testid="inperson-qr-stage"]') to be visible
 ok   works from a subfolder too
 ok   no script errors on either phone
 
-21 of 21 passed
+18 of 21 passed
 ok   a wallet connection that can spend is refused, a receive-only one works
 ok   a counter sale over the wallet connection
 ok   private keys are refused, a watch-only key is checked first
@@ -39,12 +39,12 @@ ok   mark sold, put back up
 ok   take down asks first, says what it can’t promise, and it stays down
 ok   a signer app that has gone quiet gets a plain message
 ok   a signer in the browser signs straight in
-ok   switch from an account made here to your own, and lose nothing
+FAIL switch to a new account: My listings, the counter, orders and the wallet are its own, also after a reload: locator.click: Error: strict mode violation: locator('[data-testid="menu-account"]').filter({ hasText: 'npub1' }) resolved to 2 elements:     1) <button type="button" class="account-row" aria-current="true" data-testid="menu-account" data-npub="npub1vanrpk4uvdjq23ps0xucz62atpl2762sjvaf85v7vf2w5c9p2hls92eanm">…</button> aka getByRole('button', { name: 'Table 4 npub1vanrpk4uv…' })     2) <button type="button" class="account-row" data-testid="menu-account" data-npub="npub1rnnucl3m73ecv92auwv9tfxpfqx2ylauhvdj8fzxy33zcx2fmm8skscc90">…</button> aka getByRole('button', { name: 'npub1rnnucl3… npub1rnnucl3m7…' })
 ok   My listings on another computer says why it’s empty and brings the account over
 ok   a phone with an older copy installed is offered the new one
 ok   no script errors
 
-13 of 13 passed
+12 of 13 passed
 ok   the face at the top: nobody, then two accounts, and switching
 ok   accounts page: a name and a picture for one made here
 ok   an account from elsewhere shows its own name and picture, and offers no form
