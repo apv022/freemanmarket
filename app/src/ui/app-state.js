@@ -611,7 +611,8 @@ export class FreemanApp {
     this.claims.set(orderId, claim);
     try {
       const inv = decodeBolt11(r.reference);
-      if (this.till.sales.has(inv.paymentHash) || !this.wallets.lud16) return; // the till is already watching its own
+      if (this.till.sales.has(inv.paymentHash)) { this.till.hint(inv.paymentHash); return; } // one of ours: look now, not in five seconds
+      if (!this.wallets.lud16) return;
       const listing = this.listings.get(order.listingCoord);
       const { amountSats } = await this.resolveAmounts(listing, order.quantity, order.delivery === 'shipping');
       const sats = listing.currency === 'SATS' ? amountSats : (amountSats * 95n) / 100n; // the rate moved between their phone and ours
