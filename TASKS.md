@@ -36,6 +36,6 @@
 - [x] Stock no longer stays one too high when the browser closes in the instant a sale is paid.
 - [x] Setup asks for an existing Nostr account first, on every page that needs a seller. `demo/my-listings`.
 - [x] My listings: edit, mark sold, take down, across accounts and other apps. `demo/my-listings`.
-- [ ] APV's yes to put `demo/my-listings` live.
+- [x] APV said yes to the new setup and My listings, December 23. Merged into `master`, which Vercel puts live.
 - [ ] Try Amber on the Pixel.
 - [x] Front page: Freeman Market listings first, then "More from Nostr" (APV's choice, December 23, 2026).
