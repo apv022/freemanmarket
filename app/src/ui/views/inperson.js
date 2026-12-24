@@ -83,7 +83,7 @@ export function renderInPersonView(container, app) {
     return el('form', {
       class: 'setup',
       onSubmit: busy(async () => {
-        const { listing } = await app.publishListing({ title: title.value, price: price.value, currency: cur.value, quantity: 10, condition: 'new', category: 'other', delivery: 'pickup', accepts: ['lightning'], images: await photo.images() });
+        const { listing } = await app.publishListing({ title: title.value, price: price.value, currency: cur.value, quantity: 10, condition: 'new', category: 'other', delivery: 'pickup', accepts: ['lightning'], ...(await photo.media()) });
         app.setCounterItem(listing.coord);
         draw();
       }),

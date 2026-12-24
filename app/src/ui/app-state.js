@@ -28,7 +28,7 @@ import {
   buildChatRumor,
 } from '../domain/order.js';
 import { IdentityManager, SIGNER_TYPES } from '../domain/identity.js';
-import { DEFAULT_BLOSSOM_SERVERS } from '../domain/media.js';
+import { DEFAULT_BLOSSOM_SERVERS, OLD_BLOSSOM_SERVERS } from '../domain/media.js';
 import {
   KIND_FOLLOWS,
   KIND_MUTE,
@@ -156,6 +156,7 @@ export class FreemanApp {
     const rawSettings = await this.store.get('settings_v2');
     if (rawSettings) {
       this.settings = { ...this.settings, ...rawSettings };
+      if (String(rawSettings.blossomServers) === String(OLD_BLOSSOM_SERVERS)) this.settings.blossomServers = [...DEFAULT_BLOSSOM_SERVERS]; // never changed by hand
     }
     const rawWallets = await this.store.get('wallets_v2');
     if (rawWallets) {

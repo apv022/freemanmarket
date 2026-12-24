@@ -17,21 +17,30 @@ const listen = (server, port = 0) => new Promise((resolve) => server.listen(port
 
 /** Any built copy of the site. `base` serves it from a subfolder too. */
 export async function serveSite(dist, base = '/') {
-  const media = new Map(); // a small image server too, the way Blossom does it: PUT /upload, then GET /<hash>.jpg
+  const media = new Map(); // hash -> bytes.
+  const self = { media, stuck: false }; // stuck: takes an upload and never answers, like Wi-Fi at a party
+  // a small image server too, the way Blossom does it: PUT /upload, then GET /<hash>.jpg
   const server = http.createServer(async (req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (req.method === 'PUT' && p === '/upload') {
+      if (self.stuck) { req.resume(); return; }
       const parts = [];
       for await (const c of req) parts.push(c);
       const bytes = Buffer.concat(parts);
       const hash = crypto.createHash('sha256').update(bytes).digest('hex');
       if (!/^Nostr /.test(req.headers.authorization || '')) { res.writeHead(401).end(); return; }
       media.set(hash, bytes);
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ sha256: hash, url: `http://${req.headers.host}/${hash}.jpg` }));
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ sha256: hash, url: `http://${req.headers.host}/${hash}.${/^video/.test(req.headers['content-type']) ? 'mp4' : 'jpg'}` }));
       return;
     }
     const shot = media.get(p.slice(1, 65));
-    if (shot) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(shot); return; }
+    if (shot) {
+      const part = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''); // Safari won't play a video without this
+      const from = part ? Number(part[1]) : 0;
+      const to = part && part[2] ? Math.min(Number(part[2]), shot.length - 1) : shot.length - 1;
+      res.writeHead(part ? 206 : 200, { 'Content-Type': p.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg', 'Accept-Ranges': 'bytes', 'Content-Length': to - from + 1, ...(part ? { 'Content-Range': `bytes ${from}-${to}/${shot.length}` } : {}) }).end(shot.subarray(from, to + 1));
+      return;
+    }
     if (!p.startsWith(base)) { res.writeHead(404).end(); return; }
     const file = path.join(dist, path.normalize(p.slice(base.length) || 'index.html'));
     if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404).end(); return; }
@@ -39,7 +48,7 @@ export async function serveSite(dist, base = '/') {
     fs.createReadStream(file).pipe(res);
   });
   const port = await listen(server);
-  return { media, url: `http://127.0.0.1:${port}${base}`, stop: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+  return Object.assign(self, { url: `http://127.0.0.1:${port}${base}`, stop: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) });
 }
 
 export async function startRelay(port = 0) {

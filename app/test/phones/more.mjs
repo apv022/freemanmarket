@@ -143,7 +143,7 @@ try {
     await other.fill(id('nsec-input'), backup);
     await other.fill(id('nsec-pass-input'), 'pen-party-backup-2026');
     await other.click(id('import-secret-btn'));
-    await other.waitForSelector(id('export-backup-btn'), { timeout: 20000 });
+    await other.waitForSelector(id('account'), { timeout: 20000 });
     await go(other, '#/');
     await other.locator(id('listing-card'), { hasText: 'Pen' }).first().waitFor();
     await go(other, '#/identity');

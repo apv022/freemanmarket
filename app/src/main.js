@@ -129,6 +129,11 @@ function wireOfflineShell() {
 
 primeAudio();
 window.addEventListener('hashchange', render);
+// "Add an item" while still looking at the one just added: same address, so the browser wouldn't do anything.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[href^="#/"]');
+  if (a && a.getAttribute('href') === location.hash && !e.defaultPrevented && !e.metaKey && !e.ctrlKey) render();
+});
 
 // Storage can hang in some private windows. A buyer should never wait for it.
 const ready = app.init({ light: true }).catch(() => {});

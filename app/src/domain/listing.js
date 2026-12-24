@@ -12,6 +12,8 @@ import {
   checkCoarseLocation,
   clampCoarseGeohash,
   isSafeImageUrl,
+  isSafeHttpUrl,
+  looksLikeVideo,
 } from './rules.js';
 import { isEventExpired, normalizeRelayUrl } from '../core/relays.js';
 
@@ -142,6 +144,16 @@ export function buildListingEventTemplate(input, { draft = false, nowSec = Math.
     }
   });
 
+  // Videos go in `imeta` only (NIP-92). Other shops draw every `image` tag as a picture, so one there would show up broken.
+  for (const v of Array.isArray(input.videos) ? input.videos.slice(0, LIMITS.maxVideos) : []) {
+    if (!isSafeHttpUrl(v?.url)) continue;
+    tags.push(['imeta', `url ${v.url}`, `m ${/^video\/[a-z0-9.+-]+$/.test(v.mime || '') ? v.mime : 'video/mp4'}`,
+      ...(isHex64(v.sha256) ? [`x ${v.sha256}`] : []),
+      ...(/^\d+x\d+$/.test(v.dimensions || '') ? [`dim ${v.dimensions}`] : []),
+      ...(isSafeHttpUrl(v.poster) ? [`image ${v.poster}`] : []),
+      ...(v.fallbacks || []).filter(isSafeHttpUrl).map((f) => `fallback ${f}`)]);
+  }
+
   if (Array.isArray(input.tags)) {
     for (const extra of input.tags.slice(0, 8)) {
       const clean = String(extra || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -240,11 +252,20 @@ export function parseListingEvent(ev, { nowSec = Math.floor(Date.now() / 1000) }
       if (k === 'url') entry.url = v;
       else if (k === 'x' && isHex64(v)) entry.sha256 = v;
       else if (k === 'fallback' && isSafeImageUrl(v)) entry.fallbacks.push(v);
+      else if (k === 'm' && v.startsWith('video/')) entry.mime = v;
+      else if (k === 'dim') entry.dimensions = v;
+      else if (k === 'image' && isSafeHttpUrl(v)) entry.poster = v;
     }
     if (entry.url) imetaByUrl.set(entry.url, entry);
   }
-  const images = getAllTags(ev.tags, 'image')
-    .filter((r) => isSafeImageUrl(r[0]))
+  const isVideo = (url) => (imetaByUrl.get(url)?.mime ? true : looksLikeVideo(url));
+  const pictures = getAllTags(ev.tags, 'image').filter((r) => isSafeImageUrl(r[0]));
+  const videos = [...new Set([...imetaByUrl.keys(), ...pictures.map((r) => r[0])])]
+    .filter((url) => isSafeHttpUrl(url) && isVideo(url))
+    .slice(0, LIMITS.maxVideos)
+    .map((url) => { const m = imetaByUrl.get(url) || {}; return { url, mime: m.mime || '', dimensions: m.dimensions || '', sha256: m.sha256 || '', poster: m.poster || '', fallbacks: (m.fallbacks || []).filter(isSafeHttpUrl) }; });
+  const images = pictures
+    .filter((r) => !isVideo(r[0]))
     .map((r, i) => {
       const meta = imetaByUrl.get(r[0]);
       return {
@@ -297,6 +318,7 @@ export function parseListingEvent(ev, { nowSec = Math.floor(Date.now() / 1000) }
     condition,
     accepts,
     images,
+    videos,
     publishedAt,
     createdAt: ev.created_at,
     expiresAt,
@@ -337,7 +359,9 @@ export function buildListingEditTemplate(l, input) {
   const newPhotos = Array.isArray(input.images); // left out means untouched; an empty list means every photo was removed
   // A photo that stays keeps everything another app wrote about it.
   const notes = new Map(getAllTags(l.raw.tags, 'imeta').map((r) => [String(r.find((x) => String(x).startsWith('url ')) || '').slice(4).trim(), ['imeta', ...r]]));
-  if (newPhotos) made.tags = made.tags.flatMap((row) => (row[0] === 'imeta' ? (notes.has(row[1].slice(4)) ? [] : [row]) : row[0] === 'image' && notes.has(row[1]) ? [row, notes.get(row[1])] : [row]));
+  const shown = new Set(getAllTags(made.tags, 'image').map((r) => r[0]));
+  const urlOf = (row) => row[1].slice(4);
+  if (newPhotos) made.tags = made.tags.flatMap((row) => (row[0] === 'imeta' ? (!notes.has(urlOf(row)) ? [row] : shown.has(urlOf(row)) ? [] : [notes.get(urlOf(row))]) : row[0] === 'image' && notes.has(row[1]) ? [row, notes.get(row[1])] : [row]));
   const sameDelivery = l.delivery === input.delivery;
   const topics = getAllTags(l.raw.tags, 't').map((row) => String(row[0]));
   const topicTags = [...new Set([input.category, ...topics.filter((x) => x.trim().toLowerCase() !== l.category)])].map((x) => ['t', x]);

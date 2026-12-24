@@ -6,7 +6,9 @@ import { isSafeImageUrl } from '../domain/rules.js';
 function pattern(pubkey) {
   const key = /^[0-9a-f]{64}$/.test(pubkey) ? pubkey : '0'.repeat(64);
   const hue = parseInt(key.slice(0, 4), 16) % 360;
-  const bits = parseInt(key.slice(4, 8), 16);
+  let bits = parseInt(key.slice(4, 8), 16) & 0x7fff;
+  const on = (n) => n.toString(2).replace(/0/g, '').length;
+  if (on(bits) < 6) bits ^= 0x7fff; // a dot or two isn't much of a face
   let cells = '';
   for (let i = 0; i < 15; i++) {
     if (!((bits >> i) & 1)) continue;

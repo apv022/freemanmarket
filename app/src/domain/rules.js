@@ -23,6 +23,9 @@ export const LIMITS = {
   addressMax: 400,
   trackingMax: 160,
   maxPhotos: 8,
+  maxVideos: 2,
+  maxVideoMB: 100,
+  maxVideoSec: 90,
   maxStock: 100000,
   maxGeohashPrecision: 5, // ~4.9km x 4.9km — never publish exact street/GPS coordinates
 };
@@ -94,6 +97,9 @@ export function isSafeImageUrl(raw) {
   }
   return isSafeHttpUrl(s);
 }
+
+/** An address that names a video file, wherever an app put it. */
+export const looksLikeVideo = (url) => /\.(mp4|m4v|mov|webm)([?#]|$)/i.test(String(url || ''));
 
 export function isSafePaymentUri(raw) {
   if (typeof raw !== 'string') return false;

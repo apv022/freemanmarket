@@ -32,7 +32,7 @@ async function open(browser, opts) {
   p.on('pageerror', (e) => problems.push(e.message));
   return p;
 }
-const go = (p, hash) => p.goto(`${base}${hash}`);
+const go = (p, hash) => (p.url() === `${base}${hash}` ? p.reload() : p.goto(`${base}${hash}`)); // same address means nothing would happen
 const shot = (p, name) => p.waitForTimeout(260).then(() => p.screenshot({ path: path.join(out, `${name}.png`), animations: 'disabled' }));
 const active = (p) => p.evaluate(() => window.__FREEMAN_APP__.identity.getActiveRecord()?.name || '');
 const ask = (filter) => new Promise((ok, no) => {
@@ -98,7 +98,7 @@ try {
     await until(async () => (await active(pixel)) === 'Pat’s pens', 'name');
     await pixel.setInputFiles(id('profile-picture'), pics(1));
     await pixel.locator('#account-btn .avatar img').waitFor();
-    const [ev] = await until(async () => { const e = await ask({ kinds: [0], authors: [await pixel.evaluate(() => window.__FREEMAN_APP__.identity.getActiveRecord().pubkey)] }); return e[0] && JSON.parse(e[0].content).picture ? e : null; }, 'the picture never reached the relay');
+    const [ev] = await until(async () => { const e = await ask({ kinds: [0], authors: [await pixel.evaluate(() => window.__FREEMAN_APP__.identity.getActiveRecord().pubkey)] }); e.sort((a, b) => b.created_at - a.created_at); return e[0] && JSON.parse(e[0].content).picture ? e : null; }, 'the picture never reached the relay');
     assert(JSON.parse(ev.content).name === 'Pat’s pens', 'the picture wiped the name');
   });
 
@@ -120,6 +120,7 @@ try {
 
   await step('removing one with a key elsewhere says it stays on Nostr', async () => {
     const card = pixel.locator(id('account'), { hasText: 'APV on Nostr' });
+    if (!await card.locator(id('remove-account')).count()) await card.locator(id('manage-account')).click();
     await card.locator(id('remove-account')).click();
     await card.locator(id('remove-ask'), { hasText: 'stays on Nostr' }).waitFor();
     await card.locator(id('remove-yes')).click();
@@ -194,6 +195,55 @@ try {
     assert(ev.tags.filter((x) => x[0] === 'imeta').length === 3 && ev.tags.some((x) => x[0] === 'g') && ev.tags.some((x) => x[1] === 'Surrey, BC'), 'something else changed');
   });
 
+  await step('a video: cleaned on the phone, sent with a count, and it plays for a buyer', async () => {
+    const clip = fs.readFileSync(path.join(here, 'clip.mp4'));
+    assert(clip.includes('49.1234'), 'the clip should say where it was filmed');
+    await useOwnServer(pixel);
+    await go(pixel, '#/sell');
+    await pixel.fill(id('sell-title'), 'Kick scooter');
+    await pixel.fill(id('sell-price'), '4000');
+    await pixel.setInputFiles(id('photo-input'), [{ name: 'broken.mp4', mimeType: 'video/mp4', buffer: clip.subarray(0, 9000) }]);
+    await pixel.locator('#toast', { hasText: 'can’t be used here' }).waitFor();
+    assert(await pixel.locator('.photo-shot.video').count() === 0, 'the broken one stayed');
+    await pixel.setInputFiles(id('photo-input'), [{ name: 'clip.mp4', mimeType: 'video/mp4', buffer: clip }, ...pics(1)]);
+    await pixel.locator(id('video-tag'), { hasText: 'Video' }).waitFor();
+    await pixel.locator('.photo-shot.video img').waitFor();
+    await shot(pixel, 'video-1-form');
+    await pixel.click(id('publish-listing-btn'));
+    await pixel.waitForSelector(id('listing-live-panel'), { timeout: 20000 });
+    const ev = await until(async () => (await ask({ kinds: [30402] })).find((e) => e.tags.some((x) => x[1] === 'Kick scooter')), 'not listed');
+    const vid = ev.tags.find((x) => x[0] === 'imeta' && x.includes('m video/mp4'));
+    assert(vid && ev.tags.filter((x) => x[0] === 'image').length === 1, `tags: ${JSON.stringify(ev.tags)}`);
+    for (const bytes of site.media.values()) assert(!bytes.includes('49.1234') && !bytes.includes('SECRET'), 'a file still says where it was made');
+    await go(desk, '#/');
+    await desk.locator(id('listing-card'), { hasText: 'Kick scooter' }).click();
+    await desk.locator(id('gallery-thumb')).nth(1).click();
+    const v = desk.locator(id('item-video'));
+    await v.evaluate((x) => { x.muted = true; return x.play(); });
+    await until(() => v.evaluate((x) => x.currentTime > 0.3 && x.videoWidth === 240), 'it doesn’t play');
+    await shot(desk, 'video-2-computer');
+    await go(iphone, '#/');
+    await iphone.locator(id('listing-card'), { hasText: 'Kick scooter' }).click();
+    await iphone.locator(id('gallery-thumb')).nth(1).click();
+    await iphone.waitForTimeout(500);
+    await shot(iphone, 'video-3-item');
+  });
+
+  await step('a video stuck on bad Wi-Fi never holds up a listing', async () => {
+    await go(pixel, '#/sell');
+    site.stuck = true;
+    await pixel.fill(id('sell-title'), 'Scooter helmet');
+    await pixel.fill(id('sell-price'), '900');
+    await pixel.setInputFiles(id('photo-input'), [{ name: 'clip.mp4', mimeType: 'video/mp4', buffer: fs.readFileSync(path.join(here, 'clip.mp4')) }]);
+    await pixel.locator('.photo-shot.video img').waitFor();
+    await pixel.click(id('publish-listing-btn'));
+    await pixel.locator(id('video-skip')).scrollIntoViewIfNeeded();
+    await shot(pixel, 'video-4-waiting');
+    await pixel.click(id('video-skip'));
+    await pixel.waitForSelector(id('listing-live-panel'), { timeout: 20000 });
+    site.stuck = false;
+  });
+
   await step('no image server: the main photo still goes, and it says so', async () => {
     await pixel.evaluate(() => { window.__FREEMAN_APP__.settings.blossomServers = ['http://127.0.0.1:9']; return window.__FREEMAN_APP__.persistSettings(); });
     await go(pixel, '#/sell');
@@ -265,6 +315,7 @@ try {
   await step('the accounts menu on a computer, by keyboard', async () => {
     await newShop(desk, 'Desk two');
     await go(desk, '#/');
+    await desk.waitForSelector(id('listing-card'));
     await desk.locator('#account-btn').focus();
     await desk.keyboard.press('Enter');
     await desk.waitForSelector(id('account-menu'));

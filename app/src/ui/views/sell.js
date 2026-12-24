@@ -44,7 +44,7 @@ export function renderEditView(container, app, coord) {
 function listingForm(app, { editing: was = null, onSaved }) {
   const input = (testid, attrs) => el('input', { type: 'text', dataset: { testid }, ...attrs });
   const sellable = !was || Boolean(CURRENCIES[was.currency]);
-  const photo = photoPicker(app, was ? { current: was.images, signer: () => app.identity.signerFor(was.pubkey) } : {});
+  const photo = photoPicker(app, { videos: true, ...(was ? { current: was, signer: () => app.identity.signerFor(was.pubkey) } : {}) });
   const title = input('sell-title', { required: true, maxlength: '120', placeholder: t('sell.titlePlaceholder'), value: was?.title || '' });
   const price = input('sell-price', { required: true, inputmode: 'decimal', placeholder: '500', value: was && sellable ? was.priceRaw : '' });
   const currency = dropdown({ label: t('sell.currencyLabel'), testid: 'sell-currency', value: was?.currency, options: Object.keys(CURRENCIES).map((c) => [c, c === 'SATS' ? 'sats' : c]) });
@@ -75,7 +75,7 @@ function listingForm(app, { editing: was = null, onSaved }) {
         title: title.value, price: price.value, currency: currency.value, location: where.label, delivery: delivery.value,
         ...(sameArea ? {} : { geohash: where.geohash || '' }),
         category: category.value, condition: condition.value, quantity: Number(qty.value || 1), description: about.value, terms: terms.value,
-        accepts: coins.filter((c) => c.box.checked).map((c) => c.id), images: await photo.images(),
+        accepts: coins.filter((c) => c.box.checked).map((c) => c.id), ...(await photo.media()),
       };
       if (!sameArea) rememberArea(app, where).catch(() => {});
       if (was) { onSaved((await app.editListing(app.listings.get(was.coord) || was, { ...fields, status: was.status === 'paused' ? 'paused' : undefined })).listing); return; }
@@ -102,6 +102,7 @@ function listingForm(app, { editing: was = null, onSaved }) {
     category,
     el('label', {}, t('sell.descriptionLabel'), about),
     el('div', {}, ...coins.map((c) => el('label', { class: 'inline' }, c.box, c.label)))),
+  photo.waiting,
   el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'publish-listing-btn' } }, t(was ? 'mine.save' : 'sell.publishBtn')),
   was ? el('a', { class: 'btn', href: '#/listings' }, t('common.cancel')) : el('p', { class: 'small muted' }, t('sell.rules')));
 }

@@ -30,7 +30,7 @@ export function accountsMenu(app, button) {
     if (!mine().length) { location.hash = '#/identity'; return; }
     show(!open);
   });
-  sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); show(false); } });
+  document.addEventListener('keydown', (e) => { if (open && e.key === 'Escape') { e.preventDefault(); show(false); } });
   document.addEventListener('focusin', (e) => { if (open && !sheet.contains(e.target) && e.target !== button) show(false, false); });
   document.addEventListener('pointerdown', (e) => { if (open && !sheet.contains(e.target) && !button.contains(e.target) && e.target !== shade) show(false, false); }, true);
   window.addEventListener('hashchange', () => { if (open) show(false, false); });
@@ -43,6 +43,7 @@ export function accountsMenu(app, button) {
     face.show([cur?.id, looks], () => (cur ? [avatar(app, cur), el('span', { class: 'account-name' }, cur.name)] : [iconSvg('identity'), el('span', { class: 'account-name' }, t('identity.signIn'))]));
     button.setAttribute('aria-label', cur ? t('identity.menuLabel', { name: cur.name }) : t('identity.signIn'));
     if (cur) button.setAttribute('aria-expanded', String(open)); else button.removeAttribute('aria-expanded');
+    const inside = open && sheet.contains(document.activeElement);
     list.show([app.identity.activeId, looks], () => [
       ...recs.map((r) => el('button', {
         type: 'button', class: 'account-row', 'aria-current': r === cur ? 'true' : null, dataset: { testid: 'menu-account', npub: r.npub },
@@ -51,6 +52,7 @@ export function accountsMenu(app, button) {
       el('a', { class: 'account-row', href: '#/identity/add', dataset: { testid: 'menu-add' } }, el('span', { class: 'avatar plain' }, iconSvg('sell')), t('account.another')),
       el('a', { class: 'account-row', href: '#/identity', dataset: { testid: 'menu-manage' } }, el('span', { class: 'avatar plain' }, iconSvg('identity')), t('identity.manageAll')),
     ]);
+    if (inside && !sheet.contains(document.activeElement)) sheet.querySelector('button, a')?.focus(); // redrawn under them
   }
   app.subscribeChange((why) => { if (/^(identity|profile|init)$/.test(why)) draw(); });
   return { draw };

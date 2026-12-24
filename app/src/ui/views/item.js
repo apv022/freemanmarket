@@ -128,7 +128,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     const sold = l.status === 'sold' || l.quantity <= 0;
     const paid = order && [ORDER_STATES.PAID, ORDER_STATES.HANDED_OFF, ORDER_STATES.COMPLETED].includes(order.state);
 
-    photo.show(l.images.map((i) => i.url), () => gallery(l));
+    photo.show([...l.images, ...l.videos].map((i) => i.url), () => gallery(l));
     facts.show([l.title, l.priceRaw, l.currency, seller, l.location, l.description, l.terms, sold, l.quantity, fiat], () => el('div', { class: 'item-facts' },
       el('h1', { dataset: { testid: 'item-title' } }, l.title),
       el('div', { class: 'sale-price', dataset: { testid: 'item-price' } }, listingPrice(l)),
