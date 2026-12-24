@@ -9,7 +9,7 @@ You hold up a pen. A stranger points an iPhone at your Pixel, taps Pay, and both
    With a signer app, every new code needs that app and a relay to answer. An account made on the phone needs neither, which is safer in a room with bad signal.
 3. Paste your Lightning address from Cake Wallet. It ends in `@cake.cash`. Tap **Test it**. You want to read "Works, and confirms payments by itself."
 4. Pen, 500 sats, a photo of the real pen.
-5. Tap the face at the top, then **Manage accounts**, and make a backup and keep it in your password manager.
+5. Tap the face at the top, then **Manage accounts**, make a backup, and keep it in your password manager.
 6. Do the real-phone rehearsal at the end of this page.
 
 ## At the table
