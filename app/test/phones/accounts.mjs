@@ -190,7 +190,11 @@ try {
   await step('a signer app that has gone quiet gets a plain message', async () => {
     apv.asleep = true;
     await mine(pixel, 'Pen').locator(id('mark-sold')).click();
-    await pixel.locator('#toast', { hasText: 'Reopen your signer app' }).waitFor({ timeout: 25000 });
+    await pixel.locator(id('signer-bar'), { hasText: 'Open it and approve there' }).waitFor();
+    await shot(pixel, 'signer-waiting');
+    await pixel.click(id('signer-stop')); // or three minutes, but nobody should have to
+    await pixel.locator('#toast', { hasText: 'No answer from your signer app' }).waitFor();
+    await pixel.locator(id('signer-bar')).waitFor({ state: 'hidden' });
     apv.asleep = false;
     assert(await mine(pixel, 'Pen').locator(id('my-listing-state')).textContent() === '1 left', 'it changed anyway');
   });

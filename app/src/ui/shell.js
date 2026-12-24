@@ -149,6 +149,14 @@ export function mountShell() {
       box.classList.toggle('hidden', !message);
       if (message) box.append(el('span', {}, message), el('a', { class: 'btn small', href: link.href }, link.label), el('button', { type: 'button', class: 'news-x', 'aria-label': t('common.close'), onClick: () => box.classList.add('hidden') }, '×'));
     },
+    /** A signer app is asking about something, and this page can't go on until somebody answers there. */
+    setApprovals(n, onStop) {
+      const box = document.getElementById('signer-bar');
+      if (!box) return;
+      box.classList.toggle('hidden', !n);
+      clear(box);
+      if (n) box.append(el('span', {}, t(n > 1 ? 'account.approveMany' : 'account.approveOne', { n })), el('button', { type: 'button', class: 'btn small', dataset: { testid: 'signer-stop' }, onClick: onStop }, t('account.approveStop')));
+    },
     setNetworkBanner(message, action = null) {
       const box = document.getElementById('net-banner');
       if (!box) return;

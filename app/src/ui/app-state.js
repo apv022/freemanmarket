@@ -28,7 +28,8 @@ import {
   buildBuyerReceiptRumor,
   buildChatRumor,
 } from '../domain/order.js';
-import { IdentityManager, SIGNER_TYPES } from '../domain/identity.js';
+import { IdentityManager, SIGNER_TYPES, watchApprovals } from '../domain/identity.js';
+import { Inbox } from '../domain/inbox.js';
 import { DEFAULT_BLOSSOM_SERVERS, OLD_BLOSSOM_SERVERS } from '../domain/media.js';
 import {
   KIND_MUTE,
@@ -113,6 +114,9 @@ export class FreemanApp {
     this.claims = new Map();    // seller: buyers' receipts being checked
     this.purchases = {};        // what this phone bought at a counter, by payment hash
     this.outbox = [];           // signed events no relay has taken yet
+    this.inbox = new Inbox(this.store);
+    this.approvals = 0;         // how many things a signer app is asking somebody about
+    watchApprovals((n) => { this.approvals = n; this.notify('signer'); });
     this.hiddenAt = 0;
     this.networkStarted = false;
 
@@ -242,7 +246,7 @@ export class FreemanApp {
     this.purchases = (await this.store.get('purchases_v1')) || {};
     const waiting = await this.store.get('outbox_v1');
     if (Array.isArray(waiting)) this.outbox = waiting;
-    await this.till.load();
+    await Promise.all([this.till.load(), this.inbox.load()]);
     this.clearShelf();
     if (!light) this.startNetwork();
     this.notify('init');
@@ -413,6 +417,7 @@ export class FreemanApp {
     this.till.wake().catch(() => {});
     this.clearShelf();
     this.pool.reconnectAll({ force: away > 4000 });
+    this.inbox.resume();
     this.flushOutbox();
     this.catchUpOrders();
     this.notify('resume');
@@ -536,13 +541,20 @@ export class FreemanApp {
     }
     if (!signer || !signer.canSign) return;
 
+    if (signer.type === SIGNER_TYPES.NIP46) {
+      this.inbox.take(wrapEvent, pTag, () => unwrapNip17(wrapEvent, signer), ({ rumor }) => this.readRumor(rumor, pTag));
+      return;
+    }
     let unwrapped;
     try {
       unwrapped = await unwrapNip17(wrapEvent, signer);
     } catch {
       return;
     }
-    const { rumor } = unwrapped;
+    await this.readRumor(unwrapped.rumor, pTag);
+  }
+
+  async readRumor(rumor, pTag) {
     if ((rumor.tags || []).some((t) => t[0] === 'sale')) { this.till.onBuyerNote(rumor); return; }
     const orderId = (rumor.tags || []).find((t) => t[0] === 'order')?.[1]
       || (rumor.tags || []).find((t) => t[0] === 'subject')?.[1];
@@ -794,6 +806,7 @@ export class FreemanApp {
     const { wrap: selfWrap } = await wrapNip17(rumor, signer, myPubkey);
 
     await this.recordOrderRumor(orderId, rumor);
+    if (signer.type === SIGNER_TYPES.NIP46) await this.inbox.know(selfWrap, myPubkey); // our own words, no need to ask to read them
     this.deliver(selfWrap, this.settings.relays);
     const peerRes = await this.deliver(peerWrap, targetRelays);
     return { rumor, publishResult: peerRes };
@@ -1016,6 +1029,7 @@ export class FreemanApp {
       this.closeNwc(nwcUri);
     }
     await this.persistOrderEvents();
+    await this.inbox.forget(rec.pubkey);
     this.restartDmSubscription();
     this.notify('identity');
   }

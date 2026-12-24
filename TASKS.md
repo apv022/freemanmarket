@@ -39,6 +39,8 @@
 - [x] APV said yes to the new setup and My listings, December 23. Merged into `master`, which Vercel puts live.
 - [x] My listings on a second device explains itself and brings the account over. An installed copy looks for a new version whenever it's opened again.
 - [ ] Try Amber on the Pixel.
+- [x] Room to read before approving in a signer app: three minutes, a bar that says it's waiting, messages asked about once. `demo/signer-wait`.
+- [ ] Sign in with SolCrypt on the Pixel, once APV has a build with it.
 - [x] Front page: Freeman Market listings first, then "More from Nostr" (APV's choice, December 23, 2026).
 - [x] Accounts behind a profile picture: switch, add, back up, remove from this device. Several photos and videos per listing, areas from a town list, our own dropdowns. APV said yes on December 23, 2026 (Pacific); live in `master` at `28fd2eb`.
 - [x] Picture uploads spelled the way Primal reads them. They were being refused.

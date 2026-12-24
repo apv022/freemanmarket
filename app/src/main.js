@@ -1,5 +1,6 @@
 // Freeman Market entry point: routes, the Paid screen for the seller, resume hooks, offline shell.
 import { FreemanApp } from './ui/app-state.js';
+import { stopWaitingForSigner } from './domain/identity.js';
 import { mountShell } from './ui/shell.js';
 import { accountsMenu } from './ui/accounts-menu.js';
 import { primeAudio, showPaid, playNudge } from './ui/dom.js';
@@ -50,7 +51,7 @@ function route() {
 }
 
 const sayWho = () => shell.setFooterIdentity(app.identity.getActiveRecord()?.name || '');
-app.subscribeChange((why) => { if (why === 'identity' || why === 'init') sayWho(); });
+app.subscribeChange((why) => { if (why === 'identity' || why === 'init') sayWho(); if (why === 'signer') shell.setApprovals(app.approvals, stopWaitingForSigner); });
 
 function render() {
   try { leave?.(); } catch { /* the old page is gone either way */ }

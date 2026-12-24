@@ -160,6 +160,14 @@ export function buildNostrConnectSession({ relays, name = 'Freeman Market', url 
   };
 }
 
+// A signer app puts each request in front of a person, who has to switch apps, read and tap. Give them time, and tell
+// the page how many are waiting, so it can say so and offer a way out.
+export const APPROVAL_MS = 180000;
+const waitingOn = new Set();
+let onApprovals = () => {};
+export function watchApprovals(fn) { onApprovals = fn; }
+export function stopWaitingForSigner() { for (const giveUp of [...waitingOn]) giveUp(); }
+
 export class Nip46Signer {
   constructor({ clientSkHex, remotePubkey, relays, userPubkey = null, pool }) {
     this.type = SIGNER_TYPES.NIP46;
@@ -195,12 +203,15 @@ export class Nip46Signer {
       if (!entry) return;
       clearTimeout(entry.timer);
       this.pending.delete(msg.id);
-      if (msg.error) entry.reject(new Error(`SIGNATURE_REJECTED: ${msg.error}`));
+      if (msg.error) {
+        const no = /denied|reject|cancel/i.test(msg.error);
+        entry.reject(Object.assign(new Error(`SIGNATURE_REJECTED: ${no ? 'You said no in your signer app.' : `Your signer app won’t do that (${String(msg.error).slice(0, 60)}).`}`), { signer: String(msg.error) }));
+      }
       else entry.resolve(msg.result);
     } catch { /* ignore undecryptable */ }
   }
 
-  async rpc(method, params = [], timeoutMs = 20000) {
+  async rpc(method, params = [], timeoutMs = 20000, person = false) {
     if (!this.pool) throw new Error('SIGNER_LOST: No relay pool available for remote signer.');
     this.startListening();
     const id = randomHex(8);
@@ -214,18 +225,26 @@ export class Nip46Signer {
     }, this.clientSk);
 
     const responsePromise = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const giveUp = () => {
+        clearTimeout(timer);
         this.pending.delete(id);
-        reject(new Error('SIGNER_LOST: Remote signer timed out. Reopen your signer app and retry.'));
-      }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+        done();
+        reject(new Error('SIGNER_LOST: No answer from your signer app. Open it, then try again.'));
+      };
+      const timer = setTimeout(giveUp, timeoutMs);
+      // Some apps answer by themselves in a moment. Only speak up if this one seems to be asking somebody.
+      const slow = person ? setTimeout(() => { waitingOn.add(giveUp); onApprovals(waitingOn.size); }, 1500) : null;
+      const done = () => { clearTimeout(slow); if (waitingOn.delete(giveUp)) onApprovals(waitingOn.size); };
+      this.pending.set(id, { resolve: (x) => { done(); resolve(x); }, reject: (x) => { done(); reject(x); }, timer });
     });
+    responsePromise.catch(() => {}); // it can be given up on while the request is still being sent
 
     const pubRes = await this.pool.publish(reqEv, this.relays);
     if (!pubRes.ok) {
       const p = this.pending.get(id);
-      if (p) { clearTimeout(p.timer); this.pending.delete(id); }
-      throw new Error('SIGNER_LOST: Could not reach remote signer relays.');
+      const lost = new Error('SIGNER_LOST: Could not reach your signer app. Check your signal and try again.');
+      if (p) { clearTimeout(p.timer); this.pending.delete(id); p.reject(lost); }
+      throw lost;
     }
     return responsePromise;
   }
@@ -256,7 +275,7 @@ export class Nip46Signer {
    * Waits for remote signer's connect response, validates the random `secret` to prevent spoofing,
    * learns `remotePubkey` from the response author, and fetches `userPubkey`.
    */
-  async waitForNostrConnectResponse(expectedSecret, timeoutMs = 120000) {
+  async waitForNostrConnectResponse(expectedSecret, timeoutMs = APPROVAL_MS) {
     if (!expectedSecret) throw new Error('nostrconnect:// requires a non-empty secret');
     if (!this.pool) throw new Error('No relay pool available for nostrconnect');
     return new Promise((resolve, reject) => {
@@ -316,18 +335,18 @@ export class Nip46Signer {
       created_at: template.created_at ?? Math.floor(Date.now() / 1000),
       tags: template.tags || [],
       content: template.content ?? '',
-    })]);
+    })], ...(template.kind === 22242 ? [] : [APPROVAL_MS, true])); // nobody asked for a relay login, so nobody waits for one
     const signed = JSON.parse(raw);
     if (!verifyEvent(signed)) throw new Error('Remote signer returned invalid event signature');
     return signed;
   }
 
   async nip44Encrypt(recipientPubkey, plaintext) {
-    return this.rpc('nip44_encrypt', [recipientPubkey, plaintext]);
+    return this.rpc('nip44_encrypt', [recipientPubkey, plaintext], APPROVAL_MS, true);
   }
 
   async nip44Decrypt(senderPubkey, ciphertext) {
-    return this.rpc('nip44_decrypt', [senderPubkey, ciphertext]);
+    return this.rpc('nip44_decrypt', [senderPubkey, ciphertext], APPROVAL_MS, true);
   }
 
   async logout() {
@@ -339,7 +358,7 @@ export class Nip46Signer {
     if (this.sub) { this.sub.close(); this.sub = null; }
     for (const [, p] of this.pending.entries()) {
       clearTimeout(p.timer);
-      p.reject(new Error('Remote signer closed'));
+      p.reject(new Error('SIGNER_LOST: The signer app was disconnected.'));
     }
     this.pending.clear();
   }

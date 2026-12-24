@@ -48,7 +48,7 @@ let toastTimer = null;
 export function showToast(message, isError = false) {
   const box = document.getElementById('toast');
   if (!box) return;
-  box.textContent = String(message || '');
+  box.textContent = String(message || '').replace(/^[A-Z]+_[A-Z_]+: /, ''); // the code in front is for us
   box.classList.toggle('err', Boolean(isError));
   box.classList.remove('hidden');
   clearTimeout(toastTimer);

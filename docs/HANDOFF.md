@@ -26,6 +26,9 @@ Front page, APV's choice of December 23: Freeman Market listings first under "Fo
 APV, December 23: setup asks for the Nostr account someone already has, and makes one only if they have none. `src/ui/account.js` is the only place that signs anyone in or makes an account, and every page that needs a seller uses it. Buying never does.
 
 - **Phone:** a `nostrconnect://` link opens a signer app such as Amber, which answers over the relays (NIP-46). A browser on Android has no extensions, and the direct Android way (NIP-55) shows a prompt for every signature, so the counter couldn't use it. A pasted `bunker://` link and a backup are the other ways in.
+- **Waiting for a signer app.** A person has to switch apps, read and tap, so a signature or a private message waits three minutes (`APPROVAL_MS` in `identity.js`). After a second and a half with no answer, the black bar at the top says so and offers **Stop waiting** (`#signer-bar`). Until December 24 it gave up after 20 seconds.
+- **Messages for an account in a signer app** go through `src/domain/inbox.js`. The app asks a person before it opens each one, so each is asked about once, four at a time, and what was read stays remembered across reloads (`inbox_done_v1`). A message somebody said no to can come back after a reload. With nobody answering, it stops asking until the page is opened again.
+- **SolCrypt** (`apv022/solcrypt`, branch `feature/website-sign-in`, not released) answers the same link. It shows every listing, code and order message before signing or handing it over, and never opens a private message that isn't about an order: it answers `not an order`, which the inbox remembers. Its `scripts/freeman/market.mjs` runs this site's real page against its real code. Counted there: 3 approvals for a counter sale (the code, the stock, the buyer's receipt) and 9 for an online order. So on January 3 an account made on the phone is still the quicker one at the counter.
 - **Computer:** a signer in the browser (NIP-07), or the same link as a QR code.
 - We never write to an existing account's profile. We only read its name.
 - With a signer app, each new counter code needs that app and a relay to answer. An account made on the phone signs by itself and needs neither.
@@ -104,7 +107,7 @@ Only real phones can answer these. The order to test them in is at the end of [D
 - That each iPhone wallet opens from the Pay button with the amount filled in.
 - Vanadium on GrapheneOS. It runs web pages without a JIT. Timed on a computer with the JIT off, a sale takes the same time and a backup takes about 20 seconds, so backups run in a worker. Still to see on the phone: install, sound, screen staying on, coming back after a lock.
 - Uploading a photo or video to the real picture servers. The tests use a stand-in that reads the header the way Primal's source does.
-- A real signer app. The tests use a stand-in that speaks the same protocol. On the Pixel, still to see: that Vanadium opens Amber from the link, and that the page is still connected on the way back.
+- A real signer app on a real phone. The tests use a stand-in that speaks the same protocol, and SolCrypt's own code on a computer. On the Pixel, still to see: that Vanadium opens Amber or SolCrypt from the link, and that the page is still connected on the way back.
 - Public relays accepting the listings and private messages from a phone. The sale doesn't need them.
 - Bitcoin on-chain and Monero on real phones.
 
