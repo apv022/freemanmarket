@@ -1,17 +1,17 @@
-ok   first-time setup, by thumb  (0.9 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.7 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 240 ms after the scan, both screens Paid 365 ms after the wallet started paying)
+ok   the pen sale  (page ready 117 ms after the scan, both screens Paid 905 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 48 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 34 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
 ok   practice can’t be mistaken for the real thing
-ok   sell something yourself, from the Paid screen  (0.7 s of machine time, 5 fields)
+ok   sell something yourself, from the Paid screen  (0.6 s of machine time, 5 fields)
 ok   browse, item page, money page, dark mode
 ok   front page: Freeman Market first, the rest of Nostr below, neither lost
 ok   sold out, then restocked
