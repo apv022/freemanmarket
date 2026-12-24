@@ -3,121 +3,121 @@
     {
       "name": "first-time setup, by thumb",
       "ok": true,
-      "ms": 4518,
-      "note": "0.8 s from Start selling to a live code"
+      "ms": 4647,
+      "note": "0.9 s from Start selling to a live code"
     },
     {
       "name": "check everything",
       "ok": true,
-      "ms": 234,
+      "ms": 258,
       "note": ""
     },
     {
       "name": "the pen sale",
       "ok": true,
-      "ms": 7950,
-      "note": "page ready 220 ms after the scan, both screens Paid 950 ms after the wallet started paying"
+      "ms": 14354,
+      "note": "page ready 223 ms after the scan, both screens Paid 2369 ms after the wallet started paying"
     },
     {
       "name": "someone else with a photo of the old code gets no bill and no green screen",
       "ok": true,
-      "ms": 861,
+      "ms": 1056,
       "note": ""
     },
     {
       "name": "backup plan: scan from inside a wallet",
       "ok": true,
-      "ms": 3679,
+      "ms": 2899,
       "note": ""
     },
     {
       "name": "every relay dies in the middle of a sale",
       "ok": true,
-      "ms": 5925,
+      "ms": 6101,
       "note": ""
     },
     {
       "name": "the seller’s phone is locked while they pay, then opened",
       "ok": true,
-      "ms": 4846,
-      "note": "Paid 46 ms after unlocking"
+      "ms": 4884,
+      "note": "Paid 44 ms after unlocking"
     },
     {
       "name": "the browser throws both pages away while they pay",
       "ok": true,
-      "ms": 2644,
+      "ms": 2739,
       "note": ""
     },
     {
       "name": "the wallet’s server goes down: no false Paid, says so, then catches up",
       "ok": true,
-      "ms": 8502,
+      "ms": 8779,
       "note": ""
     },
     {
       "name": "marking it by hand asks first and says who decided",
       "ok": true,
-      "ms": 1391,
+      "ms": 1523,
       "note": ""
     },
     {
       "name": "an old code",
       "ok": true,
-      "ms": 719,
+      "ms": 801,
       "note": ""
     },
     {
       "name": "a tampered code is refused",
       "ok": true,
-      "ms": 637,
+      "ms": 673,
       "note": ""
     },
     {
       "name": "practice can’t be mistaken for the real thing",
       "ok": true,
-      "ms": 1642,
+      "ms": 1754,
       "note": ""
     },
     {
       "name": "sell something yourself, from the Paid screen",
       "ok": true,
-      "ms": 5852,
-      "note": "0.7 s of machine time, 5 fields"
+      "ms": 6854,
+      "note": "0.9 s of machine time, 5 fields"
     },
     {
       "name": "browse, item page, money page, dark mode",
       "ok": true,
-      "ms": 4546,
+      "ms": 4729,
       "note": ""
     },
     {
       "name": "front page: Freeman Market first, the rest of Nostr below, neither lost",
       "ok": true,
-      "ms": 7964,
+      "ms": 8275,
       "note": ""
     },
     {
       "name": "sold out, then restocked",
       "ok": true,
-      "ms": 169,
+      "ms": 199,
       "note": ""
     },
     {
       "name": "order from the item page while standing there",
       "ok": true,
-      "ms": 3003,
+      "ms": 1548,
       "note": ""
     },
     {
       "name": "reopens with no signal at all",
       "ok": true,
-      "ms": 1898,
+      "ms": 1958,
       "note": ""
     },
     {
       "name": "works from a subfolder too",
       "ok": true,
-      "ms": 191,
+      "ms": 211,
       "note": ""
     },
     {
