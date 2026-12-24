@@ -621,7 +621,11 @@ export class FreemanApp {
       if (!res.ok) { claim.why = res.why; return; }
       const says = await checkLud21Verify(r.verifyUrl, { paymentHash: res.hash, invoice: r.reference, requirePreimage: true });
       if (says.settled) await this.sendPaymentVerified(orderId, { hash: res.hash });
-    } catch (err) { logWarn('order', `receipt: ${err?.message}`); } finally { claim.busy = false; claim.at = Date.now(); }
+      else throw new Error('not settled yet');
+    } catch (err) {
+      logWarn('order', `receipt: ${err?.message}`);
+      setTimeout(() => this.checkBuyerReceipt(orderId), CHECK_CLAIM_MS + 1000).unref?.(); // no signal, or a slow server
+    } finally { claim.busy = false; claim.at = Date.now(); }
   }
 
   // --- Orders: the buyer's side ---
