@@ -63,6 +63,8 @@ function orderPage(container, app, orderId) {
   let editing = false;  // changing the address
   let checkedAt = 0;
   let checking = false;
+  const typed = {};     // half-written, kept when something new redraws the page around it
+  const keep = (node) => { const k = node.dataset.testid; if (typed[k]) node.value = typed[k]; node.addEventListener('input', () => { typed[k] = node.value; }); return node; };
   const vetted = new Map(); // invoice -> '' if it asks for the right amount, or what's wrong with it
 
   const head = slot({ class: 'order-head' });
@@ -74,7 +76,7 @@ function orderPage(container, app, orderId) {
   const box = el('input', { type: 'text', placeholder: t('orders.write'), 'aria-label': t('orders.write'), maxlength: '1000', autocomplete: 'off', dataset: { testid: 'chat-input' } });
   const page = slot();
   const talk = el('section', { class: 'panel' }, el('h2', {}, t('orders.messages')), chat,
-    el('form', { class: 'row', onSubmit: job(async () => { const text = box.value.trim(); if (!text) return; box.value = ''; try { await app.sendOrderAction(orderId, 'chat', { text }); } catch (err) { box.value = text; throw err; } }) },
+    el('form', { class: 'say-row', onSubmit: job(async () => { const text = box.value.trim(); if (!text) return; box.value = ''; try { await app.sendOrderAction(orderId, 'chat', { text }); } catch (err) { box.value = text; throw err; } }) },
       box, el('button', { type: 'submit', class: 'primary', dataset: { testid: 'chat-send-btn' } }, t('orders.sendMsg'))),
     el('p', { class: 'small muted' }, t('orders.nip17Notice')));
   container.append(el('p', {}, el('a', { href: '#/orders' }, `← ${t('orders.title')}`)), page);
@@ -187,11 +189,12 @@ function orderPage(container, app, orderId) {
   }
 
   function whereTo(o) {
-    const text = el('textarea', { placeholder: t('orders.addressPh'), autocomplete: 'shipping street-address', maxlength: '400', dataset: { testid: 'shipping-address-input' } });
-    if (editing && o.shippingAddress) text.value = o.shippingAddress;
+    const text = keep(el('textarea', { placeholder: t('orders.addressPh'), autocomplete: 'shipping street-address', maxlength: '400', dataset: { testid: 'shipping-address-input' } }));
+    if (!text.value && o.shippingAddress) text.value = o.shippingAddress;
     return el('form', { class: 'stack', onSubmit: job(async () => {
       if (!text.value.trim()) throw new Error(t('orders.addressEmpty'));
       await send('send_address', { address: text.value });
+      typed['shipping-address-input'] = '';
       editing = false;
       draw();
     }) }, el('label', {}, t('orders.addressLabel'), text), el('p', { class: 'small muted' }, t('orders.addressNote', { who: Them(o) })),
@@ -222,7 +225,7 @@ function orderPage(container, app, orderId) {
       ];
     }
     if (o.state === S.PAID && seller) {
-      const track = el('input', { type: 'text', maxlength: '160', autocomplete: 'off', dataset: { testid: 'tracking-input' } });
+      const track = keep(el('input', { type: 'text', maxlength: '160', autocomplete: 'off', dataset: { testid: 'tracking-input' } }));
       return [
         mustSay(o) ? el('p', { class: 'note' }, t('orders.noAddressYet')) : null,
         o.delivery === 'shipping' ? el('label', {}, t('orders.tracking'), ' ', el('span', { class: 'muted' }, t('common.optional')), track) : null,
@@ -234,7 +237,7 @@ function orderPage(container, app, orderId) {
       return el('button', { type: 'button', class: 'primary big', dataset: { testid: 'confirm-received-btn' }, onClick: job(() => send('confirm_received')) }, t('orders.confirmReceived'));
     }
     if (o.state === S.COMPLETED && !seller && !o.reviewed) {
-      const good = el('textarea', { placeholder: t('orders.notePh'), maxlength: '500', dataset: { testid: 'buyer-note-input' } });
+      const good = keep(el('textarea', { placeholder: t('orders.notePh'), maxlength: '500', dataset: { testid: 'buyer-note-input' } }));
       return el('details', { class: 'disclosure' }, el('summary', { dataset: { testid: 'note-fold' } }, t('orders.leaveNote')), el('label', {}, t('orders.noteLabel'), good), el('p', { class: 'small muted' }, t('orders.notePublic')),
         el('button', { type: 'button', class: 'primary', dataset: { testid: 'submit-note-btn' }, onClick: job(async () => { await app.submitBuyerNote(o, { positive: true, note: good.value }); showToast(t('orders.noteSent')); }) }, t('orders.noteSend')));
     }
@@ -251,6 +254,7 @@ function orderPage(container, app, orderId) {
 
   function draw() {
     if (gone) return;
+    const at = act.contains(document.activeElement) && document.activeElement.dataset.testid;
     const o = get();
     if (!o) {
       page.show('none', () => el('div', { class: 'panel stack' }, el('p', { class: 'live', style: null }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t('orders.looking')), el('p', { class: 'small muted' }, t('orders.notHere'))));
@@ -279,6 +283,7 @@ function orderPage(container, app, orderId) {
     const live = app.liveInvoice(o);
     const waiting = asking && now() - asking < 25;
     act.show([o.state, seller, Boolean(o.shippingAddress), o.addressErased, editing, sure, qr, paying, paidHere(o), live?.invoice, live && vetted.get(live.invoice), waiting, asking, askFailed, o.buyerClaimedPaid, o.reviewed, seller && o.state === S.REQUESTED && [app.hasStock(o), app.canGetPaid()], live && live.expiresAt - now() < 180 ? live.expiresAt - now() : 0, o.paymentRequest?.eventId], () => todo(o, seller));
+    if (at && !act.contains(document.activeElement)) act.querySelector(`[data-testid="${at}"]`)?.focus({ preventScroll: true });
     const chatKey = o.chat.map((m) => m.id);
     const fresh = chat.childElementCount !== chatKey.length;
     chat.show([chatKey, seller], () => (o.chat.length ? o.chat.map((m) => el('div', { class: (m.from === 'seller') === seller ? 'bubble mine' : 'bubble' }, el('span', { class: 'sr-only' }, `${(m.from === 'seller') === seller ? t('orders.you') : Them(o)}: `), m.text)) : el('p', { class: 'small muted' }, t('orders.noMessages'))));

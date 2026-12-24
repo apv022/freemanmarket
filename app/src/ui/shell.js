@@ -147,7 +147,7 @@ export function mountShell() {
       if (!box) return;
       clear(box);
       box.classList.toggle('hidden', !message);
-      if (message) box.append(el('span', {}, message), el('a', { class: 'btn small', href: link.href }, link.label), el('button', { type: 'button', class: 'small', onClick: () => box.classList.add('hidden') }, t('common.close')));
+      if (message) box.append(el('span', {}, message), el('a', { class: 'btn small', href: link.href }, link.label), el('button', { type: 'button', class: 'news-x', 'aria-label': t('common.close'), onClick: () => box.classList.add('hidden') }, '×'));
     },
     setNetworkBanner(message, action = null) {
       const box = document.getElementById('net-banner');

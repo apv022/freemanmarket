@@ -139,6 +139,7 @@ try {
     await desk.click(id('ask-send'));
     await state(desk, 'requested');
     await seller.click('#news-bar a');
+    await seller.locator('.order-head h1', { hasText: 'Desk fan' }).waitFor();
     await seller.fill(id('chat-input'), 'Yes! Saturday at 2, outside the library?');
     await seller.click(id('chat-send-btn'));
     await desk.locator('.bubble', { hasText: 'Saturday' }).waitFor();
