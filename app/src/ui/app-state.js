@@ -342,7 +342,7 @@ export class FreemanApp {
         { kinds: [0, KIND_REVIEW, KIND_REPORT], limit: 150 },
       ],
       {
-        bulk: true,
+        bulk: (ev) => Array.isArray(ev.tags) && ev.tags.some((x) => x?.[0] === 't' && x[1] === MARKET_TAG), // ours first
         onEvent: (ev) => this.ingestEvent(ev),
         onEose: (_url, all) => { if (all) this.feedSettled = true; this.notify('eose'); },
       }

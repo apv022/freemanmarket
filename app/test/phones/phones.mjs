@@ -409,43 +409,46 @@ try {
     const strangers = Array.from({ length: 180 }, (_, i) => finalizeEvent({ kind: 30402, created_at: now - i, content: 'A plain NIP-99 listing from another app.', tags: [['d', `s${i}`], ['title', `Hat ${i + 1}`], ['price', '12', 'USD'], ['location', 'Elsewhere'], ['t', 'clothing']] }, sk));
     const ours = ['Pen', 'Sticker pack'].map((title, i) => finalizeEvent(buildListingEventTemplate({ title, price: '500', currency: 'SATS', quantity: 3, condition: 'new', category: 'other', delivery: 'pickup' }, { nowSec: now - 90000 - i }), generateSecretKey()));
     const [busy, quiet, silent] = await Promise.all([startRelay(), startRelay(), startRelay()]);
-    await Promise.all([post(busy, [...strangers, ...ours]), post(quiet, strangers.slice(0, 6))]);
-    const home = (r) => `${stage.url}?relays=${encodeURIComponent(r.url)}#/`;
-    const top = (p) => p.locator(`${id('browse-grid')} ${id('listing-card')}`);
-    const below = (p) => p.locator(`${id('browse-more')} ${id('listing-card')}`);
-    const p = await phone('iphone');
-    await p.goto(home(busy));
-    await top(p).nth(1).waitFor(); // two old listings, behind 180 newer ones from other apps
-    await below(p).nth(20).waitFor();
-    assert((await top(p).allTextContents()).every((x) => /Pen|Sticker/.test(x)), 'a stranger’s listing got into the top');
-    assert(!(await below(p).allTextContents()).some((x) => /Pen|Sticker/.test(x)), 'ours is listed twice');
-    const [a, b] = [await top(p).last().boundingBox(), await p.locator(`${id('browse-more')} h2`).boundingBox()];
-    assert(b.y > a.y + a.height, 'the rest of Nostr is not below');
-    await p.locator('h2', { hasText: 'For sale' }).evaluate((n) => { n.scrollIntoView(); scrollBy(0, -80); });
-    await shot(p, 'front-1-both');
-    await p.fill('input[type=search]', 'hat 7');
-    await below(p).first().waitFor();
-    assert(await top(p).count() === 0 && !await p.locator(id('browse-empty')).count(), 'search left an empty box on top');
-    await p.fill('input[type=search]', 'zeppelin');
-    await p.locator(id('browse-empty'), { hasText: 'Nothing matches' }).waitFor();
-    await p.fill('input[type=search]', '');
-    await below(p).first().click();
-    await p.locator(id('item-title'), { hasText: 'Hat' }).waitFor(); // other apps' listings still open
-    await p.context().close();
-    const q = await phone('pixel');
-    await q.goto(home(quiet));
-    await q.locator(id('browse-empty'), { hasText: 'Yours could be the first' }).waitFor();
-    await below(q).nth(5).waitFor();
-    await q.locator('h2', { hasText: 'For sale' }).evaluate((n) => { n.scrollIntoView(); scrollBy(0, -80); });
-    await shot(q, 'front-2-none-of-ours');
-    await q.goto('about:blank');
-    await silent.kill();
-    await q.context().close();
-    const none = await phone('pixel');
-    await none.goto(home(silent));
-    await none.locator(id('browse-empty'), { hasText: 'Yours could be the first' }).waitFor(); // never stuck on "looking"
-    await none.context().close();
-    await Promise.all([busy.kill(), quiet.kill()]);
+    try {
+      await Promise.all([post(busy, [...strangers, ...ours]), post(quiet, strangers.slice(0, 6))]);
+      const home = (r) => `${stage.url.split('?')[0]}?relays=${encodeURIComponent(r.url)}#/`;
+      const top = (p) => p.locator(`${id('browse-grid')} ${id('listing-card')}`);
+      const below = (p) => p.locator(`${id('browse-more')} ${id('listing-card')}`);
+      const p = await phone('iphone');
+      await p.goto(home(busy));
+      await top(p).nth(1).waitFor(); // two old listings, behind 180 newer ones from other apps
+      await below(p).nth(20).waitFor();
+      assert((await top(p).allTextContents()).every((x) => /Pen|Sticker/.test(x)), 'a stranger’s listing got into the top');
+      assert(!(await below(p).allTextContents()).some((x) => /Pen|Sticker/.test(x)), 'ours is listed twice');
+      const [a, b] = [await top(p).last().boundingBox(), await p.locator(`${id('browse-more')} h2`).boundingBox()];
+      assert(b.y > a.y + a.height, 'the rest of Nostr is not below');
+      await p.locator('h2', { hasText: 'For sale' }).evaluate((n) => { n.scrollIntoView(); scrollBy(0, -80); });
+      await shot(p, 'front-1-both');
+      await p.fill('input[type=search]', 'hat 7');
+      await below(p).first().waitFor();
+      assert(await top(p).count() === 0 && !await p.locator(id('browse-empty')).count(), 'search left an empty box on top');
+      await p.fill('input[type=search]', 'zeppelin');
+      await p.locator(id('browse-empty'), { hasText: 'Nothing matches' }).waitFor();
+      await p.fill('input[type=search]', '');
+      await below(p).first().click();
+      await p.locator(id('item-title'), { hasText: 'Hat' }).waitFor(); // other apps' listings still open
+      await p.context().close();
+      const q = await phone('pixel');
+      await q.goto(home(quiet));
+      await q.locator(id('browse-empty'), { hasText: 'Yours could be the first' }).waitFor();
+      await below(q).nth(5).waitFor();
+      await q.locator('h2', { hasText: 'For sale' }).evaluate((n) => { n.scrollIntoView(); scrollBy(0, -80); });
+      await shot(q, 'front-2-none-of-ours');
+      await q.goto('about:blank');
+      await silent.kill();
+      await q.context().close();
+      const none = await phone('pixel');
+      await none.goto(home(silent));
+      await none.locator(id('browse-empty'), { hasText: 'Yours could be the first' }).waitFor(); // never stuck on "looking"
+      await none.context().close();
+    } finally {
+      await Promise.all([busy, quiet, silent].map((r) => r.kill())); // a relay left running would keep the log open for ever
+    }
   });
 
   await step('sold out, then restocked', async () => {

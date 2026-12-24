@@ -11,7 +11,7 @@ import {
   buildSignedListingFallbackUrl,
   decodeSignedListingFallback,
 } from '../../src/domain/listing.js';
-import { VerifiedEventStore } from '../../src/core/relays.js';
+import { RelayPool, VerifiedEventStore } from '../../src/core/relays.js';
 
 test('NIP-99 + Gamma listing round-trip, naddr with relay hints, and zero-relay signed link', () => {
   const sk = generateSecretKey();
@@ -151,4 +151,18 @@ test('Front page order: Freeman Market first, other NIP-99 shops after, none dro
   const { ours, others } = splitByMarket(list);
   assert.deepEqual(ours.map((l) => l.title), ['Item 2000', 'Pen']);
   assert.deepEqual(others.map((l) => l.title), ['Item 4000', 'Item 3000']);
+});
+
+test('A busy feed: picked events are checked first, and "that is all" comes after every event', async () => {
+  const pool = new RelayPool({ relays: [] });
+  const sk = generateSecretKey();
+  const ev = (d, t) => finalizeEvent({ kind: 30402, created_at: 1000, tags: [['d', d], ['title', d], ['t', t]], content: '' }, sk);
+  const seen = [];
+  await new Promise((done) => {
+    const sub = { bulk: (e) => e.tags.some((x) => x[1] === 'freemanmarket'), onEvent: (e) => seen.push(e.tags[0][1]), onEose: () => { seen.push('end'); done(); } };
+    for (const e of [ev('hat', 'clothing'), ev('sock', 'clothing'), ev('pen', 'freemanmarket')]) pool.enqueueBulk(e, sub, 'ws://x');
+    pool.enqueueBulk(null, sub, 'ws://x');
+  });
+  assert.deepEqual(seen, ['pen', 'hat', 'sock', 'end']);
+  pool.closeAll();
 });

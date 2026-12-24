@@ -314,7 +314,9 @@ class RelayConnection {
       else this.pool.deliver(arg2, sub, this.url);
     } else if (type === 'EOSE' && typeof arg1 === 'string') {
       const sub = this.subs.get(arg1);
-      if (sub && sub.onEose) sub.onEose(this.url);
+      // "That's all" waits its turn behind the events that came before it.
+      if (sub?.bulk) this.pool.enqueueBulk(null, sub, this.url);
+      else if (sub?.onEose) sub.onEose(this.url);
     } else if (type === 'OK' && typeof arg1 === 'string') {
       const p = this.pendingPublish.get(arg1);
       if (p) {
@@ -407,6 +409,8 @@ export class RelayPool {
   constructor({ relays = DEFAULT_RELAYS, WebSocketImpl = null, maxEventsPerSec = MAX_EVENTS_PER_SEC_PER_RELAY } = {}) {
     this.WebSocketImpl = WebSocketImpl;
     this.maxEventsPerSec = maxEventsPerSec;
+    this.bulk = [];
+    this.bulkFirst = [];
     this.store = new VerifiedEventStore();
     this.conns = new Map();
     this.statusListeners = new Set();
@@ -421,16 +425,23 @@ export class RelayPool {
     if (usable && sub?.onEvent) sub.onEvent(res.event, relayUrl);
   }
 
-  /** The public feed can bring hundreds of events at once. Check them in slices so taps stay instant. */
+  /**
+   * The public feed can bring hundreds of events at once. Check them in slices so taps stay instant.
+   * `sub.bulk` can be a function that picks the events to check before all others. No `raw` means end of stored events.
+   */
   enqueueBulk(raw, sub, relayUrl) {
-    if (!this.bulk) this.bulk = [];
-    if (this.bulk.length >= MAX_BULK_QUEUE) { this.store.rejected.flood++; return; }
-    this.bulk.push([raw, sub, relayUrl]);
+    const queue = raw && typeof sub.bulk === 'function' && sub.bulk(raw) ? this.bulkFirst : this.bulk;
+    if (raw && queue.length >= MAX_BULK_QUEUE) { this.store.rejected.flood++; return; }
+    queue.push([raw, sub, relayUrl]);
     if (this.bulkTimer) return;
     const drain = () => {
       const until = Date.now() + 8;
-      while (this.bulk.length && Date.now() < until) this.deliver(...this.bulk.shift());
-      this.bulkTimer = this.bulk.length ? setTimeout(drain, 12) : null;
+      while ((this.bulkFirst.length || this.bulk.length) && Date.now() < until) {
+        const [ev, to, url] = (this.bulkFirst.length ? this.bulkFirst : this.bulk).shift();
+        if (ev) this.deliver(ev, to, url);
+        else to.onEose?.(url);
+      }
+      this.bulkTimer = this.bulkFirst.length || this.bulk.length ? setTimeout(drain, 12) : null;
     };
     this.bulkTimer = setTimeout(drain, 0);
   }
