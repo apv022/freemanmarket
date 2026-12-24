@@ -37,6 +37,7 @@ async function open(browser, opts) {
   return p;
 }
 const go = (p, hash) => p.goto(`${base}${hash}`);
+const practise = (p, hash) => p.goto(`${base}&rehearsal=1${hash}`);
 const shot = (p, name) => p.screenshot({ path: path.join(out, `${name}.png`), animations: 'disabled' });
 const state = (p) => p.evaluate(() => { const a = window.__FREEMAN_APP__; return { active: a.identity.getActiveRecord()?.pubkey || '', name: a.identity.getActiveRecord()?.name || '', kinds: a.identity.identities.map((i) => i.type) }; });
 async function step(name, fn) {
@@ -105,17 +106,26 @@ try {
   });
 
   await step('sell with it, also after a reload', async () => {
-    await pixel.click(id('setup-practice'));
-    await pixel.fill(id('setup-title'), 'Pen');
-    await pixel.click(id('setup-item-go'));
+    await practise(pixel, '#/sell'); // a fresh load, so the account has to come back by itself
+    await pixel.fill(id('sell-title'), 'Pen');
+    await pixel.fill(id('sell-price'), '500');
+    await pixel.click(id('publish-listing-btn'));
+    await pixel.click(id('go-counter'));
     await pixel.waitForSelector(id('inperson-qr-stage'));
+    await pixel.locator('.counter-item', { hasText: 'Pen' }).waitFor();
     assert(apv.log.includes('sign_event:30402') && apv.log.includes('sign_event:20402'), 'the signer app did not sign the sale');
     await pixel.reload();
     await pixel.waitForSelector(id('inperson-qr-stage'), { timeout: 15000 });
+    const buyer = await open(safari, IPHONE);
+    await go(buyer, `#p/${await pixel.locator(id('inperson-qr-stage')).getAttribute('data-link')}`);
+    await buyer.click(id('pay-btn'));
+    for (const p of [pixel, buyer]) await p.locator(`#paid-overlay:not(.hidden) ${id('paid-title')}`).waitFor({ timeout: 15000 });
+    await buyer.context().close();
+    await pixel.click(id('paid-next'));
   });
 
   await step('My listings finds items from other apps and other relays', async () => {
-    await go(pixel, '#/listings');
+    await practise(pixel, '#/listings');
     for (const x of ['Pen', 'Old Bike', 'Lamp']) await mine(pixel, x).waitFor();
     await pixel.waitForTimeout(400);
     await shot(pixel, 'listings-1');
@@ -140,7 +150,7 @@ try {
     assert(evs.length === 1, `${evs.length} copies on the relay`);
     const tags = evs[0].tags;
     const has = (...row) => tags.some((x) => row.every((v, i) => x[i] === v));
-    assert(has('price', '65', 'CAD') && has('title', 'Blue Bike'), 'the change is missing');
+    assert(tags.some((x) => x[0] === 'price' && Number(x[1]) === 65 && x[2] === 'CAD') && has('title', 'Blue Bike'), 'the change is missing');
     assert(has('x-shop', 'keep me') && has('t', 'Cycling') && has('t', 'sports') && has('image', 'https://img.example/bike.jpg', '800x600') && has('summary', 'A bike'), 'something the other app wrote is gone');
     assert(evs[0].content === bike.content, 'the description changed by itself');
     assert(!has('t', 'freemanmarket'), 'it was moved to Freeman Market without asking');
@@ -181,7 +191,7 @@ try {
     await mine(pixel, 'Pen').locator(id('mark-sold')).click();
     await pixel.locator('#toast', { hasText: 'Reopen your signer app' }).waitFor({ timeout: 25000 });
     apv.asleep = false;
-    assert(await mine(pixel, 'Pen').locator(id('my-listing-state')).textContent() === '10 left', 'it changed anyway');
+    assert(await mine(pixel, 'Pen').locator(id('my-listing-state')).textContent() === '1 left', 'it changed anyway');
   });
 
   await step('a signer in the browser signs straight in', async () => {

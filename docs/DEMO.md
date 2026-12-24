@@ -5,7 +5,8 @@ You hold up a pen. A stranger points an iPhone at your Pixel, taps Pay, and both
 ## Before the day
 
 1. Open the site on the Pixel in Vanadium and choose **Install app** or **Add to home screen**. Open it from the home screen from then on. A browser tab and an installed app may not share data, so set it up in the one you will use.
-2. Tap **Start selling**. Type a name.
+2. Tap **Start selling**. If you have a Nostr account, sign in with your signer app. If not, tap **No, make me one** and type a name.
+   With a signer app, every new code needs that app and a relay to answer. An account made on the phone needs neither, which is safer in a room with bad signal.
 3. Paste your Lightning address from Cake Wallet. It ends in `@cake.cash`. Tap **Test it**. You want to read "Works, and confirms payments by itself."
 4. Pen, 500 sats, a photo of the real pen.
 5. **Account**, then make a backup and keep it in your password manager.

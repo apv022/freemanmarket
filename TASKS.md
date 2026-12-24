@@ -33,5 +33,9 @@
 - [ ] Real phones: the nine-step rehearsal at the end of `docs/DEMO.md`. Pixel with Cake Wallet, one iPhone. Nothing on a real phone or with real money has been tried.
 - [x] Merged `demo/pen-sale` to `master` on APV's yes (December 23, 2026).
 - [x] Online at `freeman.solarae.io` from APV's Vercel account (December 23, 2026). Build hash matches.
-- [ ] Stock can stay one too high if the browser closes in the instant a sale is paid (seen once in three runs, December 23). The sale itself is never lost.
+- [x] Stock no longer stays one too high when the browser closes in the instant a sale is paid.
+- [x] Setup asks for an existing Nostr account first, on every page that needs a seller. `demo/my-listings`.
+- [x] My listings: edit, mark sold, take down, across accounts and other apps. `demo/my-listings`.
+- [ ] APV's yes to put `demo/my-listings` live.
+- [ ] Try Amber on the Pixel.
 - [x] Front page: Freeman Market listings first, then "More from Nostr" (APV's choice, December 23, 2026).

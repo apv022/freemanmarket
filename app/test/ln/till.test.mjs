@@ -16,14 +16,15 @@ async function until(fn, ms = 9000) { const end = Date.now() + ms; for (;;) { co
 
 let stage;
 const signer = createLocalSigner(generateSecretKey());
-const PEN = { coord: '30402:x:pen', d: 'pen', title: 'Pen', priceRaw: '500', priceUnits: 500n, currency: 'SATS' };
+const PEN = { pubkey: signer.pubkey, coord: '30402:x:pen', d: 'pen', title: 'Pen', priceRaw: '500', priceUnits: 500n, currency: 'SATS' };
 
 function seller({ disk = new Map(), skew = 0, rehearsal = false } = {}) {
   const log = [];
   const clock = { skew };
   const store = { get: async (k) => structuredClone(disk.get(k)), set: async (k, v) => { disk.set(k, structuredClone(v)); } };
   const till = new Till({
-    store, getSigner: () => signer, resolveSats: async (l) => l.priceUnits, relays: () => [], sellerName: () => 'APV',
+    store, getSigner: (l) => (l.pubkey === signer.pubkey ? signer : null), // asked by key: a phone can hold several accounts
+    resolveSats: async (l) => l.priceUnits, relays: () => [], sellerName: () => 'APV',
     getWallet: ({ real } = {}) => ({ kind: rehearsal && !real ? 'rehearsal' : 'lud16', lud16: stage.wallet.address }),
     deliver: async (w) => log.push(['wrap', w]), onPaid: (s) => log.push(['paid', s.id, { ...s }]), onChange: () => {},
     now: () => Math.floor(Date.now() / 1000) + clock.skew,

@@ -47,7 +47,7 @@ function listingForm(app, { editing: was = null, onSaved }) {
   const currency = el('select', { dataset: { testid: 'sell-currency' } }, ...Object.keys(CURRENCIES).map((c) => el('option', { value: c, selected: c === was?.currency }, c === 'SATS' ? 'sats' : c)));
   const terms = el('textarea', { maxlength: '800', placeholder: t('sell.termsPh'), dataset: { testid: 'sell-terms' }, value: was?.terms || '' });
   const area = input('sell-area', { maxlength: '80', placeholder: t('sell.areaPlaceholder'), value: was?.location || '' });
-  const extra = slot();
+  const extra = slot({ class: 'slot-stack' });
   const delivery = el('select', { dataset: { testid: 'sell-delivery' }, onChange: () => showExtra() },
     ...['pickup', 'shipping', 'digital'].map((m) => el('option', { value: m, selected: m === was?.delivery }, t(`sell.${m}`))));
   const showExtra = () => extra.show(delivery.value, () => (delivery.value === 'shipping' || was?.location || was?.terms

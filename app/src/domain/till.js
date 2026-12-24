@@ -27,6 +27,7 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 export class Till {
   /**
    * @param {object} d  { store, getSigner, getWallet, resolveSats, deliver, onPaid, onChange, relays, sellerName }
+   *   getSigner({ pubkey }) -> the signer for that seller key
    *   getWallet() -> { kind: 'nwc'|'lud16'|'rehearsal'|null, nwc, lud16, rehearsal }
    *   deliver(wrap, relays) -> Promise, keeps trying until a relay takes it
    */
@@ -274,7 +275,8 @@ export class Till {
 
   async tellBuyer(sale) {
     if (!sale.sig) return;
-    const signer = this.d.getSigner();
+    const signer = this.d.getSigner({ pubkey: sale.seller }); // whoever's code it was, even if they've switched accounts since
+    if (!signer?.canSign) return;
     const key = saleKey({ sig: sale.sig, paymentHash: sale.id });
     const { wrap } = await wrapNip17({
       kind: 16,

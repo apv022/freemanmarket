@@ -288,6 +288,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .account-picker > *, .account-picker .stack > * { margin: 0; }
 .account-picker .live { justify-content: flex-start; }
 .mine { margin: 0; }
+h1 + .btn { margin-bottom: 18px; }
+.setup .slot-stack { display: grid; gap: 14px; }
+.setup .slot-stack:empty { display: none; }
+.account-picker .disclosure + .disclosure { margin-top: -6px; }
+.photo-face .small { padding: 8px; }
 .mine-head { display: flex; align-items: center; gap: 14px; color: inherit; text-decoration: none; }
 .mine-text { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .thumb { width: 56px; height: 56px; border-radius: 12px; background: var(--surface); overflow: hidden; flex: none; }
