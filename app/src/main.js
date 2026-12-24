@@ -9,6 +9,7 @@ import { renderBrowseView } from './ui/views/browse.js';
 import { renderCheckoutView } from './ui/views/checkout.js';
 import { renderItemView } from './ui/views/item.js';
 import { renderInPersonView } from './ui/views/inperson.js';
+import { renderShopView } from './ui/views/shop.js';
 import { renderSellView, renderEditView } from './ui/views/sell.js';
 import { renderListingsView } from './ui/views/listings.js';
 import { renderOrdersView, renderKeepView, orderLabel } from './ui/views/orders.js';
@@ -31,7 +32,8 @@ const ROUTES = {
   item: ['item', (x) => renderItemView(main, app, x)],
   signed: ['item', (x) => renderItemView(main, app, x, { isSignedPayload: true })],
   inperson: ['inperson', () => renderInPersonView(main, app)],
-  sell: ['sell', () => renderSellView(main, app)],
+  sell: ['sell', (x) => renderSellView(main, app, x)],
+  shop: ['browse', (x) => renderShopView(main, app, x)],
   listings: ['listings', () => renderListingsView(main, app)],
   edit: ['edit', (x) => renderEditView(main, app, decodeURIComponent(x))],
   orders: ['orders', () => renderOrdersView(main, app, null)],

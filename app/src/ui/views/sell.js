@@ -13,8 +13,15 @@ import { avatar } from '../avatar.js';
 import { accountPicker } from '../account.js';
 import { busy } from './inperson.js';
 
-export function renderSellView(container, app) {
-  const start = () => { clear(container); container.append(listingForm(app, { onSaved: (l) => showLive(container, app, l) })); window.scrollTo(0, 0); };
+/**
+ * `param` is for a seller with more than one thing. "copy/<listing>" fills in everything but the photos. "next/<listing>"
+ * keeps only how it's sold (area, shipping, category), because the next thing has its own name and price.
+ */
+export function renderSellView(container, app, param = '') {
+  const [how, coord = ''] = [param.split('/')[0], decodeURIComponent(param.split('/').slice(1).join('/'))];
+  const like = ['copy', 'next'].includes(how) ? app.listings.get(coord) : null;
+  const from = like && app.isMine(like) ? like : null;
+  const start = () => { clear(container); container.append(listingForm(app, { from, copy: how === 'copy', onSaved: (l) => showLive(container, app, l) })); window.scrollTo(0, 0); };
   if (app.identity.isSignedInForWriting()) { start(); return () => {}; }
   // Whose listing is it? Ask before they fill anything in.
   clear(container);
@@ -41,32 +48,34 @@ export function renderEditView(container, app, coord) {
   return () => { gone = true; };
 }
 
-function listingForm(app, { editing: was = null, onSaved }) {
+function listingForm(app, { editing: was = null, from = null, copy = false, onSaved }) {
+  const base = was || from;            // how it's sold
+  const same = was || (copy ? from : null); // what it is
   const input = (testid, attrs) => el('input', { type: 'text', dataset: { testid }, ...attrs });
-  const sellable = !was || Boolean(CURRENCIES[was.currency]);
+  const sellable = !base || Boolean(CURRENCIES[base.currency]);
   const photo = photoPicker(app, { videos: true, ...(was ? { current: was, signer: () => app.identity.signerFor(was.pubkey) } : {}) });
-  const title = input('sell-title', { required: true, maxlength: '120', placeholder: t('sell.titlePlaceholder'), value: was?.title || '' });
-  const price = input('sell-price', { required: true, inputmode: 'decimal', placeholder: '500', value: was && sellable ? was.priceRaw : '' });
-  const currency = dropdown({ label: t('sell.currencyLabel'), testid: 'sell-currency', value: was?.currency, options: Object.keys(CURRENCIES).map((c) => [c, c === 'SATS' ? 'sats' : c]) });
-  const terms = el('textarea', { maxlength: '800', placeholder: t('sell.termsPh'), dataset: { testid: 'sell-terms' }, value: was?.terms || '' });
-  const cents = was && CURRENCIES[was.currency]?.decimals;
-  const shipCost = input('sell-ship-cost', { inputmode: 'decimal', placeholder: '0', value: was?.shippingCostUnits > 0n && cents !== undefined ? formatUnitsToDecimal(was.shippingCostUnits, cents, cents > 2) : '' });
+  const title = input('sell-title', { required: true, maxlength: '120', placeholder: t('sell.titlePlaceholder'), value: same?.title || '' });
+  const price = input('sell-price', { required: true, inputmode: 'decimal', placeholder: '500', value: same && sellable ? same.priceRaw : '' });
+  const currency = dropdown({ label: t('sell.currencyLabel'), testid: 'sell-currency', value: sellable ? base?.currency : undefined, options: Object.keys(CURRENCIES).map((c) => [c, c === 'SATS' ? 'sats' : c]) });
+  const terms = el('textarea', { maxlength: '800', placeholder: t('sell.termsPh'), dataset: { testid: 'sell-terms' }, value: base?.terms || '' });
+  const cents = base && CURRENCIES[base.currency]?.decimals;
+  const shipCost = input('sell-ship-cost', { inputmode: 'decimal', placeholder: '0', value: base?.shippingCostUnits > 0n && cents !== undefined ? formatUnitsToDecimal(base.shippingCostUnits, cents, cents > 2) : '' });
   let area = null; // kept when they change their mind about shipping
   const extra = slot({ class: 'slot-stack' });
-  const delivery = dropdown({ label: t('sell.deliveryLabel'), testid: 'sell-delivery', value: was?.delivery, options: ['pickup', 'shipping', 'digital'].map((m) => [m, t(`sell.${m}`)]), onChange: () => showExtra() });
+  const delivery = dropdown({ label: t('sell.deliveryLabel'), testid: 'sell-delivery', value: base?.delivery, options: ['pickup', 'shipping', 'digital'].map((m) => [m, t(`sell.${m}`)]), onChange: () => showExtra() });
   const showExtra = () => extra.show(delivery.value, () => {
     const mode = delivery.value;
-    area = areaField(app, { value: area ? area.value.label : was?.location || '', geohash: area?.value.geohash, optional: mode !== 'shipping' });
+    area = areaField(app, { value: area ? area.value.label : base?.location || '', geohash: area ? area.value.geohash : from?.geohash, optional: mode !== 'shipping' });
     return [mode !== 'digital' || was?.location ? area.node : null, mode === 'shipping' ? el('div', { class: 'field' }, el('label', {}, t('sell.shipCost'), ' ', el('span', { class: 'muted' }, t('common.optional')), shipCost), el('p', { class: 'small muted' }, t('sell.shipCostNote'))) : null,
-      mode === 'shipping' || was?.terms ? el('label', {}, t('sell.termsLabel'), terms) : null];
+      mode === 'shipping' || base?.terms ? el('label', {}, t('sell.termsLabel'), terms) : null];
   });
   showExtra();
   const qty = el('input', { type: 'number', inputmode: 'numeric', min: was ? '0' : '1', max: '100000', value: String(was?.quantity ?? 1), dataset: { testid: 'sell-qty' } });
-  const category = dropdown({ label: t('sell.categoryLabel'), testid: 'sell-category', value: was?.category || 'other', options: CATEGORIES.map((c) => [c, titled(c)]) });
-  const condition = dropdown({ label: t('sell.conditionLabel'), testid: 'sell-condition', value: was?.condition || 'good', options: CONDITIONS.map((c) => [c, titled(c)]) });
-  const about = el('textarea', { maxlength: '5000', placeholder: t('sell.aboutPh'), dataset: { testid: 'sell-desc' }, value: was && was.description !== was.title ? was.description : '' });
+  const category = dropdown({ label: t('sell.categoryLabel'), testid: 'sell-category', value: base?.category || 'other', options: CATEGORIES.map((c) => [c, titled(c)]) });
+  const condition = dropdown({ label: t('sell.conditionLabel'), testid: 'sell-condition', value: base?.condition || 'good', options: CONDITIONS.map((c) => [c, titled(c)]) });
+  const about = el('textarea', { maxlength: '5000', placeholder: t('sell.aboutPh'), dataset: { testid: 'sell-desc' }, value: same && same.description !== same.title ? same.description : '' });
   const coins = [['lightning', 'Lightning', true], ['btc', 'Bitcoin', Boolean(app.wallets.btcWatchKey)], ['xmr', 'Monero', app.wallets.xmrSubaddresses.length > 0]]
-    .map(([id, label, on]) => [id, label, was ? was.accepts.includes(id) : on, on])
+    .map(([id, label, on]) => [id, label, base ? base.accepts.includes(id) && (was || on) : on, on])
     .map(([id, label, on, can]) => ({ id, box: el('input', { type: 'checkbox', checked: on, disabled: id !== 'lightning' && !can }), label }));
 
   return el('form', {
@@ -88,8 +97,8 @@ function listingForm(app, { editing: was = null, onSaved }) {
       onSaved(res.listing);
     }),
   },
-  el('h1', {}, t(was ? 'mine.editTitle' : 'sell.title')), el('p', { class: 'muted' }, t(was ? 'mine.editNote' : 'sell.subtitle')),
-  sellable ? null : el('p', { class: 'note warn' }, t('mine.otherCurrency', { cur: was.currency })),
+  el('h1', {}, t(was ? 'mine.editTitle' : 'sell.title')), el('p', { class: 'muted' }, t(was ? 'mine.editNote' : from ? (copy ? 'sell.copyNote' : 'sell.nextNote') : 'sell.subtitle')),
+  sellable ? null : el('p', { class: 'note warn' }, t('mine.otherCurrency', { cur: base.currency })),
   !was && app.identity.needsPublicIdentityWarning() ? el('div', { class: 'note warn', dataset: { testid: 'public-identity-warning' } },
     el('p', {}, t('sell.publicIdentityWarn')),
     el('div', { class: 'actions' }, el('a', { class: 'btn small', href: '#/identity' }, t('identity.addSeparateBtn')),
@@ -124,7 +133,8 @@ function showLive(container, app, l) {
       el('h1', {}, t('sell.published')),
       el('p', {}, `${l.title}, ${listingPrice(l)}`),
       el('a', { class: 'btn primary big', href: '#/inperson', dataset: { testid: 'go-counter' } }, app.hasLightning() ? t('sell.showCode') : t('sell.nextWallet')),
-      el('a', { class: 'btn', href: `#item/${encodeListingNaddr(l, app.settings.relays)}` }, t('sell.seePage'))),
+      el('a', { class: 'btn', href: `#item/${encodeListingNaddr(l, app.settings.relays)}` }, t('sell.seePage')),
+      el('a', { class: 'btn', href: `#/sell/next/${encodeURIComponent(l.coord)}`, dataset: { testid: 'add-next' } }, t('sell.next'))),
     rec && !rec.backedUp && rec.type === 'local' ? el('div', { class: 'panel', dataset: { testid: 'backup-prompt' } },
       el('h2', {}, t('sell.backupPromptTitle')), el('p', { class: 'muted' }, t('sell.backupPromptBody')),
       el('a', { class: 'btn', href: '#/identity' }, t('sell.goBackup'))) : null,

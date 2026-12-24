@@ -4,7 +4,7 @@
 // multi-source FX quotes, and iOS resume reconnection.
 import { createStore, requestPersistentStorage, migrateSnapshot } from '../core/storage.js';
 import { RelayPool, DEFAULT_RELAYS, normalizeRelayUrl } from '../core/relays.js';
-import { wrapNip17, unwrapNip17, isHex64 } from '../core/crypto.js';
+import { wrapNip17, unwrapNip17, isHex64, nip19 } from '../core/crypto.js';
 import { fetchMultiSourceRate } from '../core/fx.js';
 import {
   KIND_LISTING,
@@ -333,7 +333,7 @@ export class FreemanApp {
     const rank = (l) => (mine.has(l.pubkey) ? 2 : l.categories.includes(MARKET_TAG) ? 1 : 0);
     const raw = [...this.listings.values()]
       .sort((a, b) => rank(b) - rank(a) || b.createdAt - a.createdAt)
-      .slice(0, 120).map((l) => l.raw);
+      .filter((l, i) => rank(l) === 2 || i < 120).map((l) => l.raw); // all of your own, or a big shop's stock would be forgotten
     await this.store.set('cached_listings_v2', raw);
   }
 
@@ -358,7 +358,7 @@ export class FreemanApp {
     this.activeFeedSub = this.pool.subscribe(
       [
         // Asked for by name, or other shops' newest 150 would crowd them out.
-        { kinds: [KIND_LISTING], '#t': [MARKET_TAG], limit: 100 },
+        { kinds: [KIND_LISTING], '#t': [MARKET_TAG], limit: 300 }, // enough that one shop restocking doesn't hide everybody else
         { kinds: [KIND_LISTING, 5], limit: 150 },
         { kinds: [0, KIND_REVIEW, KIND_REPORT], limit: 150 },
       ],
@@ -860,6 +860,23 @@ export class FreemanApp {
   isMine(l) { return Boolean(l && this.identity.recordFor(l.pubkey)); }
   myListings() {
     return [...this.listings.values()].filter((l) => this.isMine(l)).sort((a, b) => (a.status === 'sold') - (b.status === 'sold') || b.createdAt - a.createdAt);
+  }
+
+  // --- A seller's shop ---
+
+  /** What a buyer can get from one seller, newest first. */
+  shopListings(pubkey) {
+    return [...this.listings.values()].filter((l) => l.pubkey === pubkey && l.kind === KIND_LISTING && l.status === 'active' && l.quantity > 0 && l.visibility !== 'hidden').sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  shopHash(pubkey) { return `#/shop/${nip19.nprofileEncode({ pubkey, relays: this.settings.relays.slice(0, 2) })}`; }
+
+  /** True once somebody answered, so an empty shop can be told apart from no signal. */
+  async fetchShop(pubkey, hints = []) {
+    const relays = [...new Set([...this.settings.relays, ...hints])];
+    const got = await this.pool.queryOnce([{ kinds: [KIND_LISTING, 5], authors: [pubkey], limit: 300 }, { kinds: [0, 10050], authors: [pubkey], limit: 4 }], { relays, timeoutMs: 6000 });
+    got.forEach((ev) => this.ingestEvent(ev));
+    return got.length > 0 || this.pool.getStatus().some((r) => r.state === 'open');
   }
 
   /**

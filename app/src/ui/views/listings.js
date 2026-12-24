@@ -7,15 +7,25 @@ import { encodeListingNaddr } from '../../domain/listing.js';
 import { isSafeImageUrl } from '../../domain/rules.js';
 import { CURRENCIES } from '../../core/money.js';
 
+const MANY = 6; // up to here every button is in view. Past it, rows fold up and there's a search box
+const PAGE = 40;
+
 export function renderListingsView(container, app) {
   let gone = false;
   let state = 'looking'; // 'looking' | 'done' | 'missed'
   let asking = '';       // the listing whose "take down?" is open
+  let opened = '';       // with many, the one whose buttons are out
+  let query = '';
+  let which = 'all';     // 'all' | 'active' | 'gone'
+  let shown = PAGE;
+  const change = new Map(); // coord -> { by, timer }: taps on + and - that haven't gone out yet
 
   clear(container);
   const root = slot();
   const list = slot({ class: 'stack', dataset: { testid: 'my-listings' } });
   const line = slot({ role: 'status' });
+  const tools = slot({ class: 'stack' });
+  const more = slot({ class: 'shop-more' });
   container.append(root);
 
   async function look() {
@@ -34,7 +44,34 @@ export function renderListingsView(container, app) {
     try { await fn(); } catch (err) { showToast(String(err?.message || t('common.failed')).replace(/^[A-Z_]+: /, ''), true); } finally { btn.disabled = false; draw(); }
   };
 
-  function row(l) {
+  // Several quick taps go out as one update. What's sent is the difference, so a sale in the same second still counts.
+  function send(coord) {
+    const c = change.get(coord);
+    if (!c) return Promise.resolve();
+    clearTimeout(c.timer);
+    change.delete(coord);
+    const l = app.listings.get(coord);
+    return l && c.by ? app.setListingStock(l, Math.max(0, l.quantity + c.by)).catch((err) => showToast(err?.message || t('common.failed'), true)).then(draw) : Promise.resolve();
+  }
+  function count(l, by) {
+    const c = change.get(l.coord) || { by: 0 };
+    if (l.quantity + c.by + by < 0) return;
+    clearTimeout(c.timer);
+    change.set(l.coord, { by: c.by + by, timer: setTimeout(() => send(l.coord), 900) });
+    draw();
+    const mine = [...list.children].find((x) => x.dataset.coord === l.coord); // the row was redrawn: keep a keyboard user's place
+    const [less, plus] = [...(mine?.querySelectorAll('.stepper button') || [])];
+    (by < 0 && less && !less.disabled ? less : plus)?.focus({ preventScroll: true });
+  }
+  function stepper(l) {
+    const n = l.quantity + (change.get(l.coord)?.by || 0);
+    return el('div', { class: 'stepper', dataset: { testid: 'stock' } }, el('span', {}, t('mine.stock')),
+      el('button', { type: 'button', 'aria-label': t('mine.less', { title: l.title }), disabled: n < 1, dataset: { testid: 'stock-less' }, onClick: () => count(l, -1) }, '−'),
+      el('output', { dataset: { testid: 'stock-count' } }, String(n)),
+      el('button', { type: 'button', 'aria-label': t('mine.moreOf', { title: l.title }), dataset: { testid: 'stock-more' }, onClick: () => count(l, 1) }, '+'));
+  }
+
+  function row(l, fold) {
     const here = `#item/${encodeListingNaddr(l, app.settings.relays)}`;
     const url = l.images.find((i) => isSafeImageUrl(i.url))?.url;
     const thumb = el('span', { class: 'thumb' });
@@ -55,14 +92,17 @@ export function renderListingsView(container, app) {
           el('span', {}, listingPrice(l)),
           many ? el('span', { class: 'small muted' }, t('mine.as', { name: app.identity.recordFor(l.pubkey)?.name || '' })) : null),
         el('span', { class: sold ? 'pill sold' : 'pill', dataset: { testid: 'my-listing-state' } }, label)),
-      asking === l.coord
+      fold ? el('button', { type: 'button', class: 'fold', 'aria-expanded': String(opened === l.coord), dataset: { testid: 'manage-listing' }, onClick: () => { opened = opened === l.coord ? '' : l.coord; asking = ''; draw(); } }, t('mine.manage')) : null,
+      fold && opened !== l.coord ? null : asking === l.coord
         ? el('div', { class: 'note warn stack', dataset: { testid: 'take-down-ask' } }, el('p', {}, t('mine.downAsk', { title: l.title })),
           el('div', { class: 'pair' },
             el('button', { type: 'button', class: 'danger', dataset: { testid: 'take-down-yes' }, onClick: job(async () => { const { ok } = await app.takeDownListing(l); asking = ''; showToast(t(ok ? 'mine.downDone' : 'mine.downLater')); }) }, t('mine.downYes')),
             el('button', { type: 'button', onClick: () => { asking = ''; draw(); } }, t('mine.keep'))))
         : [canCode ? el('a', { class: 'btn primary', href: '#/inperson', dataset: { testid: 'my-code' }, onClick: () => app.setCounterItem(l.coord) }, t('mine.code')) : null,
-          el('div', { class: 'pair' },
+          !draft && l.status === 'active' && (l.quantity > 1 || fold || change.has(l.coord)) ? stepper(l) : null,
+          el('div', { class: 'pair wrap' },
             el('a', { class: 'btn', href: `#/edit/${encodeURIComponent(l.coord)}`, dataset: { testid: 'edit-listing' } }, t('mine.edit')),
+            draft ? null : el('a', { class: 'btn', href: `#/sell/copy/${encodeURIComponent(l.coord)}`, dataset: { testid: 'copy-listing' } }, t('mine.copy')),
             draft ? null : el('button', { type: 'button', dataset: { testid: 'mark-sold' }, onClick: job(() => app.setListingStock(l, sold || l.status === 'paused' ? Math.max(1, l.quantity) : 0)) }, t(sold || l.status === 'paused' ? 'mine.relist' : 'mine.sold')),
             el('button', { type: 'button', dataset: { testid: 'take-down' }, onClick: () => { asking = l.coord; draw(); } }, t('mine.down')))]);
   }
@@ -84,14 +124,28 @@ export function renderListingsView(container, app) {
       root.show('who', () => el('div', { class: 'setup' }, el('h1', {}, t('mine.title')), el('p', { class: 'muted' }, t('mine.signIn')), accountPicker(app, { onDone: look })));
       return;
     }
-    root.show('list', () => [el('h1', {}, t('mine.title')), el('a', { class: 'btn', href: '#/sell', dataset: { testid: 'add-listing' } }, t('mine.add')), line, list]);
+    const active = app.identity.getActiveRecord();
+    const live = active ? app.shopListings(active.pubkey).length : 0;
+    root.show(['list', active?.pubkey, live > 0], () => [el('h1', {}, t('mine.title')),
+      el('div', { class: 'pair under-title' }, el('a', { class: 'btn', href: '#/sell', dataset: { testid: 'add-listing' } }, t('mine.add')), live ? el('a', { class: 'btn', href: app.shopHash(active.pubkey), dataset: { testid: 'my-shop' } }, t('mine.shop')) : null),
+      tools, line, list, more]);
+    const fold = mine.length > MANY;
+    const off = (l) => l.status !== 'active' || l.kind !== 30402;
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = !fold ? mine : mine.filter((l) => (which === 'all' || (which === 'gone') === off(l)) && words.every((w) => `${l.title} ${l.description} ${l.categories.join(' ')}`.toLowerCase().includes(w)));
+    const page = hits.slice(0, shown);
+    tools.show([fold, which], () => (fold ? [
+      el('input', { type: 'search', placeholder: t('mine.search'), 'aria-label': t('mine.search'), value: query, dataset: { testid: 'mine-search' }, onInput: (e) => { query = e.target.value; shown = PAGE; draw(); } }),
+      el('div', { class: 'segmented', role: 'group', 'aria-label': t('mine.show') }, ...[['all', 'mine.all'], ['active', 'mine.forSale'], ['gone', 'mine.gone']].map(([v, key]) => el('button', { type: 'button', 'aria-pressed': String(which === v), dataset: { testid: `mine-${v}` }, onClick: () => { which = v; shown = PAGE; draw(); } }, t(key))))] : null));
+    more.show(hits.length - page.length, () => (hits.length > page.length ? el('button', { type: 'button', onClick: () => { shown += PAGE; draw(); } }, t('shop.showMore', { n: hits.length - page.length })) : null));
     line.show([state, mine.length], () => (state === 'looking' ? el('p', { class: 'muted small' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t('mine.looking'))
       : state === 'missed' ? el('p', { class: 'muted small' }, t('mine.missed')) : null));
-    list.show([asking, state === 'looking', app.myPubkeys(), mine.map((l) => [l.id, app.identity.recordFor(l.pubkey)?.name])], () => (mine.length ? mine.map(row)
+    list.show([asking, opened, fold, state === 'looking', app.myPubkeys(), page.map((l) => [l.id, app.identity.recordFor(l.pubkey)?.name, change.get(l.coord)?.by || 0])], () => (page.length ? page.map((l) => row(l, fold))
+      : mine.length ? el('p', { class: 'muted' }, t('mine.noneHere'))
       : state === 'looking' ? null : nothing()));
   }
 
   const unsub = app.subscribeChange((why) => { if (['listing', 'identity', 'profile'].includes(why)) draw(); });
   if (app.myPubkeys().length) look(); else draw();
-  return () => { gone = true; unsub(); };
+  return () => { gone = true; unsub(); for (const coord of [...change.keys()]) send(coord); };
 }

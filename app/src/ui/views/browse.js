@@ -1,12 +1,14 @@
 // Browse, search, filter by category/area/"near me", WoT vs All (includes newcomers),
 // saved items, and streaming multi-relay updates.
 import { el, clear } from '../dom.js';
-import { listingPrice } from '../price.js';
+import { listingCard, shopCard } from '../card.js';
 import { t } from '../../i18n/en.js';
-import { CATEGORIES, isSafeImageUrl, titled } from '../../domain/rules.js';
-import { encodeListingNaddr, splitByMarket } from '../../domain/listing.js';
+import { CATEGORIES, titled } from '../../domain/rules.js';
+import { splitByMarket } from '../../domain/listing.js';
 import { dropdown } from '../select.js';
 import { filterListingsForFeed } from '../../domain/trust.js';
+
+const EACH = 4; // places one seller gets on the front page
 
 export function renderBrowseView(container, app) {
   let query = '';
@@ -57,32 +59,29 @@ export function renderBrowseView(container, app) {
     return list;
   }
 
-  function listingCard(l) {
-    const cover = el('div', { class: 'cover' });
-    if (l.images.length && isSafeImageUrl(l.images[0].url)) {
-      const img = el('img', { src: l.images[0].url, alt: l.title, loading: 'lazy', referrerpolicy: 'no-referrer' });
-      img.addEventListener('error', () => img.replaceWith(el('span', { class: 'small' }, t('browse.noPhoto'))));
-      cover.appendChild(img);
-    } else {
-      cover.appendChild(el('span', { class: 'small' }, t('browse.noPhoto')));
-    }
-    const sellerName = app.profiles.get(l.pubkey)?.name || 'Seller';
-    return el('a', { class: 'card', href: `#item/${encodeListingNaddr(l, app.settings.relays)}`, dataset: { testid: 'listing-card' } },
-      cover,
-      el('div', { class: 'body' },
-        el('div', { class: 'price' }, listingPrice(l)),
-        el('div', { class: 'title' }, l.title),
-        el('div', { class: 'small muted' }, [l.location || t(`sell.${l.delivery}`), sellerName].filter(Boolean).join(' · ')),
-        l.status === 'sold' ? el('span', { class: 'pill sold' }, t('item.soldBadge')) : null
-      )
-    );
+  /**
+   * This is a market of small sellers, so on the front page nobody gets more than a few places in a row. Someone with
+   * more has a card that opens their shop. Searching or filtering shows everything.
+   */
+  function cards(list, narrowed) {
+    if (narrowed) return list.map((l) => listingCard(app, l));
+    const total = new Map();
+    for (const l of list) total.set(l.pubkey, (total.get(l.pubkey) || 0) + 1);
+    const used = new Map();
+    return list.flatMap((l) => {
+      const all = total.get(l.pubkey);
+      const n = (used.get(l.pubkey) || 0) + 1;
+      used.set(l.pubkey, n);
+      if (all <= EACH || n < EACH) return listingCard(app, l);
+      return n === EACH ? shopCard(app, l.pubkey, all - EACH + 1) : [];
+    });
   }
 
   /** Freeman Market first, then the rest of Nostr under its own heading. Same filters for both. */
   function render() {
     const { ours, others } = splitByMarket(filteredListings());
     const narrowed = Boolean(query.trim() || areaQuery.trim() || category || scope !== 'all');
-    grid.replaceChildren(...ours.map(listingCard));
+    grid.replaceChildren(...cards(ours, narrowed));
     if (!ours.length && !(narrowed && others.length)) {
       const looking = !narrowed && !settled();
       grid.append(el('div', { class: 'panel stack grid-full', dataset: { testid: 'browse-empty' } },
@@ -91,7 +90,7 @@ export function renderBrowseView(container, app) {
           el('a', { class: 'btn primary', href: '#/sell' }, t('browse.sellPrompt')))));
     }
     more.classList.toggle('hidden', !others.length);
-    moreGrid.replaceChildren(...others.map(listingCard));
+    moreGrid.replaceChildren(...cards(others, narrowed));
   }
 
   clear(container);

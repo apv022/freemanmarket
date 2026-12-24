@@ -393,6 +393,20 @@ summary .pill { margin-inline-start: 10px; }
 button.link { border: 0; background: none; padding: 0; min-height: 32px; font-weight: 400; color: var(--muted); }
 .center { text-align: center; }
 .body-text { white-space: pre-line; }
+.pair.wrap { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pair.wrap > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.under-title { margin-bottom: 18px; }
+.stepper { display: flex; align-items: center; gap: 10px; }
+.stepper span { flex: 1; }
+.stepper button { width: 48px; min-height: 48px; padding: 0; font-size: 1.3rem; line-height: 1; }
+.stepper output { min-width: 2.4ch; text-align: center; font-weight: 750; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.shop-head { margin-bottom: 18px; }
+.shop-head h1 { margin: 0; overflow-wrap: anywhere; }
+.shop-card { justify-content: center; align-items: center; text-align: center; gap: 8px; padding: 22px 14px; background: var(--surface); }
+.shop-more:not(:empty) { margin-top: 18px; }
+.shop-more button { width: 100%; }
+.more-from { margin-top: 30px; }
+.more-from .btn { margin-top: 16px; }
 .boot { padding-top: 24vh; text-align: center; }
 .pulse, .dot {
   display: inline-block; width: 11px; height: 11px; border-radius: 50%;

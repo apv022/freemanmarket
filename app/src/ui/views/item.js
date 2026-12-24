@@ -12,6 +12,7 @@ import { CURRENCIES, formatSats, formatCentsToFiat, formatUnitsToDecimal } from 
 import { buildBip21Uri } from '../../pay/bitcoin.js';
 import { listingPrice, priceText } from '../price.js';
 import { gallery } from '../photo.js';
+import { listingCard } from '../card.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const OPEN = [ORDER_STATES.REQUESTED, ORDER_STATES.ACCEPTED, ORDER_STATES.PAYMENT_REQUESTED, ORDER_STATES.PAID];
@@ -34,6 +35,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
   const facts = slot();
   const buy = slot({ class: 'sale-action', dataset: { testid: 'payment-panel' } });
   const trust = slot();
+  const rest = slot(); // what else they sell
   container.append(page);
 
   async function load() {
@@ -66,8 +68,9 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     const open = [...app.orders.values()].filter((o) => o.listingCoord === listing.coord && OPEN.includes(o.state) && now() - o.createdAt < 86400).sort((a, b) => b.createdAt - a.createdAt)[0];
     orderId = open?.id || null;
     celebrated = open?.state === ORDER_STATES.PAID;
-    page.show('item', () => [photo, facts, buy, trust]);
+    page.show('item', () => [photo, facts, buy, trust, rest]);
     draw();
+    app.fetchShop(listing.pubkey).catch(() => {});
     if (!app.profiles.has(listing.pubkey)) app.fetchSellerFacts(listing.pubkey, app.settings.relays).catch(() => {});
     if (listing.currency === 'SATS') app.fiatFor(listing.priceUnits).then((f) => { if (f && f.cents > 0n) { fiat = formatCentsToFiat(f.cents, f.currency); draw(); } }).catch(() => {});
   }
@@ -145,7 +148,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
       el('div', { class: 'sale-price', dataset: { testid: 'item-price' } }, listingPrice(l)),
       l.delivery === 'shipping' && l.shippingCostUnits > 0n && CURRENCIES[l.currency] ? el('p', { class: 'muted', dataset: { testid: 'item-shipping' } }, t('item.plusShipping', { amount: priceText(formatUnitsToDecimal(l.shippingCostUnits, CURRENCIES[l.currency].decimals, CURRENCIES[l.currency].decimals > 2), l.currency) })) : null,
       fiat ? el('p', { class: 'muted' }, t('buy.about', { amount: fiat })) : null,
-      el('p', { class: 'muted' }, [t('buy.from', { seller }), l.location, sold ? t('item.soldBadge') : l.quantity > 1 ? t('counter.left', { n: l.quantity }) : ''].filter(Boolean).join(' · ')),
+      el('p', { class: 'muted' }, el('a', { href: app.shopHash(l.pubkey), dataset: { testid: 'seller-link' } }, t('buy.from', { seller })), ['', l.location, sold ? t('item.soldBadge') : l.quantity > 1 ? t('counter.left', { n: l.quantity }) : ''].filter((x, i) => !i || x).join(' · ')),
       l.description && l.description !== l.title ? el('p', { class: 'body-text' }, l.description) : null,
       l.terms ? el('p', { class: 'note' }, l.terms) : null));
 
@@ -190,6 +193,11 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
 
     const notes = app.reviewsBySeller.get(l.pubkey) || [];
     const reports = app.reportsByTarget.get(l.pubkey) || [];
+    const others = app.shopListings(l.pubkey).filter((x) => x.coord !== l.coord);
+    rest.show([seller, own, others.length, others.slice(0, 4).map((x) => x.id)], () => (own || !others.length ? null : el('section', { class: 'more-from', dataset: { testid: 'more-from' } },
+      el('h2', {}, t('shop.moreFrom', { name: seller })),
+      el('div', { class: 'grid' }, ...others.slice(0, 4).map((x) => listingCard(app, x, { inShop: true }))),
+      others.length > 4 ? el('a', { class: 'btn', href: app.shopHash(l.pubkey) }, t('shop.seeAll', { n: others.length + 1 })) : null)));
     trust.show([own, notes.length, reports.length, app.myFollows.size], () => (own ? null : trustPanel(l, notes, reports)));
   }
 
