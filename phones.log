@@ -1,17 +1,17 @@
-ok   first-time setup, by thumb  (0.9 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.8 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 220 ms after the scan, both screens Paid 438 ms after the wallet started paying)
+ok   the pen sale  (page ready 135 ms after the scan, both screens Paid 2701 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 45 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 37 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
 ok   practice can’t be mistaken for the real thing
-ok   sell something yourself, from the Paid screen  (0.8 s of machine time, 5 fields)
+ok   sell something yourself, from the Paid screen  (0.6 s of machine time, 5 fields)
 ok   browse, item page, money page, dark mode
 ok   front page: Freeman Market first, the rest of Nostr below, neither lost
 ok   sold out, then restocked
@@ -45,7 +45,7 @@ ok   a phone with an older copy installed is offered the new one
 ok   no script errors
 
 13 of 13 passed
-FAIL the face at the top: nobody, then two accounts, and switching: the button does not say who
+ok   the face at the top: nobody, then two accounts, and switching
 ok   accounts page: a name and a picture for one made here
 ok   an account from elsewhere shows its own name and picture, and offers no form
 ok   removing one with a key elsewhere says it stays on Nostr
@@ -62,7 +62,7 @@ ok   near me fills a town, never a position, and nothing is asked until it’s t
 ok   the accounts menu on a computer, by keyboard
 ok   no script errors
 
-15 of 16 passed
+16 of 16 passed
 ok   the seller sets up and lists two things
 ok   a stranger asks, with no account, and sees what the total is
 ok   the seller is told, wherever they are in the app, and says yes
