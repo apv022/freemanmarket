@@ -293,7 +293,7 @@ export const EN = {
     wrongAmount: 'This invoice asks for {got}, but the price is {want}. Don’t pay it.',
     badInvoice: 'This invoice can’t be read. Don’t pay it.',
     openOrder: 'Open the order',
-    unnamed: 'an unnamed seller',
+    unnamed: 'the seller',
     reportItem: 'Report',
     reported: 'Report sent.',
     muteSeller: 'Hide this seller',

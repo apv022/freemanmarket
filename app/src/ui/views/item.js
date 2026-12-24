@@ -72,10 +72,13 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     if (listing.currency === 'SATS') app.fiatFor(listing.priceUnits).then((f) => { if (f && f.cents > 0n) { fiat = formatCentsToFiat(f.cents, f.currency); draw(); } }).catch(() => {});
   }
 
-  function askForm(seller) {
+  // The seller's name often lands a second or two after the page. These change in place, so nobody loses what they're typing.
+  const names = { writeTo: slot({}), how: slot({ class: 'small muted' }), direct: slot({ class: 'small muted' }) };
+
+  function askForm() {
     const text = el('textarea', { maxlength: '1000', dataset: { testid: 'ask-text' } });
     text.value = t('item.hello');
-    return el('div', { class: 'stack' }, el('label', {}, t('item.writeTo', { seller }), text),
+    return el('div', { class: 'stack' }, el('label', {}, names.writeTo, text),
       el('button', { type: 'button', class: 'primary big', dataset: { testid: 'ask-send' }, onClick: tap(() => start(false, text.value.trim() || t('item.hello'))) }, t('item.send')));
   }
 
@@ -148,7 +151,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
 
     const waitedTooLong = order?.inPerson && order.state === ORDER_STATES.REQUESTED && now() - Math.max(asked, order.createdAt) > 15;
     const tick = order?.paymentRequest && !paid ? formatCountdown(order.paymentRequest.expiresAt).slice(0, -1) : '';
-    buy.show([own, sold, l.status, l.delivery, order?.state, order?.paidManual, waitedTooLong, medium, qr, tick, writing, writing && seller], () => {
+    buy.show([own, sold, l.status, l.delivery, order?.state, order?.paidManual, waitedTooLong, medium, qr, tick, writing], () => {
       if (paid) {
         return [el('div', { class: 'receipt', dataset: { testid: 'receipt' } }, el('strong', {}, t(order.paidManual ? 'paid.manual' : 'paid.title')), el('span', {}, listingPrice(l))),
           el('a', { class: 'btn primary big', href: '#/sell' }, t('paid.sellCta')), el('a', { class: 'btn', href: `#/order/${order.id}` }, t('item.openOrder'))];
@@ -163,15 +166,18 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
       if (sold) return el('p', { class: 'note' }, t('item.soldBody'));
       if (l.status !== 'active') return el('p', { class: 'note' }, t('item.notNow'));
       return [
-        writing ? askForm(seller) : el('button', { type: 'button', class: 'primary big', dataset: { testid: 'ask-seller-btn' }, onClick: () => { writing = true; draw(); buy.querySelector('textarea')?.focus(); } }, t('item.requestItem')),
+        writing ? askForm() : el('button', { type: 'button', class: 'primary big', dataset: { testid: 'ask-seller-btn' }, onClick: () => { writing = true; draw(); buy.querySelector('textarea')?.focus(); } }, t('item.requestItem')),
         l.delivery === 'pickup' && !writing ? el('button', { type: 'button', class: 'big', dataset: { testid: 'pay-btn' }, onClick: tap(() => start(true)) }, t('item.withSeller', { price: listingPrice(l) })) : null,
-        el('p', { class: 'small muted' }, t(l.categories.includes(MARKET_TAG) ? 'item.how' : 'item.howOther', { seller: seller[0].toUpperCase() + seller.slice(1) })),
+        names.how,
         el('div', { class: 'pair' },
           el('button', { type: 'button', onClick: () => app.toggleSaveListing(l.coord) }, t('browse.saveItem')),
           el('button', { type: 'button', onClick: tap(share) }, t('common.share'))),
-        el('p', { class: 'small muted' }, t('buy.direct', { seller })),
+        names.direct,
       ];
     });
+    names.writeTo.show(seller, () => t('item.writeTo', { seller }));
+    names.how.show(seller, () => t(l.categories.includes(MARKET_TAG) ? 'item.how' : 'item.howOther', { seller: seller[0].toUpperCase() + seller.slice(1) }));
+    names.direct.show(seller, () => t('buy.direct', { seller }));
 
     if (order?.state === ORDER_STATES.PAID && !celebrated) {
       celebrated = true;

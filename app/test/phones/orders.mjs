@@ -79,6 +79,24 @@ try {
     await buyer.locator(id('listing-card'), { hasText: 'Leather notebook' }).click();
     await buyer.locator(id('item-shipping'), { hasText: '3,000' }).waitFor();
     await buyer.click(id('ask-seller-btn'));
+    // On a slow connection the seller's name lands while they're already typing. It changes everywhere, and their words stay.
+    const swap = (name) => buyer.evaluate((n) => {
+      const a = window.__FREEMAN_APP__;
+      const [pk] = [...a.listings.values()].filter((l) => l.title === 'Leather notebook').map((l) => l.pubkey);
+      if (n) a.profiles.set(pk, window.__kept); else { window.__kept = a.profiles.get(pk); a.profiles.delete(pk); }
+      a.notify('profile');
+    }, name);
+    const page = () => buyer.locator('#main').innerText();
+    await buyer.getByText('You pay APV directly').waitFor();
+    await swap('');
+    await buyer.getByText('You pay the seller directly').waitFor();
+    await buyer.fill(id('ask-text'), 'half a thought');
+    await swap('back');
+    await buyer.getByText('You pay APV directly').waitFor();
+    assert(!/the seller answers|to the seller/i.test(await page()), 'the old name stayed somewhere');
+    assert(await buyer.locator(id('ask-text')).inputValue() === 'half a thought', 'their words were lost');
+    assert(await buyer.locator(id('ask-text')).evaluate((n) => n === document.activeElement), 'the keyboard closed');
+    await buyer.fill(id('ask-text'), 'Hi, I’d like to buy this. Is it still available?');
     await buyer.locator(id('ask-send')).scrollIntoViewIfNeeded();
     await shot(buyer, 'order-1-ask');
     await buyer.click(id('ask-send'));

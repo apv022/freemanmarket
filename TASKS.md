@@ -43,5 +43,5 @@
 - [x] Accounts behind a profile picture: switch, add, back up, remove from this device. Several photos and videos per listing, areas from a town list, our own dropdowns. APV said yes on December 23, 2026 (Pacific); live in `master` at `28fd2eb`.
 - [x] Picture uploads spelled the way Primal reads them. They were being refused.
 - [x] Following or hiding a seller no longer replaces the account's public follow and mute lists.
-- [x] Online orders a stranger can finish alone: the ranked list in `docs/HANDOFF.md`. `demo/orders`, on top of APV said yes on December 23, 2026 (Pacific); live in `master` at `28fd2eb`.
+- [x] Online orders a stranger can finish alone: the ranked list in `docs/HANDOFF.md`. `demo/orders`, APV said yes on December 23, 2026 (Pacific); live in `master` at `8aa6ff3`.
 - [ ] One real online order between two real phones, with a small payment made while the seller's phone is off.
