@@ -30,13 +30,11 @@ import {
 import { IdentityManager, SIGNER_TYPES } from '../domain/identity.js';
 import { DEFAULT_BLOSSOM_SERVERS, OLD_BLOSSOM_SERVERS } from '../domain/media.js';
 import {
-  KIND_FOLLOWS,
   KIND_MUTE,
   KIND_REPORT,
   KIND_REVIEW,
   buildBuyerNoteEventTemplate,
   buildReportEventTemplate,
-  buildMuteListTemplate,
   parsePubkeyListFromEvent,
 } from '../domain/trust.js';
 import {
@@ -1222,19 +1220,12 @@ export class FreemanApp {
     this.notify('saved');
   }
 
+  // Following and hiding stay on this phone. The public lists they resemble (kinds 3 and 10000) are replaced whole on
+  // every write, so an app that hasn't read all of someone's list first wipes it. Theirs is never ours to touch.
   async toggleFollowSeller(pubkey) {
     if (this.myFollows.has(pubkey)) this.myFollows.delete(pubkey);
     else this.myFollows.add(pubkey);
     await this.store.set('follows_v2', [...this.myFollows]);
-    const signer = this.identity.getActiveSigner(this.pool);
-    if (signer?.canSign) {
-      const ev = await signer.signEvent({
-        kind: KIND_FOLLOWS,
-        tags: [...this.myFollows].map((pk) => ['p', pk]),
-        content: '',
-      });
-      this.pool.publish(ev).catch(() => {});
-    }
     this.notify('follows');
   }
 
@@ -1242,11 +1233,6 @@ export class FreemanApp {
     if (!isHex64(pubkey)) return;
     this.mutedPubkeys.add(pubkey);
     await this.store.set('muted_v2', [...this.mutedPubkeys]);
-    const signer = this.identity.getActiveSigner(this.pool);
-    if (signer?.canSign) {
-      const ev = await signer.signEvent(buildMuteListTemplate([...this.mutedPubkeys]));
-      this.pool.publish(ev).catch(() => {});
-    }
     this.notify('muted');
   }
 
