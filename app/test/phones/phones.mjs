@@ -456,7 +456,7 @@ try {
 
   await step('sold out, then restocked', async () => {
     // Sell whatever is left. How many that is depends on the steps before, and one can lose a count (TASKS.md).
-    await seller.evaluate(() => { const a = window.__FREEMAN_APP__; const c = a.inPersonState.listingCoord; const n = a.listings.get(c).quantity; if (n) a.takeFromStock(c, -n); });
+    await seller.evaluate(() => { const a = window.__FREEMAN_APP__; const c = a.counterItem; const n = a.listings.get(c).quantity; if (n) a.takeFromStock(c, -n); });
     await seller.waitForSelector(id('restock-btn'));
     await shot(seller, 'seller-14-sold-out');
     await seller.click(id('restock-btn'));

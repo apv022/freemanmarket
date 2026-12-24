@@ -488,7 +488,7 @@ export const EN = {
   },
   wallets: {
     title: 'Getting paid',
-    as: 'This is {name}’s. Every account has its own.',
+    as: 'For {name} only',
     subtitle: 'Money goes straight from the buyer’s wallet to yours. This app can never spend it.',
     on: 'On',
     saved: 'Saved.',

@@ -218,8 +218,11 @@ try {
   await step('switch to a new account: My listings, the counter, orders and the wallet are its own, also after a reload', async () => {
     const own = new SignerApp();
     const p = await open(chrome, PIXEL);
-    const row = (name) => p.locator(id('menu-account'), { hasText: name });
-    const using = async (name) => { await p.click('#account-btn'); await row(name).click(); await p.waitForFunction((n) => window.__FREEMAN_APP__.identity.getActiveRecord()?.name.startsWith(n), name); };
+    const using = async (name) => {
+      await p.click('#account-btn');
+      await p.locator(`${id('menu-account')}:has(strong:text-matches("^${name}"))`).click();
+      await p.waitForFunction((n) => window.__FREEMAN_APP__.identity.getActiveRecord()?.name.startsWith(n) && document.querySelector('#foot-id').textContent.startsWith(n), name);
+    };
     await go(p, '#/inperson');
     await p.click(id('acct-none'));
     await p.fill(id('setup-name'), 'Table 4');

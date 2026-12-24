@@ -49,6 +49,9 @@ function route() {
   return [ROUTES[head] || ROUTES[''], rest.join('/')];
 }
 
+const sayWho = () => shell.setFooterIdentity(app.identity.getActiveRecord()?.name || '');
+app.subscribeChange((why) => { if (why === 'identity' || why === 'init') sayWho(); });
+
 function render() {
   try { leave?.(); } catch { /* the old page is gone either way */ }
   const [[name, view], param] = route();
@@ -58,8 +61,7 @@ function render() {
   // A buyer at the counter needs no feed and no inbox. Everyone else does.
   if (name !== 'pay') app.startNetwork();
   if (name === 'browse' || name === 'item') app.startFeedSubscription(); else app.stopFeedSubscription();
-  const rec = app.identity.getActiveRecord();
-  shell.setFooterIdentity(rec ? rec.name : '');
+  sayWho();
   leave = view(param);
   window.scrollTo(0, 0);
 }
