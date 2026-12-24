@@ -1,17 +1,17 @@
 ok   first-time setup, by thumb  (0.9 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 223 ms after the scan, both screens Paid 2369 ms after the wallet started paying)
+ok   the pen sale  (page ready 216 ms after the scan, both screens Paid 1023 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 44 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 57 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
 ok   practice can’t be mistaken for the real thing
-ok   sell something yourself, from the Paid screen  (0.9 s of machine time, 5 fields)
+ok   sell something yourself, from the Paid screen  (0.7 s of machine time, 5 fields)
 ok   browse, item page, money page, dark mode
 ok   front page: Freeman Market first, the rest of Nostr below, neither lost
 ok   sold out, then restocked
@@ -25,11 +25,11 @@ ok   a wallet connection that can spend is refused, a receive-only one works
 ok   a counter sale over the wallet connection
 ok   private keys are refused, a watch-only key is checked first
 ok   a shipped order, start to finish, with hostile text in the title
-ok   backup made on one phone opens on another
+FAIL backup made on one phone opens on another: page.waitForSelector: Timeout 20000ms exceeded. Call log:   - waiting for locator('[data-testid="export-backup-btn"]') to be visible
 ok   nothing spills off a 320 px screen, menu works from the keyboard
 ok   no script errors
 
-7 of 7 passed
+6 of 7 passed
 ok   every way in asks about your own account first, and makes nothing by itself
 ok   sign in with a signer app on the phone
 ok   sell with it, also after a reload
@@ -45,3 +45,19 @@ ok   a phone with an older copy installed is offered the new one
 ok   no script errors
 
 13 of 13 passed
+ok   the face at the top: nobody, then two accounts, and switching
+FAIL accounts page: a name and a picture for one made here: the picture never reached the relay
+ok   an account from elsewhere shows its own name and picture, and offers no form
+FAIL removing one with a key elsewhere says it stays on Nostr: locator.click: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="account"]').filter({ hasText: 'APV on Nostr' }).locator('[data-testid="remove-account"]')
+ok   removing the only copy of a key takes a second yes and offers the backup first
+ok   four photos, main one picked, location stripped, and an area from the list
+ok   a buyer swipes through every photo
+ok   editing: a photo comes off, the rest and the area stay
+ok   no image server: the main photo still goes, and it says so
+FAIL dropdown on a phone rises from the bottom, on both: page.click: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="sell-delivery"]')
+ok   dropdown on a computer: keyboard only, and what a screen reader is told
+FAIL near me fills a town, never a position, and nothing is asked until it’s tapped: not listed
+FAIL the accounts menu on a computer, by keyboard: Escape
+ok   no script errors
+
+9 of 14 passed
