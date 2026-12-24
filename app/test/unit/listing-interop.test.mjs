@@ -6,6 +6,8 @@ import {
   parseListingEvent,
   buildDeleteListingTemplate,
   splitByMarket,
+  buildListingEditTemplate,
+  buildStockTemplate,
   encodeListingNaddr,
   decodeListingNaddr,
   buildSignedListingFallbackUrl,
@@ -165,4 +167,26 @@ test('A busy feed: picked events are checked first, and "that is all" comes afte
   });
   assert.deepEqual(seen, ['pen', 'hat', 'sock', 'end']);
   pool.closeAll();
+});
+
+test('Edit and stock changes keep the address, the other app\'s tags, and one of each tag', () => {
+  const sk = generateSecretKey();
+  const sign = (t) => parseListingEvent(finalizeEvent(t, sk));
+  const own = sign(buildListingEventTemplate({ title: 'Pen', price: '500', currency: 'SATS', quantity: 3, condition: 'new', category: 'office', delivery: 'pickup', geohash: 'c2b2' }, { nowSec: 1000 }));
+  const form = { title: 'Pen', price: '700', currency: 'SATS', quantity: 2, condition: 'new', category: 'office', delivery: 'pickup', location: '', description: '', terms: '', accepts: ['lightning'], images: [] };
+  const a = sign(buildListingEditTemplate(own, form));
+  assert.equal(a.coord, own.coord);
+  assert.equal(a.priceRaw, '700');
+  assert.equal(a.publishedAt, own.publishedAt);
+  assert.ok(a.createdAt > own.createdAt && a.categories.includes('freemanmarket'));
+  const b = sign(buildListingEditTemplate(a, { ...form, category: 'home', delivery: 'shipping', location: 'Surrey, BC', terms: 'Two days.', quantity: 0 }));
+  assert.deepEqual([b.category, b.delivery, b.location, b.terms, b.status], ['home', 'shipping', 'Surrey, BC', 'Two days.', 'sold']);
+  const c = sign(buildListingEditTemplate(b, { ...form, title: 'Better pen' }));
+  assert.deepEqual([c.terms, c.location, c.description, c.status], ['', '', 'Better pen', 'active']);
+  for (const l of [a, b, c]) for (const n of ['d', 'title', 'price', 'stock', 'status', 'visibility', 'location', 'shipping', 'type']) assert.ok(l.raw.tags.filter((x) => x[0] === n).length <= 1, n);
+  const bare = sign({ kind: 30402, created_at: 1000, content: 'x', tags: [['d', 'k'], ['title', 'Lamp'], ['price', '9', 'GBP'], ['odd', '1']] });
+  const sold = sign(buildStockTemplate(bare, 0));
+  assert.deepEqual([sold.status, sold.quantity, sold.priceRaw, sold.currency], ['sold', 0, '9', 'GBP']);
+  assert.ok(sold.raw.tags.some((x) => x[0] === 'odd'));
+  assert.equal(sign(buildStockTemplate(sold, 4)).status, 'active');
 });

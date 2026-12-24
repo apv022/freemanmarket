@@ -11,8 +11,7 @@ export function renderOrdersView(container, app, selectedOrderId = null) {
   const cleanup = () => { destroyed = true; unsub(); };
 
   function renderOrderDetail(order) {
-    const active = app.identity.getActiveRecord();
-    const isSeller = Boolean(active && active.pubkey === order.sellerPubkey);
+    const isSeller = app.isSellerOf(order);
 
     const card = el('section', { class: 'panel stack', dataset: { testid: 'order-detail' } },
       el('div', { class: 'row between' },

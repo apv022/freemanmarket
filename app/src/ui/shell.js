@@ -8,6 +8,7 @@ const THEMES = ['system', 'light', 'dark'];
 const ICON_PATHS = {
   sell: 'M12 5v14M5 12h14',
   inperson: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v6h-6v-2h4z',
+  listings: 'M20.5 13 13 20.5a2 2 0 0 1-2.8 0L3 13.3V3h10.3l7.2 7.2a2 2 0 0 1 0 2.8ZM7.8 7.8h.01',
   browse: 'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z',
   orders: 'm12 2 9 5v10l-9 5-9-5V7Zm0 10 9-5M3 7l9 5v10M7.5 4.5l9 5',
   wallets: 'M20 8H6a2 2 0 0 1 0-4h12v4M4 6v12a2 2 0 0 0 2 2h14V8m0 4h-5v4h5',
@@ -40,6 +41,7 @@ export function mountShell() {
 
   const items = [
     ['inperson', t('nav.inperson'), '#/inperson'],
+    ['listings', t('nav.listings'), '#/listings'],
     ['sell', t('nav.sell'), '#/sell'],
     ['browse', t('nav.browse'), '#/'],
     ['orders', t('nav.orders'), '#/orders'],
@@ -119,7 +121,7 @@ export function mountShell() {
   return {
     setRoute(route) {
       document.documentElement.dataset.page = route;
-      const mapped = route === 'item' ? 'browse' : route === 'order' ? 'orders' : route;
+      const mapped = route === 'item' ? 'browse' : route === 'order' ? 'orders' : route === 'edit' ? 'listings' : route;
       for (const a of nav.children) {
         if (a.dataset.route === mapped) a.setAttribute('aria-current', 'page');
         else a.removeAttribute('aria-current');

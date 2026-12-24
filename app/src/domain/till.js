@@ -136,7 +136,7 @@ export class Till {
     this.making = true;
     this.d.onChange?.('till');
     try {
-      const signer = this.d.getSigner();
+      const signer = this.d.getSigner(listing);
       if (!signer?.canSign) throw new Error('Sign in to sell.');
       const sats = await this.d.resolveSats(listing);
       if (sats <= 0n) throw new Error('This item has no price.');
@@ -147,7 +147,7 @@ export class Till {
       });
       const signed = await signCheckout({
         rehearsal: sale.rehearsal, createdAt: this.now(), d: listing.d, title: listing.title, price: listing.priceRaw,
-        currency: listing.currency, sellerName: String(this.d.sellerName?.() || '').slice(0, 40),
+        currency: listing.currency, sellerName: String(this.d.sellerName?.(listing) || '').slice(0, 40),
         invoice: inv.invoice, paymentHash: inv.paymentHash, verifyUrl: inv.verifyUrl || '', relays: relayHints(this.d.relays?.()),
       }, signer);
       sale.payload = signed.payload;
@@ -160,7 +160,7 @@ export class Till {
       this.failures = 0;
     } catch (err) {
       this.failures++;
-      this.problem = err?.message || 'Could not make an invoice.';
+      this.problem = String(err?.message || 'Could not make an invoice.').replace(/^[A-Z_]+: /, '');
       this.problemCode = err?.code || '';
       this.retryAt = this.now() + (err?.code === 'no_wallet' ? 3600 : Math.min(20, 2 ** Math.min(this.failures, 4)));
       logWarn('till', this.problem);
@@ -245,7 +245,7 @@ export class Till {
 
   async paid(sale, { manual = false, late = false, overpaid = false } = {}) {
     if (sale.state === SALE.PAID) return sale;
-    Object.assign(sale, { state: SALE.PAID, paidAt: this.now(), manual, late, overpaid, unsure: '' });
+    Object.assign(sale, { state: SALE.PAID, paidAt: this.now(), manual, late, overpaid, unsure: '', offShelf: false });
     this.checks.delete(sale.id);
     await this.save(); // first of all: a crash after this line still remembers the money
     this.d.onPaid?.(sale);

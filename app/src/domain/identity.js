@@ -135,6 +135,7 @@ export function buildNostrConnectSession({ relays, name = 'Freeman Market', url 
     'sign_event:5',
     'sign_event:13',
     'sign_event:20402',
+    'sign_event:22242',
     'sign_event:1984',
     'sign_event:10002',
     'sign_event:10050',
@@ -288,12 +289,14 @@ export class Nip46Signer {
             sub.close();
             this.remotePubkey = ev.pubkey;
             this.startListening();
-            try {
-              const pk = await this.getPublicKey();
-              resolve(pk);
-            } catch (err) {
-              this.close();
-              reject(err);
+            // Coming back from the signer app can drop the connection, and the first answer with it. Ask again.
+            for (let left = 3; ; left--) {
+              try { resolve(await this.getPublicKey()); return; } catch (err) {
+                if (left > 1) continue;
+                this.close();
+                reject(err);
+                return;
+              }
             }
           },
         }
@@ -368,6 +371,7 @@ export class IdentityManager {
     this.identities = [];
     this.activeId = null;
     this.unlockedSigners = new Map(); // identityId -> signer
+    this.pool = null; // set by the app; signer apps answer over relays
     this.buyerEphemeralBySeller = new Map(); // sellerPubkey -> { skHex, pubkey }
   }
 
@@ -419,9 +423,27 @@ export class IdentityManager {
     return this.identities.find((i) => i.id === this.activeId) || null;
   }
 
+  /** The account on this phone with this key that can sign, whether or not it's the one in use. */
+  recordFor(pubkey) {
+    return this.identities.find((i) => i.pubkey === pubkey && this.canSign(i)) || null;
+  }
+
+  canSign(rec) {
+    return Boolean(rec && rec.type !== SIGNER_TYPES.VIEW_ONLY && (rec.type === SIGNER_TYPES.NIP46 || this.unlockedSigners.has(rec.id)));
+  }
+
+  signerFor(pubkey) {
+    const rec = this.recordFor(pubkey);
+    return rec ? this.signerOf(rec) : null;
+  }
+
   getActiveSigner(pool = null) {
     const rec = this.getActiveRecord();
-    if (!rec) return null;
+    return rec ? this.signerOf(rec, pool) : null;
+  }
+
+  signerOf(rec, pool = this.pool) {
+    pool = pool || this.pool;
     if (this.unlockedSigners.has(rec.id)) return this.unlockedSigners.get(rec.id);
     if (rec.type === SIGNER_TYPES.NIP46 && pool) {
       const s = new Nip46Signer({
@@ -438,8 +460,7 @@ export class IdentityManager {
   }
 
   isSignedInForWriting() {
-    const rec = this.getActiveRecord();
-    return Boolean(rec && rec.type !== SIGNER_TYPES.VIEW_ONLY && this.unlockedSigners.has(rec.id));
+    return this.canSign(this.getActiveRecord()); // a signer app counts after a reload too
   }
 
   needsPublicIdentityWarning() {

@@ -52,6 +52,7 @@ const local = (link) => link.replace('#', `?relays=${stage.relays.map((r) => enc
 
 async function openShop(page, { name = 'APV', address = stage.wallet.address, title = 'Pen', price = '500' } = {}) {
   await page.goto(`${stage.url}#/inperson`);
+  await page.click(id('acct-none'));
   await page.fill(id('setup-name'), name);
   await page.click(id('setup-name-go'));
   await page.fill(id('lud16-input'), address);
@@ -109,8 +110,9 @@ try {
     await shot(seller, 'seller-0-front-page');
     const t = Date.now();
     await seller.click(id('hero-sell'));
-    await seller.waitForSelector(id('setup-name'));
+    await seller.waitForSelector(id('acct-have'));
     await shot(seller, 'seller-1-name');
+    await seller.click(id('acct-none'));
     await seller.fill(id('setup-name'), 'APV');
     await seller.click(id('setup-name-go'));
     await seller.waitForSelector(id('lud16-input'));
@@ -349,11 +351,13 @@ try {
     await paidOn(seller);
     const t = Date.now();
     await buyer.click(id('paid-sell-cta'));
+    await buyer.click(id('acct-none'));
+    await buyer.fill(id('setup-name'), 'Sam');
+    await buyer.click(id('setup-name-go'));
     await buyer.waitForSelector(id('sell-title'));
     await shot(buyer, 'sell-1-form');
     await buyer.fill(id('sell-title'), 'Sticker pack');
     await buyer.fill(id('sell-price'), '2000');
-    await buyer.fill(id('quick-seller-name'), 'Sam');
     await buyer.click(id('publish-listing-btn'));
     await buyer.waitForSelector(id('listing-live-panel'));
     await shot(buyer, 'sell-2-live');
@@ -490,7 +494,7 @@ try {
     const sub = await serveSite(path.resolve('../../dist'), '/freeman/');
     const p = await phone('pixel');
     await p.goto(`${sub.url}?relays=${encodeURIComponent(stage.relays[0].url)}#/inperson`);
-    await p.waitForSelector(id('setup-name'));
+    await p.waitForSelector(id('acct-have'));
     assert(await p.locator('.setup-art').evaluate((n) => n.complete && n.naturalWidth > 0), 'picture did not load');
     await p.context().close();
     await sub.stop();

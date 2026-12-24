@@ -52,6 +52,7 @@ const EVIL = 'Oak Book <img src=x onerror="alert(999)">';
 try {
   await step('a wallet connection that can spend is refused, a receive-only one works', async () => {
     await go(seller, '#/inperson');
+    await seller.click(id('acct-none'));
     await seller.fill(id('setup-name'), 'APV');
     await seller.click(id('setup-name-go'));
     await seller.waitForSelector(id('lud16-input'));
@@ -136,26 +137,22 @@ try {
     assert(backup.startsWith('ncryptsec1'), 'backup');
     const other = await phone(chrome, { width: 360, height: 800 });
     await go(other, '#/identity');
-    await other.click(`${id('existing-panel')} > summary`);
-    await other.locator('details', { hasText: 'Open a backup' }).last().locator('summary').click();
+    await other.click(id('acct-have'));
+    await other.click(`${id('restore-panel')} > summary`);
     await other.fill(id('nsec-input'), backup);
     await other.fill(id('nsec-pass-input'), 'pen-party-backup-2026');
     await other.click(id('import-secret-btn'));
     await other.waitForSelector(id('export-backup-btn'), { timeout: 20000 });
     await go(other, '#/');
     await other.locator(id('listing-card'), { hasText: 'Pen' }).first().waitFor();
-    // Amber and the install button on Android
     await go(other, '#/identity');
-    await other.click(`${id('existing-panel')} > summary`);
-    await other.click(id('nostrconnect-btn'));
-    assert((await other.locator('a', { hasText: 'Open signer app' }).getAttribute('href')).startsWith('nostrconnect://'), 'signer link');
     await other.evaluate(() => { const e = new Event('beforeinstallprompt'); e.prompt = () => {}; e.userChoice = Promise.resolve({}); window.dispatchEvent(e); });
     assert(await other.locator(id('install-pwa-btn')).isVisible(), 'install button');
     await other.context().close();
   });
   await step('nothing spills off a 320 px screen, menu works from the keyboard', async () => {
     const small = await phone(safari, { width: 320, height: 568 });
-    for (const r of ['#/', '#/sell', '#/inperson', '#/wallets', '#/identity', '#/orders', '#/settings', `#p/${await seller.evaluate(() => [...window.__FREEMAN_APP__.till.sales.values()][0].payload)}`]) {
+    for (const r of ['#/', '#/sell', '#/inperson', '#/wallets', '#/identity', '#/orders', '#/listings', '#/settings', `#p/${await seller.evaluate(() => [...window.__FREEMAN_APP__.till.sales.values()][0].payload)}`]) {
       await go(small, r);
       await small.waitForTimeout(250);
       const wide = await small.evaluate(() => document.documentElement.scrollWidth - innerWidth);

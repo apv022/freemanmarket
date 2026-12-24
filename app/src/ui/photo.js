@@ -30,10 +30,11 @@ async function store(file, app) {
   return embedded(file);
 }
 
-export function photoPicker(app) {
+export function photoPicker(app, current = '') {
   let file = null;
   let job = null;
-  const face = el('span', { class: 'photo-face' }, t('sell.addPhoto'));
+  const face = el('span', { class: 'photo-face' }, current
+    ? [el('img', { src: current, alt: '', referrerpolicy: 'no-referrer' }), el('span', { class: 'small' }, t('mine.photo'))] : t('sell.addPhoto'));
   const input = el('input', {
     type: 'file', accept: 'image/*', class: 'sr-only', dataset: { testid: 'photo-input' },
     onChange: async (e) => {

@@ -312,6 +312,50 @@ export function splitByMarket(listings) {
   return { ours, others };
 }
 
+const later = (l) => Math.max(Math.floor(Date.now() / 1000), l.createdAt + 1);
+const isSpec = (row, key) => row[0] === 'spec' && row[1] === key;
+
+/** The same listing with another count. Works on listings from other apps, which may carry no stock tags at all. */
+export function buildStockTemplate(l, n) {
+  const left = Math.max(0, Math.min(LIMITS.maxStock, Math.floor(n)));
+  const status = left ? 'active' : 'sold';
+  const own = ['stock', 'quantity', 'status', 'visibility'];
+  const tags = l.raw.tags.filter((row) => !own.includes(row[0]) && !isSpec(row, 'fm_status'));
+  tags.push(['stock', String(left)], ['quantity', String(left)], ['status', status], ['visibility', 'on-sale'], ['spec', 'fm_status', status]);
+  return { kind: l.kind, content: l.raw.content, tags, created_at: later(l) };
+}
+
+/**
+ * An edit replaces the listing in place: same kind, key and `d`, so links and codes people already have still work.
+ * Whatever this form doesn't know about, such as tags from another app, is carried over untouched.
+ */
+export function buildListingEditTemplate(l, input) {
+  const keep = { summary: l.summary, geohash: l.geohash, expiresAt: l.expiresAt, publishedAt: l.publishedAt };
+  const made = buildListingEventTemplate({ ...keep, ...input, d: l.d }, { nowSec: later(l) });
+  const names = new Set(made.tags.map((row) => row[0]));
+  const specs = new Set(made.tags.filter((row) => row[0] === 'spec').map((row) => row[1]));
+  const newPhotos = Boolean(input.images?.length);
+  const sameDelivery = l.delivery === input.delivery;
+  const topics = getAllTags(l.raw.tags, 't').map((row) => String(row[0]));
+  const topicTags = [...new Set([input.category, ...topics.filter((x) => x.trim().toLowerCase() !== l.category)])].map((x) => ['t', x]);
+  const tags = [
+    ['d', l.d], // exactly as it was
+    ...made.tags.filter((row) => !['d', 't'].includes(row[0]) && !(row[0] === 'shipping' && sameDelivery && getTag(l.raw.tags, 'shipping'))),
+    ...topicTags,
+    ...l.raw.tags.filter((row) => {
+      if (['d', 't'].includes(row[0])) return false;
+      if (row[0] === 'location') return false; // the form shows it, so an emptied field means empty
+      if (row[0] === 'spec') return !specs.has(row[1]) && row[1] !== 'terms';
+      if (['image', 'imeta', 'thumb'].includes(row[0])) return !newPhotos;
+      if (row[0] === 'shipping') return sameDelivery;
+      return !names.has(row[0]);
+    }),
+  ];
+  // Text longer than this app shows is only replaced if it was changed.
+  const content = input.description === l.description ? l.raw.content : made.content;
+  return { kind: l.kind, content, tags, created_at: later(l) };
+}
+
 export function buildDeleteListingTemplate(listing, reason = 'Listing removed by seller', nowSec = Math.floor(Date.now() / 1000)) {
   return {
     kind: KIND_DELETION,

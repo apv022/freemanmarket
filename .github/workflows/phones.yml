@@ -65,8 +65,11 @@ jobs:
           mkdir -p /tmp/screens
           cd app/test/phones
           timeout 420 node phones.mjs /tmp/screens/after 2>&1 | tee /tmp/screens/phones.log; a=${PIPESTATUS[0]}
-          timeout 240 node more.mjs /tmp/screens/after 2>&1 | tee -a /tmp/screens/phones.log; b=${PIPESTATUS[0]}
-          exit $((a + b))
+          (timeout 200 node more.mjs /tmp/screens/after > /tmp/more.log 2>&1; echo $? > /tmp/more.rc) &
+          (timeout 200 node accounts.mjs /tmp/screens/after > /tmp/accounts.log 2>&1; echo $? > /tmp/accounts.rc) &
+          wait
+          cat /tmp/more.log /tmp/accounts.log | tee -a /tmp/screens/phones.log
+          exit $((a + $(cat /tmp/more.rc) + $(cat /tmp/accounts.rc)))
       - name: The version before this work
         if: always() && steps.phones.outcome != 'skipped'
         continue-on-error: true

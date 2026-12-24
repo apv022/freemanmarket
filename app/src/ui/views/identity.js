@@ -1,16 +1,11 @@
-// Identity & Account view:
-// Simplest first:
-//  1. Browse/Buy: no sign-in needed (silent per-seller ephemeral key)
-//  2. New seller: "Pick a name" -> local encrypted vault + NIP-49 backup/restore
-//  3. Existing Nostr user: NIP-07, NIP-46 (bunker:// & nostrconnect://), nsec (last choice), npub (strictly view-only)
-//  + Multiple identities switcher
-import { el, clear, copyText, showToast, trustedSvg } from '../dom.js';
+// Account: which ones are on this phone, a backup for the ones made here, and the way to sign in or switch.
+// Signing in itself lives in ../account.js, so every page asks the same question.
+import { el, clear, slot, copyText, showToast } from '../dom.js';
 import { t } from '../../i18n/en.js';
-import { SIGNER_TYPES, buildNostrConnectSession } from '../../domain/identity.js';
-import { renderQrSvg } from '../../core/qr.js';
+import { SIGNER_TYPES } from '../../domain/identity.js';
+import { accountPicker } from '../account.js';
 
 export function renderIdentityView(container, app) {
-  let nostrConnectSession = null;
   let exportedBackup = '';
 
   function render() {
@@ -19,7 +14,7 @@ export function renderIdentityView(container, app) {
 
     container.append(
       el('h1', {}, t('identity.title')),
-      ...(app.identity.identities.length ? [] : [el('p', { class: 'muted' }, t('identity.browseNote'))])
+      app.identity.identities.length ? '' : el('p', { class: 'muted' }, t('identity.browseNote'))
     );
 
     // Current active identities switcher
@@ -70,7 +65,7 @@ export function renderIdentityView(container, app) {
             btn.textContent = t('identity.locking');
             try {
               exportedBackup = await app.identity.exportNip49Backup(passIn.value);
-                            render();
+              render();
             } catch (err) {
               btn.disabled = false;
               btn.textContent = t('identity.exportBackupBtn');
@@ -91,107 +86,19 @@ export function renderIdentityView(container, app) {
       ));
     }
 
-    // Path 2: New seller ("Pick a name")
-    const nameIn = el('input', { type: 'text', placeholder: t('identity.pickNamePlaceholder'), maxlength: '60', dataset: { testid: 'new-seller-name' } });
-    const newPanel = el('form', {
-      class: 'panel stack',
-      onSubmit: async (e) => {
-        e.preventDefault();
-        try {
-          const rec = await app.openShop(nameIn.value);
-          showToast(t('identity.made', { name: rec.name }));
-          render();
-        } catch (err) { showToast(err.message, true); }
-      },
-    },
-      el('h2', {}, app.identity.identities.length ? t('identity.addSeparateBtn') : t('identity.newSellerTitle')),
-      el('label', {}, t('identity.pickNameLabel'), nameIn),
-      el('button', { type: 'submit', class: 'primary', dataset: { testid: 'create-seller-btn' } }, t('identity.createAccountBtn'))
-    );
-
-    // Path 3: Already on Nostr (NIP-07, NIP-46, nsec/ncryptsec, view-only npub)
-    const bunkerIn = el('input', { type: 'text', placeholder: 'bunker://<pubkey>?relay=wss://…', dataset: { testid: 'bunker-input' } });
-    const secIn = el('input', { type: 'password', placeholder: 'nsec1… or ncryptsec1…', dataset: { testid: 'nsec-input' } });
-    const secPassIn = el('input', { type: 'password', placeholder: 'Passphrase (for ncryptsec backup)', dataset: { testid: 'nsec-pass-input' } });
     const npubIn = el('input', { type: 'text', placeholder: 'npub1…', dataset: { testid: 'npub-input' } });
-
-    const existingPanel = el('details', { class: 'disclosure', open: Boolean(nostrConnectSession), dataset: { testid: 'existing-panel' } },
-      el('summary', {}, t('identity.existingTitle')),
-      el('div', { class: 'actions' },
-        el('button', {
-          type: 'button', class: 'primary', dataset: { testid: 'nip07-btn' },
-          onClick: async () => {
-            try {
-              const rec = await app.identity.connectNip07();
-              app.restartDmSubscription();
-              showToast(`Connected NIP-07: ${rec.npub.slice(0, 14)}…`);
-              render();
-            } catch (err) { showToast(err.message, true); }
-          },
-        }, t('identity.nip07Btn')),
-        el('button', {
-          type: 'button',
-          dataset: { testid: 'nostrconnect-btn' },
-          onClick: () => {
-            const session = buildNostrConnectSession({ relays: app.settings.relays, url: location.origin });
-            nostrConnectSession = session;
-            render();
-            app.identity.connectNip46NostrConnect(session, app.pool)
-              .then((rec) => {
-                if (nostrConnectSession !== session) return;
-                nostrConnectSession = null;
-                app.restartDmSubscription();
-                showToast(`Connected mobile signer: ${rec.npub.slice(0, 14)}…`);
-                render();
-              })
-              .catch((err) => {
-                if (nostrConnectSession === session) showToast(err.message, true);
-              });
-          },
-        }, t('identity.nip46GenerateBtn'))
-      ),
-      nostrConnectSession
-        ? el('div', { class: 'stack center' },
-          el('div', { class: 'qr-box' }, trustedSvg(renderQrSvg(nostrConnectSession.uri, { label: 'Nostr Connect QR' }))),
-          el('p', { class: 'small muted' }, 'Tap Open signer app (works with Amber on Android and NIP-46 signers on iPhone) or scan this QR. Waiting for approval…'),
-          el('a', { class: 'btn primary small', href: nostrConnectSession.uri }, 'Open signer app'),
-          el('button', { type: 'button', class: 'small', onClick: () => copyText(nostrConnectSession.uri) }, 'Copy nostrconnect:// link')
-        )
-        : null,
-      el('label', {}, t('identity.nip46Label'), bunkerIn),
-      el('button', {
-        type: 'button',
-        onClick: async () => {
-          try {
-            const rec = await app.identity.connectNip46Bunker(bunkerIn.value, app.pool);
-            app.restartDmSubscription();
-            showToast(`Connected remote signer: ${rec.npub.slice(0, 14)}…`);
-            render();
-          } catch (err) { showToast(err.message, true); }
-        },
-      }, t('identity.nip46ConnectBtn')),
-
-      el('details', { class: 'disclosure' },
-        el('summary', {}, t('identity.restoreTitle')),
-        el('p', { class: 'note warn' }, t('identity.nsecWarning')),
-        el('label', {}, t('identity.nsecLabel'), secIn),
-        el('label', {}, t('identity.nsecPasswordLabel'), secPassIn),
-        el('button', {
-          type: 'button', dataset: { testid: 'import-secret-btn' },
-          onClick: async (e) => {
-            const btn = e.currentTarget;
-            btn.disabled = true;
-            btn.textContent = t('identity.unlocking');
-            try {
-              const rec = await app.identity.importSecret(secIn.value, { backupPassword: secPassIn.value });
-              app.restartDmSubscription();
-              showToast(`Restored account ${rec.npub.slice(0, 14)}…`);
-              render();
-            } catch (err) { btn.disabled = false; btn.textContent = t('identity.importKeyBtn'); showToast(err.message, true); }
-          },
-        }, t('identity.importKeyBtn'))
-      ),
-
+    // Sign in or make one. The same question as everywhere else.
+    const madeHere = active && active.type === SIGNER_TYPES.LOCAL && !active.isExistingPublicProfile;
+    const done = () => { exportedBackup = ''; render(); };
+    const picker = slot();
+    if (!active) picker.show('ask', () => accountPicker(app, { onDone: done }));
+    container.append(
+      !active ? el('section', { class: 'panel' }, picker)
+        : madeHere ? el('section', { class: 'panel stack', dataset: { testid: 'switch-panel' } },
+          el('h2', {}, t('account.switchTitle')), el('p', { class: 'muted' }, t('account.switchBody')),
+          el('button', { type: 'button', class: 'primary', dataset: { testid: 'use-own' }, onClick: (e) => { e.currentTarget.remove(); picker.show('ways', () => accountPicker(app, { onDone: done, screen: 'ways' })); } }, t('account.switchGo')), picker)
+          : el('details', { class: 'disclosure', dataset: { testid: 'another-panel' }, onToggle: (e) => { if (e.target.open) picker.show('ask', () => accountPicker(app, { onDone: done })); } },
+            el('summary', {}, t('account.another')), picker),
       el('details', { class: 'disclosure' },
         el('summary', {}, t('identity.lookTitle')),
         el('label', {}, t('identity.npubLabel'), npubIn),
@@ -207,8 +114,6 @@ export function renderIdentityView(container, app) {
         }, t('identity.npubBtn'))
       )
     );
-
-    container.append(newPanel, existingPanel);
   }
 
   render();

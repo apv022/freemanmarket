@@ -10,6 +10,8 @@ import { SALE } from '../../domain/till.js';
 import { formatSats } from '../../core/money.js';
 import { listingPrice, clockTime } from '../price.js';
 import { photoPicker } from '../photo.js';
+import { accountPicker } from '../account.js';
+import { CURRENCIES } from '../../core/money.js';
 import { runReadiness } from '../readiness.js';
 
 
@@ -34,7 +36,8 @@ export function renderInPersonView(container, app) {
 
   // ---- which screen ----
   const me = () => app.identity.isSignedInForWriting() && app.identity.getActiveRecord();
-  const mine = () => [...app.listings.values()].filter((l) => l.pubkey === me()?.pubkey && l.status !== 'paused').sort((a, b) => b.createdAt - a.createdAt);
+  // From every account on this phone, so changing accounts never empties the table.
+  const mine = () => app.myListings().filter((l) => l.status !== 'paused' && CURRENCIES[l.currency]).sort((a, b) => b.createdAt - a.createdAt);
   function selected() {
     const all = mine();
     const cur = all.find((l) => l.coord === app.inPersonState.listingCoord) || all.find((l) => l.status !== 'sold') || all[0] || null;
@@ -64,13 +67,10 @@ export function renderInPersonView(container, app) {
       el('div', { class: 'steps', 'aria-hidden': 'true' }, ...[1, 2, 3].map((n) => el('span', { class: n <= step ? 'on' : '' }))),
     ];
     if (step === 1) {
-      const name = el('input', { type: 'text', name: 'nickname', autocomplete: 'nickname', required: true, maxlength: '40', placeholder: t('setup.namePh'), 'aria-label': t('setup.name'), dataset: { testid: 'setup-name' } });
-      return el('form', { class: 'setup', onSubmit: busy(async () => { await app.openShop(name.value); draw(); }) },
+      return el('div', { class: 'setup' },
         el('img', { class: 'setup-art', src: './assets/hand.webp', alt: '', width: '600', height: '600' }),
         el('h1', {}, t('setup.title')), el('p', { class: 'muted' }, t('setup.lead')), head,
-        el('label', {}, t('setup.name'), name),
-        el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'setup-name-go' } }, t('setup.nameGo')),
-        el('p', { class: 'small' }, el('a', { href: '#/identity' }, t('setup.haveNostr'))));
+        accountPicker(app, { onDone: draw }));
     }
     if (step === 2) return el('div', { class: 'setup' }, head, lightningForm(app, draw),
       el('div', { class: 'actions' },

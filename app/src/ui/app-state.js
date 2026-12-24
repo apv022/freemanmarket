@@ -13,6 +13,8 @@ import {
   parseListingEvent,
   buildListingEventTemplate,
   buildDeleteListingTemplate,
+  buildListingEditTemplate,
+  buildStockTemplate,
 } from '../domain/listing.js';
 import {
   StockLedger,
@@ -92,6 +94,10 @@ export class FreemanApp {
 
     this.profiles = new Map(); // pubkey -> { name, about, picture, lud16, nip05, createdAt }
     this.listings = new Map(); // coord -> parsedListing
+    this.takenDown = {};       // coord -> when you took it down
+    this.homes = new Map();    // your key -> other relays your listings live on
+    this.shelf = Promise.resolve();
+    this.shelving = new Set();
     this.savedCoords = new Set();
     this.myFollows = new Set();
     this.mutedPubkeys = new Set();
@@ -116,7 +122,7 @@ export class FreemanApp {
 
     this.till = new Till({
       store: this.store,
-      getSigner: () => this.identity.getActiveSigner(this.pool),
+      getSigner: (l) => this.identity.signerFor(l.pubkey),
       getWallet: ({ real = false } = {}) => {
         const nwc = this.nwcClient;
         const lud16 = this.wallets.lud16;
@@ -125,7 +131,7 @@ export class FreemanApp {
       },
       resolveSats: (l) => this.resolveSatsAmount(l),
       relays: () => this.settings.relays,
-      sellerName: () => this.identity.getActiveRecord()?.name || '',
+      sellerName: (l) => this.identity.recordFor(l.pubkey)?.name || '',
       deliver: (ev) => this.deliver(ev),
       onChange: () => this.notify('till'),
       onPaid: (sale) => this.handleSalePaid(sale),
@@ -174,7 +180,9 @@ export class FreemanApp {
     }
 
     this.pool.setRelays(this.settings.relays);
+    this.identity.pool = this.pool;
     await this.identity.load();
+    this.takenDown = (await this.store.get('taken_down_v1')) || {};
 
     // Restore cached listings FIRST so seller StockLedger is populated before replaying open orders
     const cachedListings = await this.store.get('cached_listings_v2');
@@ -219,6 +227,7 @@ export class FreemanApp {
     const waiting = await this.store.get('outbox_v1');
     if (Array.isArray(waiting)) this.outbox = waiting;
     await this.till.load();
+    this.clearShelf();
     if (!light) this.startNetwork();
     this.notify('init');
   }
@@ -356,18 +365,15 @@ export class FreemanApp {
   restartDmSubscription() {
     if (this.activeDmSub) this.activeDmSub.close();
     const pubkeys = [];
-    const active = this.identity.getActiveRecord();
-    if (active && active.type !== SIGNER_TYPES.VIEW_ONLY) pubkeys.push(active.pubkey);
+    const mine = this.myPubkeys(); // every account on this phone, not only the one in use
+    pubkeys.push(...mine);
     for (const rec of this.identity.buyerEphemeralBySeller.values()) {
       if (rec?.pubkey) pubkeys.push(rec.pubkey);
     }
     const unique = [...new Set(pubkeys.filter(isHex64))];
     if (!unique.length) return;
     // Your own shop, in case it was set up on another phone.
-    if (active) {
-      this.pool.queryOnce([{ kinds: [KIND_LISTING, 5], authors: [active.pubkey], limit: 100 }], { timeoutMs: 6000 })
-        .then((evs) => evs.forEach((ev) => this.ingestEvent(ev))).catch(() => {});
-    }
+    if (mine.length) this.fetchMyListings({ wide: false }).catch(() => {});
 
     this.activeDmSub = this.pool.subscribe(
       [{ kinds: [1059], '#p': unique }],
@@ -387,6 +393,7 @@ export class FreemanApp {
     logInfo('resume', 'reconnecting and rechecking payments');
     // Ask the wallet first. It needs no relay.
     this.till.wake().catch(() => {});
+    this.clearShelf();
     this.pool.reconnectAll({ force: away > 4000 });
     this.flushOutbox();
     this.notify('resume');
@@ -422,6 +429,7 @@ export class FreemanApp {
     if (ev.kind === KIND_LISTING || ev.kind === KIND_LISTING_DRAFT) {
       const parsed = parseListingEvent(ev);
       if (!parsed) return;
+      if (this.takenDown[parsed.coord] >= parsed.createdAt) return; // a relay that kept a copy can't bring it back here
       const prev = this.listings.get(parsed.coord);
       if (prev && (prev.createdAt > parsed.createdAt || (prev.createdAt === parsed.createdAt && prev.id <= parsed.id))) {
         return;
@@ -501,12 +509,9 @@ export class FreemanApp {
     const pTag = (wrapEvent.tags || []).find((t) => t[0] === 'p')?.[1];
     if (!isHex64(pTag)) return;
 
-    // Pick whichever local signer owns pTag (either active seller or per-seller buyer ephemeral key)
-    let signer = null;
-    const active = this.identity.getActiveRecord();
-    if (active && active.pubkey === pTag) {
-      signer = this.identity.getActiveSigner(this.pool);
-    } else {
+    // Pick whichever local signer owns pTag (one of your accounts, or a per-seller buyer key)
+    let signer = this.identity.signerFor(pTag);
+    if (!signer) {
       for (const [sellerPk, rec] of this.identity.buyerEphemeralBySeller.entries()) {
         if (rec.pubkey === pTag) {
           const got = await this.identity.getOrCreateBuyerSignerForSeller(sellerPk);
@@ -533,7 +538,7 @@ export class FreemanApp {
 
     // Auto-respond in Sell-in-Person mode when a buyer taps Pay on the active listing!
     const order = this.orders.get(orderId);
-    if (order && active && order.sellerPubkey === active.pubkey && order.inPerson && order.state === ORDER_STATES.REQUESTED) {
+    if (order && this.isSellerOf(order) && order.inPerson && order.state === ORDER_STATES.REQUESTED) {
       this.answerInPersonOrder(order.id);
     }
   }
@@ -556,10 +561,9 @@ export class FreemanApp {
     const m = this.orderEvents.get(orderId);
     if (!m) return null;
     const events = [...m.values()];
-    const active = this.identity.getActiveRecord();
     const createEv = events.find((e) => e.kind === 16 && (e.tags || []).some((t) => t[0] === 'type' && t[1] === '1'));
     const sellerPk = createEv ? (createEv.tags || []).find((t) => t[0] === 'p')?.[1] : null;
-    const isSeller = Boolean(active && sellerPk && active.pubkey === sellerPk);
+    const isSeller = Boolean(sellerPk && this.identity.recordFor(sellerPk));
     // Stock is checked when the seller acts (hasStock). Replaying history must never undo a paid order.
     const holds = {
       tryReserve: () => ({ ok: true }), release() {}, commitSold() {},
@@ -656,14 +660,90 @@ export class FreemanApp {
     return { event: signed, listing: parseListingEvent(signed), sent };
   }
 
-  async deleteListing(listing) {
-    const signer = this.identity.getActiveSigner(this.pool);
-    if (!signer || !signer.canSign) throw new Error('Sign in as the seller to delete this listing.');
-    const tmpl = buildDeleteListingTemplate(listing);
-    const signed = await signer.signEvent(tmpl);
-    const res = await this.pool.publish(signed);
+  // --- Your own listings, from every account on this phone ---
+
+  myPubkeys() { return this.identity.identities.filter((i) => this.identity.canSign(i)).map((i) => i.pubkey); }
+  isMine(l) { return Boolean(l && this.identity.recordFor(l.pubkey)); }
+  myListings() {
+    return [...this.listings.values()].filter((l) => this.isMine(l)).sort((a, b) => (a.status === 'sold') - (b.status === 'sold') || b.createdAt - a.createdAt);
+  }
+
+  /**
+   * Everything listed with your keys, from any app. `wide` also asks the relays your account says it writes to
+   * (NIP-65), which is where another app may have put them.
+   */
+  async fetchMyListings({ wide = true } = {}) {
+    const authors = this.myPubkeys();
+    if (!authors.length) return 0;
+    const ask = [{ kinds: [KIND_LISTING, KIND_LISTING_DRAFT, 5], authors, limit: 300 }];
+    const near = [...ask, { kinds: [0, 10002], authors, limit: 20 }];
+    const got = await this.pool.queryOnce(near, { timeoutMs: 6000 });
+    got.forEach((ev) => this.ingestEvent(ev));
+    if (wide) {
+      const more = got.filter((e) => e.kind === 10002)
+        .flatMap((e) => e.tags.filter((x) => x[0] === 'r' && x[2] !== 'read').map((x) => normalizeRelayUrl(x[1])))
+        .filter((u) => u && !this.settings.relays.includes(u));
+      const urls = [...new Set(more)].slice(0, 6);
+      if (urls.length) (await this.pool.queryOnce(ask, { relays: urls, timeoutMs: 6000 })).forEach((ev) => { this.homes.set(ev.pubkey, urls); this.ingestEvent(ev); });
+    }
+    return this.myListings().length;
+  }
+
+  /** Sign a new version of one of your listings and put it out everywhere the old one was. */
+  async replaceListing(l, template) {
+    const signer = this.identity.signerFor(l.pubkey);
+    if (!signer?.canSign) throw new Error('This listing belongs to an account that isn’t on this phone.');
+    const signed = await signer.signEvent(template);
+    this.pool.store.accept(signed);
     this.ingestEvent(signed);
-    return res;
+    await this.persistCachedListings(); // now, not in a moment: the browser may be about to close
+    return { listing: this.listings.get(l.coord), sent: this.deliver(signed, this.relaysFor(l)) };
+  }
+
+  relaysFor(l) {
+    const extra = this.homes.get(l.pubkey);
+    return extra ? [...new Set([...this.settings.relays, ...extra])] : null;
+  }
+
+  async editListing(l, input) { return this.replaceListing(l, buildListingEditTemplate(l, input)); }
+  async setListingStock(l, n) { return this.replaceListing(l, buildStockTemplate(l, n)); }
+
+  /**
+   * Ask every relay to delete it (NIP-09). It's marked sold first, so a relay that ignores the request
+   * is left holding something nobody can buy.
+   */
+  async takeDownListing(l) {
+    const signer = this.identity.signerFor(l.pubkey);
+    if (!signer?.canSign) throw new Error('This listing belongs to an account that isn’t on this phone.');
+    if (this.inPersonState.listingCoord === l.coord) { this.till.disarm(); this.inPersonState.listingCoord = null; }
+    let cur = l;
+    if (l.status !== 'sold') cur = (await this.setListingStock(l, 0)).listing || l;
+    const at = Math.max(Math.floor(Date.now() / 1000), cur.createdAt + 1);
+    const signed = await signer.signEvent(buildDeleteListingTemplate(cur, undefined, at));
+    this.takenDown[l.coord] = at;
+    await this.store.set('taken_down_v1', this.takenDown);
+    this.listings.delete(l.coord);
+    await this.persistCachedListings();
+    this.notify('listing');
+    return this.deliver(signed, this.relaysFor(l));
+  }
+
+  /** Someone who already has a Nostr account just connected it: use their name, never overwrite their profile. */
+  async welcomeAccount(rec) {
+    rec.publicWarningDismissed = true; // they chose this account a moment ago
+    rec.name = `${rec.npub.slice(0, 12)}…`;  // until their profile turns up
+    await this.identity.persist();
+    requestPersistentStorage();
+    this.startNetwork();
+    this.restartDmSubscription();
+    this.notify('identity');
+    try {
+      const evs = await this.pool.queryOnce([{ kinds: [0, 10002], authors: [rec.pubkey], limit: 6 }], { timeoutMs: 5000, enough: (e) => e.some((x) => x.kind === 0) });
+      evs.forEach((ev) => this.ingestEvent(ev));
+      const name = this.profiles.get(rec.pubkey)?.name;
+      if (name) { await this.identity.updateProfileMeta(rec.id, { name }); this.notify('identity'); }
+    } catch { /* the name can wait */ }
+    return rec;
   }
 
   // --- Lightning & Multi-Currency Checkout ---
@@ -726,7 +806,7 @@ export class FreemanApp {
       throw new Error('Connect a wallet to get paid.');
     }
 
-    const signer = this.identity.getActiveSigner(this.pool);
+    const signer = this.identity.signerFor(order.sellerPubkey);
     const rumor = buildPaymentRequestRumor({
       orderId: order.id,
       buyerPubkey: order.buyerPubkey,
@@ -837,31 +917,38 @@ export class FreemanApp {
   handleSalePaid(sale) {
     this.notify(`sale-paid:${sale.id}`);
     if (sale.orderId) this.sendPaymentVerified(sale.orderId, { hash: sale.id, method: 'lightning', manual: sale.manual, late: sale.late }).catch((err) => logWarn('order', err?.message || 'not sent'));
-    else if (!sale.rehearsal) this.takeFromStock(sale.coord).catch((err) => logWarn('stock', err?.message || 'not updated'));
+    else if (!sale.rehearsal) this.clearShelf();
   }
 
-  async takeFromStock(coord, change = -1) {
-    const l = this.listings.get(coord);
-    const signer = this.identity.getActiveSigner(this.pool);
-    if (!l || !signer?.canSign || l.pubkey !== this.identity.getActiveRecord()?.pubkey) return;
-    const left = Math.max(0, l.quantity + change);
-    const set = { stock: [String(left)], quantity: [String(left)], status: [left ? 'active' : 'sold'] };
-    const tags = l.raw.tags
-      .filter((t) => !(t[0] === 'spec' && t[1] === 'fm_status'))
-      .map((t) => (set[t[0]] ? [t[0], ...set[t[0]]] : t));
-    tags.push(['spec', 'fm_status', left ? 'active' : 'sold']);
-    const signed = await signer.signEvent({
-      kind: l.kind, tags, content: l.raw.content, created_at: Math.max(Math.floor(Date.now() / 1000), l.createdAt + 1),
+  /** One at a time, so two sales in the same second both count. */
+  takeFromStock(coord, change = -1) {
+    const next = this.shelf.then(async () => {
+      const l = this.listings.get(coord);
+      if (!l) throw new Error('listing not loaded yet');
+      if (!this.isMine(l)) return;
+      const { sent } = await this.setListingStock(l, l.quantity + change);
+      await Promise.race([sent, new Promise((r) => setTimeout(r, 50))]);
     });
-    this.pool.store.accept(signed);
-    this.ingestEvent(signed);
-    await this.deliver(signed);
+    this.shelf = next.catch(() => {});
+    return next;
+  }
+
+  /** Take every paid counter sale off its listing once, even if the browser closed the instant it was paid. */
+  clearShelf() {
+    for (const sale of this.till.sales.values()) {
+      if (sale.state !== 'paid' || sale.offShelf !== false || sale.rehearsal || sale.orderId || this.shelving.has(sale.id)) continue;
+      this.shelving.add(sale.id);
+      this.takeFromStock(sale.coord)
+        .then(() => { sale.offShelf = true; return this.till.save(); })
+        .catch((err) => logWarn('stock', err?.message || 'not updated'))
+        .finally(() => this.shelving.delete(sale.id));
+    }
   }
 
   async sendPaymentVerified(orderId, { hash = '', method = 'lightning', manual = false, late = false } = {}) {
     const order = this.orders.get(orderId);
     if (!order || order.state === ORDER_STATES.PAID || order.state === ORDER_STATES.COMPLETED) return;
-    const signer = this.identity.getActiveSigner(this.pool);
+    const signer = this.identity.signerFor(order.sellerPubkey);
     if (!signer?.canSign) throw new Error('Sign in as seller first.');
     const rumor = buildOrderActionRumor({
       orderId,
@@ -880,7 +967,7 @@ export class FreemanApp {
     this.notify(`paid:${orderId}`);
   }
 
-  isSellerOf(order) { return this.identity.getActiveRecord()?.pubkey === order?.sellerPubkey; }
+  isSellerOf(order) { return Boolean(order && this.identity.recordFor(order.sellerPubkey)); }
 
   /** Watch the chain for orders that offered an address. Lightning never waits for this. */
   watchChainOrders() {
@@ -957,10 +1044,9 @@ export class FreemanApp {
   async sendOrderAction(orderId, action, { text = '', tracking = '', carrier = '', address = '' } = {}) {
     const order = this.orders.get(orderId);
     if (!order) throw new Error('Order not found');
-    const active = this.identity.getActiveRecord();
-    const isSeller = Boolean(active && active.pubkey === order.sellerPubkey);
+    const isSeller = this.isSellerOf(order);
     const signer = isSeller
-      ? this.identity.getActiveSigner(this.pool)
+      ? this.identity.signerFor(order.sellerPubkey)
       : (await this.identity.getOrCreateBuyerSignerForSeller(order.sellerPubkey)).signer;
     const peerPubkey = isSeller ? order.buyerPubkey : order.sellerPubkey;
     if (action === 'accept' && !this.hasStock(order)) throw new Error('You don’t have enough of these left.');

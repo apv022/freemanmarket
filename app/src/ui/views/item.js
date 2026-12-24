@@ -124,7 +124,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     const l = listing;
     const order = orderId ? app.orders.get(orderId) : null;
     const seller = app.profiles.get(l.pubkey)?.name || t('item.unnamed');
-    const own = app.identity.getActiveRecord()?.pubkey === l.pubkey;
+    const own = app.isMine(l);
     const sold = l.status === 'sold' || l.quantity <= 0;
     const paid = order && [ORDER_STATES.PAID, ORDER_STATES.HANDED_OFF, ORDER_STATES.COMPLETED].includes(order.state);
 
@@ -150,7 +150,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
           waitedTooLong ? el('button', { type: 'button', class: 'big', onClick: tap(() => start(true)) }, t('common.retry')) : null];
       }
       if (order) return el('a', { class: 'btn primary big', href: `#/order/${order.id}` }, t('item.openOrder'));
-      if (own) return [el('a', { class: 'btn primary big', href: '#/inperson', onClick: () => app.setCounterItem(l.coord) }, t('sell.showCode')), el('button', { type: 'button', onClick: tap(share) }, t('common.share'))];
+      if (own) return [el('a', { class: 'btn primary big', href: '#/inperson', onClick: () => app.setCounterItem(l.coord) }, t('sell.showCode')), el('div', { class: 'pair' }, el('a', { class: 'btn', href: `#/edit/${encodeURIComponent(l.coord)}`, dataset: { testid: 'edit-own' } }, t('mine.edit')), el('button', { type: 'button', onClick: tap(share) }, t('common.share')))];
       if (sold) return el('p', { class: 'note' }, t('item.soldBody'));
       if (l.status !== 'active') return el('p', { class: 'note' }, t('item.notNow'));
       return [
