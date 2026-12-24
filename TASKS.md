@@ -37,5 +37,6 @@
 - [x] Setup asks for an existing Nostr account first, on every page that needs a seller. `demo/my-listings`.
 - [x] My listings: edit, mark sold, take down, across accounts and other apps. `demo/my-listings`.
 - [x] APV said yes to the new setup and My listings, December 23. Merged into `master`, which Vercel puts live.
+- [x] My listings on a second device explains itself and brings the account over. An installed copy looks for a new version whenever it's opened again.
 - [ ] Try Amber on the Pixel.
 - [x] Front page: Freeman Market listings first, then "More from Nostr" (APV's choice, December 23, 2026).

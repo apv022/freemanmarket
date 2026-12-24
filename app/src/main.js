@@ -112,6 +112,15 @@ function wireOfflineShell() {
     };
     offer();
     reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', offer));
+    // An installed app can stay open for days and never load a page again, so look whenever they come back to it.
+    let looked = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      offer();
+      if (Date.now() - looked < 10 * 60 * 1000) return;
+      looked = Date.now();
+      reg.update().catch(() => {});
+    });
   }).catch(() => {});
 }
 

@@ -291,6 +291,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 h1 + .btn { margin-bottom: 18px; }
 .setup .slot-stack { display: grid; gap: 14px; }
 .setup .slot-stack:empty { display: none; }
+.bring { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
 .account-picker .disclosure + .disclosure { margin-top: -6px; }
 .photo-face .small { padding: 8px; }
 .mine-head { display: flex; align-items: center; gap: 14px; color: inherit; text-decoration: none; }

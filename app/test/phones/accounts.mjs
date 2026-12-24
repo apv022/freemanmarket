@@ -3,6 +3,7 @@
 // without losing anything, and My listings: edit, mark sold, take down, items from other apps.
 //   node accounts.mjs [out-folder]
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
@@ -248,6 +249,79 @@ try {
     await buyer.context().close();
     await p.context().close();
     own.close();
+  });
+
+  await step('My listings on another computer says why it’s empty and brings the account over', async () => {
+    const phone = await open(chrome, PIXEL);
+    await go(phone, '#/listings');
+    await phone.click(id('acct-none'));
+    await phone.fill(id('setup-name'), 'Phone shop');
+    await phone.click(id('setup-name-go'));
+    await phone.waitForSelector(id('no-listings'));
+    await practise(phone, '#/sell');
+    await phone.fill(id('sell-title'), 'Phone Pen');
+    await phone.fill(id('sell-price'), '500');
+    await phone.click(id('publish-listing-btn'));
+    await phone.waitForSelector(id('go-counter'));
+    await go(phone, '#/identity');
+    await phone.fill(id('backup-pass-input'), 'a-long-password');
+    await phone.click(id('export-backup-btn'));
+    const backup = await phone.locator(`${id('exported-ncryptsec')} code`).textContent({ timeout: 30000 });
+    const seller = (await state(phone)).active;
+    const bring = async (p) => {
+      await p.fill(id('nsec-input'), `${backup}\n`);
+      await p.fill(id('nsec-pass-input'), 'a-long-password');
+      await p.click(id('import-secret-btn'));
+      await mine(p, 'Phone Pen').locator(id('take-down')).waitFor({ timeout: 25000 });
+      assert((await state(p)).active === seller, 'not the same account');
+    };
+    // A computer that has never been used
+    const desk = await open(chrome, { viewport: { width: 1100, height: 900 } });
+    await go(desk, '#/listings');
+    await desk.click(id('acct-bring'));
+    await desk.waitForTimeout(150);
+    await shot(desk, 'listings-4-bring');
+    await bring(desk);
+    // One that made itself a second account first
+    const two = await open(chrome, { viewport: { width: 1100, height: 900 } });
+    await go(two, '#/listings');
+    await two.click(id('acct-none'));
+    await two.fill(id('setup-name'), 'Computer');
+    await two.click(id('setup-name-go'));
+    await two.locator(id('no-listings'), { hasText: 'Computer' }).waitFor();
+    await shot(two, 'listings-5-empty');
+    await two.click(id('bring-account'));
+    await bring(two);
+    // and an edit from there reaches the same listing
+    await mine(two, 'Phone Pen').locator(id('mark-sold')).click();
+    await mine(two, 'Phone Pen').locator(id('my-listing-state'), { hasText: 'Sold' }).waitFor();
+    await two.waitForTimeout(400);
+    const evs = await ask(relay, { kinds: [30402], authors: [seller] });
+    assert(evs.length === 1 && evs[0].tags.some((x) => x[0] === 'status' && x[1] === 'sold'), 'the listing was not changed in place');
+    await Promise.all([phone, desk, two].map((p) => p.context().close()));
+  });
+
+  await step('a phone with an older copy installed is offered the new one', async () => {
+    const dist = path.resolve(here, '../../dist');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'freeman-old-'));
+    fs.cpSync(dist, dir, { recursive: true });
+    const edit = (f, a, b) => { const s = fs.readFileSync(path.join(dir, f), 'utf8'); assert(s.includes(a), `${f} has no ${a}`); fs.writeFileSync(path.join(dir, f), s.replaceAll(a, b)); };
+    edit('app.js', 'My listings', 'Old listings');
+    edit('sw.js', 'const CACHE = \'freeman-shell-', 'const CACHE = \'freeman-shell-old');
+    const served = await serveSite(dir);
+    try {
+      const p = await open(chrome, PIXEL);
+      const url = `${served.url}?relays=${encodeURIComponent(relay.url)}#/listings`;
+      await p.goto(url);
+      await p.waitForFunction(() => navigator.serviceWorker.controller);
+      await p.locator('h1', { hasText: 'Old listings' }).waitFor();
+      fs.cpSync(dist, dir, { recursive: true }); // the new version goes live
+      await p.reload();
+      await p.locator('h1', { hasText: 'Old listings' }).waitFor(); // still the sealed old copy, until they say so
+      await p.locator('button', { hasText: 'Update now' }).click({ timeout: 15000 });
+      await p.locator('h1', { hasText: 'My listings' }).waitFor({ timeout: 15000 });
+      await p.context().close();
+    } finally { await served.stop(); }
   });
 
   await step('no script errors', async () => { assert(!problems.length, [...new Set(problems)].join(' | ')); });

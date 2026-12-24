@@ -10,7 +10,7 @@ const WAIT_MS = 10 * 60 * 1000; // long enough to go and install a signer app
 const PHONE = /Android|iPhone|iPad/i;
 
 /**
- * @param {object} o  { onDone(record), screen: 'ask' | 'ways' }  'ways' skips the question
+ * @param {object} o  { onDone(record), screen: 'ask' | 'ways' | 'bring' }  the others skip the question
  */
 export function accountPicker(app, { onDone, screen = 'ask' }) {
   const first = screen;
@@ -56,6 +56,27 @@ export function accountPicker(app, { onDone, screen = 'ask' }) {
         t(hasExtension() ? 'account.haveHere' : 'account.have')),
       hasExtension() ? el('button', { type: 'button', class: 'big', onClick: () => go('ways') }, t('account.otherWays')) : null,
       el('button', { type: 'button', class: 'big', dataset: { testid: 'acct-none' }, onClick: () => go('new') }, t('account.none')),
+      el('button', { type: 'button', class: 'link', dataset: { testid: 'acct-bring' }, onClick: () => go('bring') }, t('account.bringAsk')),
+    ];
+  }
+
+  const keyField = () => el('input', { type: 'password', autocomplete: 'off', placeholder: 'ncryptsec1… or nsec1…', dataset: { testid: 'nsec-input' } });
+  const passField = () => el('input', { type: 'password', autocomplete: 'off', dataset: { testid: 'nsec-pass-input' } });
+  const openKey = (secret, pass, cls = '') => el('button', { type: 'button', class: cls, dataset: { testid: 'import-secret-btn' }, onClick: tap(() => signedIn(() => app.identity.importSecret(secret.value, { backupPassword: pass.value })), t('identity.unlocking')) }, t('identity.importKeyBtn'));
+
+  /** They already sell from another phone or computer. An account lives where it was made until someone moves it. */
+  function bring() {
+    const secret = keyField();
+    const pass = passField();
+    return [
+      el('h2', {}, t('account.bringTitle')),
+      el('p', { class: 'muted' }, t('account.bringWhy')),
+      el('ol', { class: 'bring' }, el('li', {}, t('account.bring1')), el('li', {}, t('account.bring2')), el('li', {}, t('account.bring3'))),
+      el('label', {}, t('account.bringBackup'), secret), el('label', {}, t('identity.nsecPasswordLabel'), pass),
+      openKey(secret, pass, 'primary big'),
+      el('div', { class: 'row between' },
+        first === 'bring' ? el('span') : back(first),
+        el('button', { type: 'button', class: 'link', dataset: { testid: 'bring-signer' }, onClick: () => go('ways') }, t('account.bringSigner'))),
     ];
   }
 
@@ -64,8 +85,8 @@ export function accountPicker(app, { onDone, screen = 'ask' }) {
     if (!phone && !waiting) queueMicrotask(listen); // a code on screen can be scanned at any moment
     const qr = () => el('div', { class: 'qr-box' }, trustedSvg(renderQrSvg(session.uri, { label: t('account.scan') })));
     const bunker = el('input', { type: 'text', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false', placeholder: 'bunker://…', 'aria-label': t('account.bunker'), dataset: { testid: 'bunker-input' } });
-    const secret = el('input', { type: 'password', autocomplete: 'off', placeholder: 'ncryptsec1… or nsec1…', dataset: { testid: 'nsec-input' } });
-    const pass = el('input', { type: 'password', autocomplete: 'off', dataset: { testid: 'nsec-pass-input' } });
+    const secret = keyField();
+    const pass = passField();
     return [
       el('h2', {}, t('account.waysTitle')),
       hasExtension() ? el('button', { type: 'button', class: 'primary big', dataset: { testid: 'nip07-btn' }, onClick: tap(() => signedIn(() => app.identity.connectNip07())) }, t('account.browser')) : null,
@@ -81,9 +102,9 @@ export function accountPicker(app, { onDone, screen = 'ask' }) {
       el('details', { class: 'disclosure', dataset: { testid: 'restore-panel' } }, el('summary', {}, t('account.key')),
         el('p', { class: 'note warn' }, t('identity.nsecWarning')),
         el('label', {}, t('identity.nsecLabel'), secret), el('label', {}, t('identity.nsecPasswordLabel'), pass),
-        el('button', { type: 'button', dataset: { testid: 'import-secret-btn' }, onClick: tap(() => signedIn(() => app.identity.importSecret(secret.value, { backupPassword: pass.value })), t('identity.unlocking')) }, t('identity.importKeyBtn'))),
+        openKey(secret, pass)),
       el('div', { class: 'row between' },
-        first === 'ask' ? back('ask') : el('span'),
+        first === 'ways' ? el('span') : back(first),
         el('button', { type: 'button', class: 'link', dataset: { testid: 'acct-none' }, onClick: () => go('new') }, t('account.noneShort'))),
     ];
   }
@@ -109,7 +130,7 @@ export function accountPicker(app, { onDone, screen = 'ask' }) {
   function draw() {
     if (gone) return;
     if (screen === 'ways' && !session) session = buildNostrConnectSession({ relays: app.settings.relays, url: location.origin });
-    node.show([screen, waiting, session?.secret, hasExtension()], { ask, ways, new: fresh }[screen]);
+    node.show([screen, waiting, session?.secret, hasExtension()], { ask, ways, bring, new: fresh }[screen]);
   }
   draw();
   setTimeout(draw, 700); // extensions can turn up a moment after the page

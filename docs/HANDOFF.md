@@ -29,7 +29,7 @@ APV, December 23: setup asks for the Nostr account someone already has, and make
 - With a signer app, each new counter code needs that app and a relay to answer. An account made on the phone signs by itself and needs neither.
 - Several accounts can be on one phone. A listing, its codes and its orders are always signed by the account that listed it (`identity.signerFor`), so switching loses nothing.
 
-`src/ui/views/listings.js` is My listings: every NIP-99 listing by any account on the phone, also from other apps and from the relays in the account's NIP-65 list. An edit keeps the kind, key and `d` tag, so links and codes keep working, and carries over tags this app doesn't know (`buildListingEditTemplate`). Take down marks it sold, sends a NIP-09 delete request, and remembers it on this phone so a relay that kept a copy can't bring it back.
+`src/ui/views/listings.js` is My listings: every NIP-99 listing by any account on the phone, also from other apps and from the relays in the account's NIP-65 list. An edit keeps the kind, key and `d` tag, so links and codes keep working, and carries over tags this app doesn't know (`buildListingEditTemplate`). An account made here lives only on the phone or computer it was made on, so an empty My listings says whose list it is and offers to bring the other account over with its backup (the `bring` screen in `account.js`). Take down marks it sold, sends a NIP-09 delete request, and remembers it on this phone so a relay that kept a copy can't bring it back.
 
 Each paid counter sale is marked `offShelf` once its stock came off, so a browser that closes at that instant catches up at the next start.
 

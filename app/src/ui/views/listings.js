@@ -67,6 +67,16 @@ export function renderListingsView(container, app) {
             el('button', { type: 'button', dataset: { testid: 'take-down' }, onClick: () => { asking = l.coord; draw(); } }, t('mine.down')))]);
   }
 
+  /** Never just blank: say whose list this is, and how to get to the other one. */
+  function nothing() {
+    const picker = slot();
+    return el('section', { class: 'panel stack', dataset: { testid: 'no-listings' } },
+      el('strong', {}, t('mine.none', { name: app.identity.getActiveRecord()?.name || '' })),
+      el('p', { class: 'muted' }, t('mine.elsewhere')),
+      el('button', { type: 'button', dataset: { testid: 'bring-account' }, onClick: (e) => { e.currentTarget.remove(); picker.show('bring', () => accountPicker(app, { onDone: look, screen: 'bring' })); } }, t('mine.bring')),
+      picker);
+  }
+
   function draw() {
     if (gone) return;
     const mine = app.myListings();
@@ -78,7 +88,7 @@ export function renderListingsView(container, app) {
     line.show([state, mine.length], () => (state === 'looking' ? el('p', { class: 'muted small' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t('mine.looking'))
       : state === 'missed' ? el('p', { class: 'muted small' }, t('mine.missed')) : null));
     list.show([asking, state === 'looking', app.myPubkeys(), mine.map((l) => [l.id, app.identity.recordFor(l.pubkey)?.name])], () => (mine.length ? mine.map(row)
-      : state === 'looking' ? null : el('p', { class: 'panel' }, t('mine.none'))));
+      : state === 'looking' ? null : nothing()));
   }
 
   const unsub = app.subscribeChange((why) => { if (['listing', 'identity', 'profile'].includes(why)) draw(); });
