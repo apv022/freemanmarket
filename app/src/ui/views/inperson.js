@@ -10,6 +10,7 @@ import { SALE } from '../../domain/till.js';
 import { formatSats } from '../../core/money.js';
 import { listingPrice, clockTime } from '../price.js';
 import { photoPicker } from '../photo.js';
+import { dropdown } from '../select.js';
 import { accountPicker } from '../account.js';
 import { CURRENCIES } from '../../core/money.js';
 import { runReadiness } from '../readiness.js';
@@ -77,7 +78,7 @@ export function renderInPersonView(container, app) {
         el('button', { type: 'button', dataset: { testid: 'setup-practice' }, onClick: () => practise(true) }, t('setup.practice'))));
     const title = el('input', { type: 'text', required: true, maxlength: '80', value: 'Pen', 'aria-label': t('setup.item'), dataset: { testid: 'setup-title' } });
     const price = el('input', { type: 'text', inputmode: 'decimal', required: true, value: '500', 'aria-label': t('sell.priceLabel'), dataset: { testid: 'setup-price' } });
-    const cur = el('select', { 'aria-label': t('sell.currencyLabel') }, el('option', { value: 'SATS' }, 'sats'), el('option', { value: 'CAD' }, 'CAD'), el('option', { value: 'USD' }, 'USD'));
+    const cur = dropdown({ label: t('sell.currencyLabel'), options: [['SATS', 'sats'], ['CAD', 'CAD'], ['USD', 'USD']] });
     const photo = photoPicker(app);
     return el('form', {
       class: 'setup',
@@ -87,7 +88,7 @@ export function renderInPersonView(container, app) {
         draw();
       }),
     }, head, el('h1', {}, t('setup.item')), photo.node, el('label', {}, t('sell.titleLabel'), title),
-    el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), el('label', {}, t('sell.currencyLabel'), cur)),
+    el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), cur),
     el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'setup-item-go' } }, t('setup.itemGo')));
   }
 
@@ -186,8 +187,7 @@ export function renderInPersonView(container, app) {
         ready ? readinessPanel(ready) : null,
         el('details', { class: 'disclosure', open: app.inPersonState.moreOpen, onToggle: (e) => { app.inPersonState.moreOpen = e.target.open; } },
           el('summary', {}, t('counter.more')),
-          el('label', {}, t('counter.pick'), el('select', { dataset: { testid: 'item-picker' }, onChange: (e) => { app.setCounterItem(e.target.value); draw(); } },
-            ...mine().map((l) => el('option', { value: l.coord, selected: l.coord === app.inPersonState.listingCoord }, `${l.title}, ${listingPrice(l)}`)))),
+          dropdown({ label: t('counter.pick'), testid: 'item-picker', value: app.inPersonState.listingCoord, options: mine().map((l) => [l.coord, `${l.title}, ${listingPrice(l)}`]), onChange: (v) => { app.setCounterItem(v); draw(); } }),
           el('div', { class: 'stack' },
             el('a', { class: 'btn', href: '#/sell' }, t('counter.add')),
             el('button', { type: 'button', onClick: act(() => app.takeFromStock(selected().coord, 10)) }, t('counter.restock')),

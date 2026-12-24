@@ -3,6 +3,7 @@
 // server (the one behind Spark addresses such as cake.cash): callback -> {pr, verify}, verify ->
 // {status, settled, preimage, pr}. Every fault a venue can throw at us has a switch in `faults`.
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,8 +17,21 @@ const listen = (server, port = 0) => new Promise((resolve) => server.listen(port
 
 /** Any built copy of the site. `base` serves it from a subfolder too. */
 export async function serveSite(dist, base = '/') {
-  const server = http.createServer((req, res) => {
+  const media = new Map(); // a small image server too, the way Blossom does it: PUT /upload, then GET /<hash>.jpg
+  const server = http.createServer(async (req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (req.method === 'PUT' && p === '/upload') {
+      const parts = [];
+      for await (const c of req) parts.push(c);
+      const bytes = Buffer.concat(parts);
+      const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+      if (!/^Nostr /.test(req.headers.authorization || '')) { res.writeHead(401).end(); return; }
+      media.set(hash, bytes);
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ sha256: hash, url: `http://${req.headers.host}/${hash}.jpg` }));
+      return;
+    }
+    const shot = media.get(p.slice(1, 65));
+    if (shot) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(shot); return; }
     if (!p.startsWith(base)) { res.writeHead(404).end(); return; }
     const file = path.join(dist, path.normalize(p.slice(base.length) || 'index.html'));
     if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404).end(); return; }
@@ -25,7 +39,7 @@ export async function serveSite(dist, base = '/') {
     fs.createReadStream(file).pipe(res);
   });
   const port = await listen(server);
-  return { url: `http://127.0.0.1:${port}${base}`, stop: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+  return { media, url: `http://127.0.0.1:${port}${base}`, stop: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
 }
 
 export async function startRelay(port = 0) {

@@ -2,11 +2,14 @@
 // a price, and is standing in front of their own code a minute later.
 import { el, clear, slot, showToast } from '../dom.js';
 import { t } from '../../i18n/en.js';
-import { CATEGORIES, CONDITIONS, isSafeImageUrl } from '../../domain/rules.js';
+import { CATEGORIES, CONDITIONS, titled } from '../../domain/rules.js';
 import { CURRENCIES } from '../../core/money.js';
 import { encodeListingNaddr } from '../../domain/listing.js';
 import { listingPrice } from '../price.js';
 import { photoPicker } from '../photo.js';
+import { dropdown } from '../select.js';
+import { areaField, rememberArea } from '../area.js';
+import { avatar } from '../avatar.js';
 import { accountPicker } from '../account.js';
 import { busy } from './inperson.js';
 
@@ -41,21 +44,23 @@ export function renderEditView(container, app, coord) {
 function listingForm(app, { editing: was = null, onSaved }) {
   const input = (testid, attrs) => el('input', { type: 'text', dataset: { testid }, ...attrs });
   const sellable = !was || Boolean(CURRENCIES[was.currency]);
-  const photo = photoPicker(app, was?.images.find((i) => isSafeImageUrl(i.url))?.url || '');
+  const photo = photoPicker(app, was ? { current: was.images, signer: () => app.identity.signerFor(was.pubkey) } : {});
   const title = input('sell-title', { required: true, maxlength: '120', placeholder: t('sell.titlePlaceholder'), value: was?.title || '' });
   const price = input('sell-price', { required: true, inputmode: 'decimal', placeholder: '500', value: was && sellable ? was.priceRaw : '' });
-  const currency = el('select', { dataset: { testid: 'sell-currency' } }, ...Object.keys(CURRENCIES).map((c) => el('option', { value: c, selected: c === was?.currency }, c === 'SATS' ? 'sats' : c)));
+  const currency = dropdown({ label: t('sell.currencyLabel'), testid: 'sell-currency', value: was?.currency, options: Object.keys(CURRENCIES).map((c) => [c, c === 'SATS' ? 'sats' : c]) });
   const terms = el('textarea', { maxlength: '800', placeholder: t('sell.termsPh'), dataset: { testid: 'sell-terms' }, value: was?.terms || '' });
-  const area = input('sell-area', { maxlength: '80', placeholder: t('sell.areaPlaceholder'), value: was?.location || '' });
+  let area = null; // kept when they change their mind about shipping
   const extra = slot({ class: 'slot-stack' });
-  const delivery = el('select', { dataset: { testid: 'sell-delivery' }, onChange: () => showExtra() },
-    ...['pickup', 'shipping', 'digital'].map((m) => el('option', { value: m, selected: m === was?.delivery }, t(`sell.${m}`))));
-  const showExtra = () => extra.show(delivery.value, () => (delivery.value === 'shipping' || was?.location || was?.terms
-    ? [el('label', {}, t('sell.areaLabel'), area), el('label', {}, t('sell.termsLabel'), terms)] : null));
+  const delivery = dropdown({ label: t('sell.deliveryLabel'), testid: 'sell-delivery', value: was?.delivery, options: ['pickup', 'shipping', 'digital'].map((m) => [m, t(`sell.${m}`)]), onChange: () => showExtra() });
+  const showExtra = () => extra.show(delivery.value, () => {
+    const mode = delivery.value;
+    area = areaField(app, { value: area ? area.value.label : was?.location || '', geohash: area?.value.geohash, optional: mode !== 'shipping' });
+    return [mode !== 'digital' || was?.location ? area.node : null, mode === 'shipping' || was?.terms ? el('label', {}, t('sell.termsLabel'), terms) : null];
+  });
   showExtra();
   const qty = el('input', { type: 'number', inputmode: 'numeric', min: was ? '0' : '1', max: '100000', value: String(was?.quantity ?? 1), dataset: { testid: 'sell-qty' } });
-  const category = el('select', {}, ...CATEGORIES.map((c) => el('option', { value: c, selected: c === (was?.category || 'other') }, c)));
-  const condition = el('select', {}, ...CONDITIONS.map((c) => el('option', { value: c, selected: c === (was?.condition || 'good') }, c)));
+  const category = dropdown({ label: t('sell.categoryLabel'), testid: 'sell-category', value: was?.category || 'other', options: CATEGORIES.map((c) => [c, titled(c)]) });
+  const condition = dropdown({ label: t('sell.conditionLabel'), testid: 'sell-condition', value: was?.condition || 'good', options: CONDITIONS.map((c) => [c, titled(c)]) });
   const about = el('textarea', { maxlength: '5000', placeholder: t('sell.aboutPh'), dataset: { testid: 'sell-desc' }, value: was && was.description !== was.title ? was.description : '' });
   const coins = [['lightning', 'Lightning', true], ['btc', 'Bitcoin', Boolean(app.wallets.btcWatchKey)], ['xmr', 'Monero', app.wallets.xmrSubaddresses.length > 0]]
     .map(([id, label, on]) => [id, label, was ? was.accepts.includes(id) : on, on])
@@ -64,11 +69,15 @@ function listingForm(app, { editing: was = null, onSaved }) {
   return el('form', {
     class: 'setup',
     onSubmit: busy(async () => {
+      const where = area.value;
+      const sameArea = was && where.label === was.location;
       const fields = {
-        title: title.value, price: price.value, currency: currency.value, location: area.value, delivery: delivery.value,
+        title: title.value, price: price.value, currency: currency.value, location: where.label, delivery: delivery.value,
+        ...(sameArea ? {} : { geohash: where.geohash || '' }),
         category: category.value, condition: condition.value, quantity: Number(qty.value || 1), description: about.value, terms: terms.value,
         accepts: coins.filter((c) => c.box.checked).map((c) => c.id), images: await photo.images(),
       };
+      if (!sameArea) rememberArea(app, where).catch(() => {});
       if (was) { onSaved((await app.editListing(app.listings.get(was.coord) || was, { ...fields, status: was.status === 'paused' ? 'paused' : undefined })).listing); return; }
       const res = await app.publishListing(fields);
       app.setCounterItem(res.listing.coord);
@@ -81,20 +90,25 @@ function listingForm(app, { editing: was = null, onSaved }) {
     el('p', {}, t('sell.publicIdentityWarn')),
     el('div', { class: 'actions' }, el('a', { class: 'btn small', href: '#/identity' }, t('identity.addSeparateBtn')),
       el('button', { type: 'button', class: 'small', onClick: async (e) => { await app.identity.dismissPublicIdentityWarning(); e.target.closest('.note').remove(); } }, t('sell.warnOk')))) : null,
+  app.myPubkeys().length > 1 ? sellingAs(app, was ? app.identity.recordFor(was.pubkey) : app.identity.getActiveRecord()) : null,
   photo.node,
   el('label', {}, t('sell.titleLabel'), title),
-  el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), el('label', {}, t('sell.currencyLabel'), currency)),
+  el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), currency),
   was ? el('label', {}, t('sell.qtyLabel'), qty) : null,
-  el('label', {}, t('sell.deliveryLabel'), delivery),
+  delivery,
   extra,
   el('details', { class: 'disclosure' }, el('summary', {}, t('sell.moreOptions')),
-    was ? el('label', {}, t('sell.conditionLabel'), condition)
-    : el('div', { class: 'two' }, el('label', {}, t('sell.qtyLabel'), qty), el('label', {}, t('sell.conditionLabel'), condition)),
-    el('label', {}, t('sell.categoryLabel'), category),
+    was ? condition : el('div', { class: 'two' }, el('label', {}, t('sell.qtyLabel'), qty), condition),
+    category,
     el('label', {}, t('sell.descriptionLabel'), about),
     el('div', {}, ...coins.map((c) => el('label', { class: 'inline' }, c.box, c.label)))),
   el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'publish-listing-btn' } }, t(was ? 'mine.save' : 'sell.publishBtn')),
   was ? el('a', { class: 'btn', href: '#/listings' }, t('common.cancel')) : el('p', { class: 'small muted' }, t('sell.rules')));
+}
+
+/** With more than one account on the phone, say whose name goes on it. */
+function sellingAs(app, rec) {
+  return el('p', { class: 'selling-as', dataset: { testid: 'selling-as' } }, avatar(app, rec, 'sm'), t('mine.as', { name: rec.name }));
 }
 
 function showLive(container, app, l) {

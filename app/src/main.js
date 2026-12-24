@@ -1,6 +1,7 @@
 // Freeman Market entry point: routes, the Paid screen for the seller, resume hooks, offline shell.
 import { FreemanApp } from './ui/app-state.js';
 import { mountShell } from './ui/shell.js';
+import { accountsMenu } from './ui/accounts-menu.js';
 import { primeAudio, showPaid } from './ui/dom.js';
 import { t } from './i18n/en.js';
 import { formatSats } from './core/money.js';
@@ -17,6 +18,7 @@ import { renderSettingsView } from './ui/views/settings.js';
 
 const shell = mountShell();
 const app = new FreemanApp();
+const accounts = accountsMenu(app, document.getElementById('account-btn'));
 const main = document.getElementById('main');
 const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
 let leave = null;
@@ -35,7 +37,7 @@ const ROUTES = {
   orders: ['orders', () => renderOrdersView(main, app, null)],
   order: ['order', (x) => renderOrdersView(main, app, x)],
   wallets: ['wallets', () => renderWalletsView(main, app)],
-  identity: ['identity', () => renderIdentityView(main, app)],
+  identity: ['identity', (x) => renderIdentityView(main, app, x)],
   settings: ['settings', () => renderSettingsView(main, app)],
 };
 
@@ -48,6 +50,7 @@ function render() {
   try { leave?.(); } catch { /* the old page is gone either way */ }
   const [[name, view], param] = route();
   shell.setRoute(name);
+  accounts.draw();
   // A buyer at the counter needs no feed and no inbox. Everyone else does.
   if (name !== 'pay') app.startNetwork();
   if (name === 'browse' || name === 'item') app.startFeedSubscription(); else app.stopFeedSubscription();

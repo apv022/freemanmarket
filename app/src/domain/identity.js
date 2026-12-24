@@ -679,9 +679,8 @@ export class IdentityManager {
     return this.unlockedSigners.get(rec.id);
   }
 
-  async exportNip49Backup(passphrase) {
-    const rec = this.getActiveRecord();
-    const signer = this.getActiveSigner();
+  async exportNip49Backup(passphrase, rec = this.getActiveRecord()) {
+    const signer = rec && this.signerOf(rec);
     if (!rec || rec.type !== SIGNER_TYPES.LOCAL || !signer?.exportRawSecret) {
       throw new Error('Only locally stored accounts can export an ncryptsec backup here.');
     }
@@ -701,13 +700,23 @@ export class IdentityManager {
     return rec;
   }
 
-  async updateProfileMeta(identityId, { name, about, picture, lud16 }) {
+  /** Forget an account on this device. For a key made here with no backup, that is the end of the key. */
+  async remove(identityId) {
+    try { this.unlockedSigners.get(identityId)?.close?.(); } catch { /* already gone */ }
+    this.unlockedSigners.delete(identityId);
+    this.identities = this.identities.filter((i) => i.id !== identityId);
+    if (this.activeId === identityId) this.activeId = (this.identities.find((i) => this.canSign(i)) || this.identities[0])?.id || null;
+    await this.persist();
+  }
+
+  async updateProfileMeta(identityId, { name, about, picture, lud16, profileAt }) {
     const rec = this.identities.find((i) => i.id === identityId);
     if (!rec) return;
     if (name) rec.name = String(name).slice(0, 60);
     if (about !== undefined) rec.about = String(about).slice(0, 500);
     if (picture !== undefined) rec.picture = String(picture);
     if (lud16 !== undefined) rec.lud16 = String(lud16);
+    if (profileAt) rec.profileAt = profileAt;
     await this.persist();
   }
 }

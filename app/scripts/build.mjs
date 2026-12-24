@@ -90,7 +90,8 @@ const buildHash = sha256(Buffer.from(treeLines, 'utf8'));
 // Stamp BUILD_HASH into sw.js cache key deterministically so updates invalidate shell cache safely
 const swPath = path.join(dist, 'sw.js');
 const swOrig = fs.readFileSync(swPath, 'utf8');
-const shell = files.filter((f) => f !== 'sw.js' && f !== 'index.html').map((f) => `./${f}`);
+const shell = files.filter((f) => !['sw.js', 'index.html', 'towns.txt'].includes(f)) // the town list is fetched only when someone types an area
+  .map((f) => `./${f}`);
 const swStamped = swOrig.replace('__BUILD_HASH__', buildHash.slice(0, 16)).replace("['__SHELL_FILES__']", JSON.stringify(['./', ...shell]));
 fs.writeFileSync(swPath, swStamped, 'utf8');
 // Recompute sw.js hash and final tree hash

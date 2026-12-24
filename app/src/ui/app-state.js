@@ -95,6 +95,7 @@ export class FreemanApp {
     this.profiles = new Map(); // pubkey -> { name, about, picture, lud16, nip05, createdAt }
     this.listings = new Map(); // coord -> parsedListing
     this.takenDown = {};       // coord -> when you took it down
+    this.ownMeta = new Map();  // your key -> its whole profile, as last seen
     this.homes = new Map();    // your key -> other relays your listings live on
     this.shelf = Promise.resolve();
     this.shelving = new Set();
@@ -416,6 +417,7 @@ export class FreemanApp {
             nip05: String(meta.nip05 || ''),
             createdAt: ev.created_at,
           });
+          this.followOwnProfile(ev, meta);
           this.notify('profile');
         }
       } catch { /* ignore malformed profile JSON */ }
@@ -726,6 +728,76 @@ export class FreemanApp {
     await this.persistCachedListings();
     this.notify('listing');
     return this.deliver(signed, this.relaysFor(l));
+  }
+
+  // --- The accounts on this phone ---
+
+  /** One of ours changed its profile, here or in another app: the phone keeps the name and picture for offline. */
+  followOwnProfile(ev, meta) {
+    const rec = this.identity.recordFor(ev.pubkey);
+    if (!rec) return;
+    this.ownMeta.set(ev.pubkey, meta);
+    if ((rec.profileAt || 0) > ev.created_at) return; // an old copy from a slow relay
+    const p = this.profiles.get(ev.pubkey);
+    if ((!p.name || p.name === rec.name) && p.picture === (rec.picture || '')) return;
+    this.identity.updateProfileMeta(rec.id, { name: p.name, picture: p.picture, profileAt: ev.created_at }).then(() => this.notify('identity'), () => {});
+  }
+
+  async useAccount(id) {
+    const rec = await this.identity.switchActive(id);
+    this.restartDmSubscription();
+    this.notify('identity');
+    return rec;
+  }
+
+  /** Name and picture for an account made here. Anything another app added to the profile is kept. */
+  async saveProfile(rec, { name, picture }) {
+    const signer = this.identity.signerFor(rec.pubkey);
+    if (!signer?.canSign) throw new Error('This account isn’t on this phone.');
+    const evs = await this.pool.queryOnce([{ kinds: [0], authors: [rec.pubkey], limit: 3 }], { timeoutMs: 3000, enough: (e) => e.length > 0 }).catch(() => []);
+    evs.forEach((ev) => this.ingestEvent(ev));
+    const meta = { ...(this.ownMeta.get(rec.pubkey) || {}), name, display_name: name };
+    if (picture !== undefined) { if (picture) meta.picture = picture; else delete meta.picture; }
+    const at = Math.max(Math.floor(Date.now() / 1000), (this.profiles.get(rec.pubkey)?.createdAt || 0) + 1);
+    const signed = await signer.signEvent({ kind: 0, tags: [], content: JSON.stringify(meta), created_at: at });
+    await this.identity.updateProfileMeta(rec.id, { name, picture: meta.picture || '', profileAt: at });
+    this.ingestEvent(signed);
+    this.notify('identity');
+    return this.deliver(signed);
+  }
+
+  /** What would be left hanging if this account came off the phone. */
+  accountTies(rec) {
+    const done = [ORDER_STATES.COMPLETED, ORDER_STATES.CANCELLED];
+    return {
+      forSale: [...this.listings.values()].filter((l) => l.pubkey === rec.pubkey && l.status === 'active').length,
+      orders: [...this.orders.values()].filter((o) => [o.sellerPubkey, o.buyerPubkey].includes(rec.pubkey) && !done.includes(o.state)).length,
+    };
+  }
+
+  /** Take an account, its orders and its messages off this phone. Nothing on Nostr is touched. */
+  async removeAccount(id) {
+    const rec = this.identity.identities.find((i) => i.id === id);
+    if (!rec) return;
+    if (this.identity.canSign(rec)) {
+      if (String(this.inPersonState.listingCoord).split(':')[1] === rec.pubkey) {
+        this.till.disarm();
+        this.inPersonState.listingCoord = null;
+        await this.store.set('counter_item_v1', null);
+      }
+      for (const o of [...this.orders.values()]) {
+        if (![o.sellerPubkey, o.buyerPubkey].includes(rec.pubkey)) continue;
+        this.stock.release(o.listingCoord, o.id);
+        this.orders.delete(o.id);
+        this.orderEvents.delete(o.id);
+      }
+      this.homes.delete(rec.pubkey);
+      this.ownMeta.delete(rec.pubkey);
+    }
+    await this.identity.remove(id);
+    await this.persistOrderEvents();
+    this.restartDmSubscription();
+    this.notify('identity');
   }
 
   /** Someone who already has a Nostr account just connected it: use their name, never overwrite their profile. */

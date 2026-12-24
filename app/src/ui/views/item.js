@@ -10,8 +10,8 @@ import { ORDER_STATES } from '../../domain/order.js';
 import { computeSellerTrustFacts } from '../../domain/trust.js';
 import { formatSats, formatCentsToFiat, formatUnitsToDecimal } from '../../core/money.js';
 import { buildBip21Uri } from '../../pay/bitcoin.js';
-import { isSafeImageUrl } from '../../domain/rules.js';
 import { listingPrice } from '../price.js';
+import { gallery } from '../photo.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const OPEN = [ORDER_STATES.REQUESTED, ORDER_STATES.ACCEPTED, ORDER_STATES.PAYMENT_REQUESTED, ORDER_STATES.PAID];
@@ -128,7 +128,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     const sold = l.status === 'sold' || l.quantity <= 0;
     const paid = order && [ORDER_STATES.PAID, ORDER_STATES.HANDED_OFF, ORDER_STATES.COMPLETED].includes(order.state);
 
-    photo.show(l.images[0]?.url || '', () => hero(l));
+    photo.show(l.images.map((i) => i.url), () => gallery(l));
     facts.show([l.title, l.priceRaw, l.currency, seller, l.location, l.description, l.terms, sold, l.quantity, fiat], () => el('div', { class: 'item-facts' },
       el('h1', { dataset: { testid: 'item-title' } }, l.title),
       el('div', { class: 'sale-price', dataset: { testid: 'item-price' } }, listingPrice(l)),
@@ -211,15 +211,6 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
   const beat = setInterval(draw, 1000);
   load();
   return () => { gone = true; clearInterval(beat); unsub(); hidePaid(); };
-}
-
-function hero(l) {
-  const urls = l.images.length ? [l.images[0].url, ...(l.images[0].fallbacks || [])].filter(isSafeImageUrl) : [];
-  if (!urls.length) return null;
-  const img = el('img', { class: 'hero', alt: l.title, referrerpolicy: 'no-referrer' });
-  img.addEventListener('error', () => { if (urls.length) img.src = urls.shift(); else img.remove(); });
-  img.src = urls.shift();
-  return img;
 }
 
 function tap(fn) {

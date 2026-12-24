@@ -3,8 +3,9 @@
 import { el, clear } from '../dom.js';
 import { listingPrice } from '../price.js';
 import { t } from '../../i18n/en.js';
-import { CATEGORIES, isSafeImageUrl } from '../../domain/rules.js';
+import { CATEGORIES, isSafeImageUrl, titled } from '../../domain/rules.js';
 import { encodeListingNaddr, splitByMarket } from '../../domain/listing.js';
+import { dropdown } from '../select.js';
 import { filterListingsForFeed } from '../../domain/trust.js';
 
 export function renderBrowseView(container, app) {
@@ -109,27 +110,19 @@ export function renderBrowseView(container, app) {
   const areaInput = el('input', {
     type: 'text',
     placeholder: t('browse.nearMePlaceholder'),
-    'aria-label': 'Filter by town or area',
     value: areaQuery,
     onInput: (e) => { areaQuery = e.target.value; render(); },
   });
-  const catSelect = el('select', {
-    'aria-label': 'Category',
-    onChange: (e) => { category = e.target.value; render(); },
-  },
-    el('option', { value: '' }, t('browse.allCategories')),
-    ...CATEGORIES.map((c) => el('option', { value: c }, c))
-  );
-  const scopeSelect = el('select', {
-    'aria-label': 'Seller network filter',
-    onChange: (e) => { scope = e.target.value; render(); },
-  },
-    el('option', { value: 'all' }, t('browse.filterAll')),
-    el('option', { value: 'wot' }, t('browse.filterWot')),
-    el('option', { value: 'saved' }, t('browse.filterSaved'))
-  );
+  const catSelect = dropdown({
+    label: t('sell.categoryLabel'), testid: 'filter-category', options: [['', t('browse.allCategories')], ...CATEGORIES.map((c) => [c, titled(c)])],
+    onChange: (v) => { category = v; render(); },
+  });
+  const scopeSelect = dropdown({
+    label: t('browse.scope'), testid: 'filter-scope', options: [['all', t('browse.filterAll')], ['wot', t('browse.filterWot')], ['saved', t('browse.filterSaved')]],
+    onChange: (v) => { scope = v; render(); },
+  });
 
-  const filters = el('details', { class: 'disclosure' }, el('summary', {}, t('browse.filters')), el('div', { class: 'two' }, areaInput, catSelect), scopeSelect);
+  const filters = el('details', { class: 'disclosure' }, el('summary', {}, t('browse.filters')), el('div', { class: 'two' }, el('label', { class: 'field' }, t('browse.area'), areaInput), catSelect), scopeSelect);
   const visitor = !app.identity.isSignedInForWriting();
 
   container.append(...[

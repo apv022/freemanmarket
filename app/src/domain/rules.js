@@ -6,6 +6,9 @@ export const CATEGORIES = [
   'toys', 'art', 'garden', 'digital', 'free', 'other',
 ];
 
+/** How a category or condition is written on screen. The stored word stays lower case. */
+export const titled = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
 export const CONDITIONS = ['new', 'like new', 'good', 'fair', 'for parts'];
 
 export const DELIVERY_MODES = ['pickup', 'shipping', 'digital'];

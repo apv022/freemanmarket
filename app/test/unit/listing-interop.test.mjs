@@ -190,3 +190,31 @@ test('Edit and stock changes keep the address, the other app\'s tags, and one of
   assert.ok(sold.raw.tags.some((x) => x[0] === 'odd'));
   assert.equal(sign(buildStockTemplate(sold, 4)).status, 'active');
 });
+
+test('Areas: towns are found by name, near me gives a town, and the tag is the town’s middle', async () => {
+  const { parseTowns, findTowns, nearestTowns, townGeohash } = await import('../../src/domain/area.js');
+  const fs = await import('node:fs');
+  const towns = parseTowns(fs.readFileSync(new URL('../../public/towns.txt', import.meta.url), 'utf8'), (c) => c);
+  assert.equal(findTowns(towns, 'surr')[0].label, 'Surrey, BC');
+  assert.equal(findTowns(towns, 'vancouver, w')[0].label, 'Vancouver, WA');
+  assert.equal(findTowns(towns, 'montreal')[0].label, 'Montréal, QC');
+  assert.equal(nearestTowns(towns, 49.1101, -122.8301)[0].label, 'Surrey, BC');
+  assert.deepEqual(nearestTowns(towns, 0, -150), []); // mid-ocean
+  assert.equal(townGeohash({ lat: 57.64911, lon: 10.40744 }), 'u4pru');
+});
+
+test('Editing photos: untouched keeps every tag, removing one drops only that one, and a new area drops the old place tag', () => {
+  const [a, b] = ['https://img.example/a.jpg', 'https://img.example/b.jpg'];
+  const raw = sign({ kind: 30402, created_at: 1000, content: 'x', tags: [['d', 'k'], ['title', 'Hat'], ['price', '5', 'CAD'], ['image', a, '10x10'], ['image', b], ['imeta', `url ${a}`, 'blurhash LEHV6', 'm image/jpeg'], ['imeta', `url ${b}`, 'alt side'], ['location', 'Delta, BC'], ['g', 'c28x']] });
+  const l = parseListingEvent(raw);
+  const same = { title: 'Hat', price: '5', currency: 'CAD', quantity: 1, condition: 'good', category: 'other', delivery: 'pickup', location: 'Delta, BC', description: 'x' };
+  const count = (t, n) => t.tags.filter((r) => r[0] === n).length;
+  const kept = buildListingEditTemplate(l, same);
+  assert.equal(count(kept, 'image'), 2); assert.equal(count(kept, 'g'), 1);
+  const one = buildListingEditTemplate(l, { ...same, images: [l.images[1]] });
+  assert.deepEqual(one.tags.filter((r) => r[0] === 'image').map((r) => r[1]), [b]);
+  assert.deepEqual(one.tags.filter((r) => r[0] === 'imeta'), [['imeta', `url ${b}`, 'alt side']]);
+  assert.equal(count(buildListingEditTemplate(l, { ...same, images: [] }), 'image'), 0);
+  const moved = buildListingEditTemplate(l, { ...same, location: 'Somewhere else', geohash: '' });
+  assert.equal(count(moved, 'g'), 0);
+});

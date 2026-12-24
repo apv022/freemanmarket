@@ -2,6 +2,7 @@
 // a receive-only wallet connection, Bitcoin on-chain (watch-only) and Monero (loaded only when opened).
 import { el, clear, showToast } from '../dom.js';
 import { t } from '../../i18n/en.js';
+import { dropdown } from '../select.js';
 import { parseWatchOnlyKey, deriveBip84Address, DEFAULT_ESPLORA_SERVERS } from '../../pay/bitcoin.js';
 import { lightningForm } from './inperson.js';
 
@@ -66,12 +67,12 @@ export function renderWalletsView(container, app) {
 
   function btc() {
     const key = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'zpub… or bc1q…', value: app.wallets.btcWatchKey || '', dataset: { testid: 'btc-xpub-input' } });
-    const net = el('select', { dataset: { testid: 'btc-network-select' } }, ...['mainnet', 'signet', 'testnet', 'regtest'].map((n) => el('option', { value: n, selected: n === (app.wallets.btcNetwork || 'mainnet') }, n)));
+    const net = dropdown({ label: t('wallets.btcNet'), testid: 'btc-network-select', value: app.wallets.btcNetwork || 'mainnet', options: ['mainnet', 'signet', 'testnet', 'regtest'].map((n) => [n, n]) });
     const status = el('p', { class: 'small', dataset: { testid: 'btc-status' } }, app.wallets.btcWatchKey ? t('wallets.btcSaved', { n: app.wallets.btcNextIndex || 0 }) : '');
     return fold('btc', t('wallets.btcTitle'), app.wallets.btcWatchKey ? t('wallets.on') : '',
       el('p', { class: 'small muted' }, t('wallets.btcBody')),
       el('label', {}, t('wallets.btcXpubLabel'), key),
-      el('label', {}, t('wallets.btcNet'), net),
+      net,
       el('button', {
         type: 'button', dataset: { testid: 'preview-btc-btn' },
         onClick: () => {
@@ -113,9 +114,9 @@ export function renderWalletsView(container, app) {
     }
     const subs = el('textarea', { spellcheck: 'false', placeholder: '8…', value: (app.wallets.xmrSubaddresses || []).join('\n'), dataset: { testid: 'xmr-subaddr-input' } });
     const helper = el('input', { type: 'url', placeholder: 'http://127.0.0.1:7499/receipts', value: app.wallets.xmrHelperUrl || '', dataset: { testid: 'xmr-helper-input' } });
-    const net = el('select', { dataset: { testid: 'xmr-network-select' } }, ...['mainnet', 'stagenet', 'regtest', 'testnet'].map((n) => el('option', { value: n, selected: n === (app.wallets.xmrNetwork || 'mainnet') }, n)));
+    const net = dropdown({ label: t('wallets.xmrNet'), testid: 'xmr-network-select', value: app.wallets.xmrNetwork || 'mainnet', options: ['mainnet', 'stagenet', 'regtest', 'testnet'].map((n) => [n, n]) });
     box.append(
-      el('label', {}, t('wallets.xmrNet'), net),
+      net,
       el('label', {}, t('wallets.xmrSubaddrLabel'), subs),
       el('label', {}, t('wallets.xmrHelper'), helper),
       el('button', {

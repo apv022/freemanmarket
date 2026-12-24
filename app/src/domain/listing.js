@@ -334,7 +334,10 @@ export function buildListingEditTemplate(l, input) {
   const made = buildListingEventTemplate({ ...keep, ...input, d: l.d }, { nowSec: later(l) });
   const names = new Set(made.tags.map((row) => row[0]));
   const specs = new Set(made.tags.filter((row) => row[0] === 'spec').map((row) => row[1]));
-  const newPhotos = Boolean(input.images?.length);
+  const newPhotos = Array.isArray(input.images); // left out means untouched; an empty list means every photo was removed
+  // A photo that stays keeps everything another app wrote about it.
+  const notes = new Map(getAllTags(l.raw.tags, 'imeta').map((r) => [String(r.find((x) => String(x).startsWith('url ')) || '').slice(4).trim(), ['imeta', ...r]]));
+  if (newPhotos) made.tags = made.tags.flatMap((row) => (row[0] === 'imeta' ? (notes.has(row[1].slice(4)) ? [] : [row]) : row[0] === 'image' && notes.has(row[1]) ? [row, notes.get(row[1])] : [row]));
   const sameDelivery = l.delivery === input.delivery;
   const topics = getAllTags(l.raw.tags, 't').map((row) => String(row[0]));
   const topicTags = [...new Set([input.category, ...topics.filter((x) => x.trim().toLowerCase() !== l.category)])].map((x) => ['t', x]);
@@ -345,6 +348,7 @@ export function buildListingEditTemplate(l, input) {
     ...l.raw.tags.filter((row) => {
       if (['d', 't'].includes(row[0])) return false;
       if (row[0] === 'location') return false; // the form shows it, so an emptied field means empty
+      if (row[0] === 'g' && input.geohash !== undefined) return false; // it belonged to the old area
       if (row[0] === 'spec') return !specs.has(row[1]) && row[1] !== 'terms';
       if (['image', 'imeta', 'thumb'].includes(row[0])) return !newPhotos;
       if (row[0] === 'shipping') return sameDelivery;

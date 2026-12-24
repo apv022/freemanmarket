@@ -121,7 +121,7 @@ try {
     await seller.click(id('save-lud16-btn'));
     await seller.waitForSelector(id('setup-title'));
     await seller.setInputFiles(id('photo-input'), path.join(path.dirname(fileURLToPath(import.meta.url)), 'pen.jpg'));
-    await seller.waitForSelector('.photo-face img');
+    await seller.waitForSelector('.photo-grid img');
     await shot(seller, 'seller-3-item');
     await seller.click(id('setup-item-go'));
     await seller.waitForSelector(id('inperson-qr-stage'), { timeout: 20000 });

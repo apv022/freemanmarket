@@ -233,7 +233,7 @@ try {
     await shot(p, 'account-5-switch');
     await p.click(id('use-own'));
     await openSigner(p, own);
-    await p.locator('strong', { hasText: 'npub1' }).waitFor({ timeout: 15000 }); // no profile yet, so their key stands in for a name
+    await p.locator(`${id('account')} strong`, { hasText: 'npub1' }).waitFor({ timeout: 15000 }); // no profile yet, so their key stands in for a name
     assert((await state(p)).active === own.pubkey, 'not switched');
     await go(p, '#/listings');
     await mine(p, 'Pen').locator('text=Listed as Table 4').waitFor();

@@ -97,7 +97,8 @@ try {
     await go(seller, '#/sell');
     await seller.fill(id('sell-title'), EVIL);
     await seller.fill(id('sell-price'), '1000');
-    await seller.selectOption(id('sell-delivery'), 'shipping');
+    await seller.click(id('sell-delivery'));
+    await seller.click('[role=option][data-value=shipping]');
     await seller.fill(id('sell-area'), 'Surrey, BC');
     await seller.fill(id('sell-terms'), 'Ships in 2 days. 14-day return.');
     await seller.click(id('publish-listing-btn'));
