@@ -85,7 +85,8 @@ try {
     await until(async () => (await active(pixel)) === 'Pat', 'did not switch');
     await pixel.reload();
     await until(async () => (await active(pixel)) === 'Pat', 'forgot the switch');
-    assert(await pixel.locator('#account-btn').getAttribute('aria-label') === 'Accounts. Using Pat', 'the button does not say who');
+    // The account is read from storage a moment before the page draws.
+    await until(async () => (await pixel.locator('#account-btn').getAttribute('aria-label')) === 'Accounts. Using Pat', 'the button does not say who');
     await pixel.keyboard.press('Tab');
   });
 
