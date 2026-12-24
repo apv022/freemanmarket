@@ -25,7 +25,7 @@ function seller({ disk = new Map(), skew = 0, rehearsal = false } = {}) {
   const till = new Till({
     store, getSigner: (l) => (l.pubkey === signer.pubkey ? signer : null), // asked by key: a phone can hold several accounts
     resolveSats: async (l) => l.priceUnits, relays: () => [], sellerName: () => 'APV',
-    getWallet: ({ real } = {}) => ({ kind: rehearsal && !real ? 'rehearsal' : 'lud16', lud16: stage.wallet.address }),
+    getWallet: (_seller, { real } = {}) => ({ kind: rehearsal && !real ? 'rehearsal' : 'lud16', lud16: stage.wallet.address }),
     deliver: async (w) => log.push(['wrap', w]), onPaid: (s) => log.push(['paid', s.id, { ...s }]), onChange: () => {},
     now: () => Math.floor(Date.now() / 1000) + clock.skew,
   });

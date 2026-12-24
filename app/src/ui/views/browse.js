@@ -139,7 +139,7 @@ export function renderBrowseView(container, app) {
 
   const unsub = app.subscribeChange((reason) => {
     if (destroyed) return;
-    if (reason === 'listing' || reason === 'profile' || reason === 'eose' || reason === 'muted' || reason === 'saved') {
+    if (reason === 'listing' || reason === 'profile' || reason === 'eose' || reason === 'muted' || reason === 'saved' || reason === 'identity') {
       if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = null; if (!destroyed) render(); }, 250);
     }
   });

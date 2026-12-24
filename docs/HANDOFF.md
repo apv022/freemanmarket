@@ -8,7 +8,7 @@ For whoever picks this up next, person or agent. Read this, then [TASKS.md](../T
 
 The demo: APV sells a pen on January 3. A stranger's iPhone scans the Pixel's screen, pays from any Lightning wallet, both phones say Paid. [DEMO.md](DEMO.md) is what APV follows on the day.
 
-Work happens on `demo/...` branches, where the two-phone checks run. It reaches `master` only with every check green and APV's yes, because Vercel publishes every push to `master`. A new agent taking this over asks APV before its first push there. **It is online** since December 23, 2026 at `https://freeman.solarae.io`; after each yes its `BUILD_HASH.json` is compared with a local build. `master` is `8aa6ff3` (online orders, on top of accounts, several pictures and videos), December 24 UTC. Hosting steps are in [DEPLOY.md](DEPLOY.md).
+Work happens on `demo/...` branches, where the two-phone checks run. It reaches `master` only with every check green, because Vercel publishes every push to `master`. On December 23 APV said "always yes to put it live" for tested updates to this site, and nothing else. A new agent taking this over asks APV before its first push there. **It is online** since December 23, 2026 at `https://freeman.solarae.io`; after each push its `BUILD_HASH.json` is compared with a local build. Newest there: accounts kept apart (December 24), on top of shop pages. Hosting steps are in [DEPLOY.md](DEPLOY.md).
 
 Front page, APV's choice of December 23: Freeman Market listings first under "For sale", every other NIP-99 shop below under "More from Nostr", nothing hidden. A Freeman Market listing is one with the ordinary NIP-99 topic tag `["t", "freemanmarket"]`, which the app has always added. The tag only sorts the page. Any app can add it, and it says nothing about trust. The feed asks relays for that tag by name, because other shops' newest 150 would push ours out (`splitByMarket` in `src/domain/listing.js`, `startFeedSubscription` in `src/ui/app-state.js`, `src/ui/views/browse.js`).
 
@@ -31,11 +31,18 @@ APV, December 23: setup asks for the Nostr account someone already has, and make
 - With a signer app, each new counter code needs that app and a relay to answer. An account made on the phone signs by itself and needs neither.
 - Several accounts can be on one phone. A listing, its codes and its orders are always signed by the account that listed it (`identity.signerFor`), so switching loses nothing.
 
-`src/ui/views/listings.js` is My listings: every NIP-99 listing by any account on the phone, also from other apps and from the relays in the account's NIP-65 list. An edit keeps the kind, key and `d` tag, so links and codes keep working, and carries over tags this app doesn't know (`buildListingEditTemplate`). An account made here lives only on the phone or computer it was made on, so an empty My listings says whose list it is and offers to bring the other account over with its backup (the `bring` screen in `account.js`). Take down marks it sold, sends a NIP-09 delete request, and remembers it on this phone so a relay that kept a copy can't bring it back.
+**Every page is about the account in use** (APV, December 23: "when i get back as a new user (switch identities) my listings remains the same"). My listings, the counter and its sales, orders, Wallets, follows, hides and saved items all change with it. The work underneath covers every account: messages are read for all of them, invoices stay watched, and an order is answered and paid to the account that listed the thing (`walletFor(order.sellerPubkey)`), whoever is using the phone. So in new code, show things by `app.activeKey`, `myListings()`, `myOrders()`, and act on them by the listing's or order's own key.
+
+- `src/domain/belongings.js` keeps wallets, lists and the counter item by public key. `''` is nobody signed in, and the first account takes that over. A phone from before this gives the one old wallet to every account that was selling with it, and a new account starts with none.
+- A new account can use another's wallet with one tap ("Get paid where … does"), never by itself: a shared address lets buyers link the two. Accounts sharing a Bitcoin or Monero wallet never hand out the same address twice.
+- `src/ui/switch.js` is the line that says another account has something here: on an empty My listings, on the counter's last setup step, on Orders when another account's order has news, and on the page of a thing or order that is another account's. The number on Orders counts every account, so no sale is missed.
+- Relays, areas typed lately and sound belong to the phone, not to an account.
+
+`src/ui/views/listings.js` is My listings: every NIP-99 listing by the account in use, also from other apps and from the relays in the account's NIP-65 list. An edit keeps the kind, key and `d` tag, so links and codes keep working, and carries over tags this app doesn't know (`buildListingEditTemplate`). An account made here lives only on the phone or computer it was made on, so an empty My listings says whose list it is and offers to bring the other account over with its backup (the `bring` screen in `account.js`). Take down marks it sold, sends a NIP-09 delete request, and remembers it on this phone so a relay that kept a copy can't bring it back.
 
 Each paid counter sale is marked `offShelf` once its stock came off, so a browser that closes at that instant catches up at the next start.
 
-The face at the top right (`src/ui/accounts-menu.js`) switches, adds and manages accounts. `src/ui/avatar.js` draws an account's own Nostr picture, or a pattern made from its key. `src/ui/views/identity.js` is the page behind it. Only an account made here gets a form for its name and picture, and saving keeps whatever else another app put in the profile. **Removing** an account takes its key, orders and messages off this device and touches nothing on Nostr. If this device has the only copy of the key, it says it's gone for good, offers a backup first, and needs a tick. It also counts live listings and open orders first. The app never writes an account's follow or mute list: those are replaced whole on every write, so an app that hasn't read all of one wipes it. Following and hiding stay on the phone.
+The face at the top right (`src/ui/accounts-menu.js`) switches, adds and manages accounts. `src/ui/avatar.js` draws an account's own Nostr picture, or a pattern made from its key. `src/ui/views/identity.js` is the page behind it. Only an account made here gets a form for its name and picture, and saving keeps whatever else another app put in the profile. **Removing** an account takes its key, wallet, orders and messages off this device and touches nothing on Nostr. If this device has the only copy of the key, it says it's gone for good, offers a backup first, and needs a tick. It also counts live listings and open orders first. The app never writes an account's follow or mute list: those are replaced whole on every write, so an app that hasn't read all of one wipes it. Following and hiding stay on the phone.
 
 ## Photos, videos, areas, dropdowns
 
@@ -66,7 +73,7 @@ npm ci --ignore-scripts
 npm run build          # app/dist, same bytes every time
 npm run test:unit
 npm run test:chaos     # relays that lie, flood, drop and die
-npm run test:orders    # whole orders between whole apps: asleep, sold out, cancelled, cheated
+npm run test:orders    # whole orders between whole apps: asleep, sold out, cancelled, cheated; and several accounts on one phone
 ```
 
 Real Lightning on one machine, with test money. About two minutes the first time:

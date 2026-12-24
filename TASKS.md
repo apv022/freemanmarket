@@ -46,4 +46,5 @@
 - [x] Online orders a stranger can finish alone: the ranked list in `docs/HANDOFF.md`. `demo/orders`, APV said yes on December 23, 2026 (Pacific); live in `master` at `8aa6ff3`.
 - [ ] One real online order between two real phones, with a small payment made while the seller's phone is off.
 - [x] Room for small shops without slowing down a single listing: shop page, search and stock in My listings, Add another, Copy, a fair front page. `demo/small-shops`.
+- [x] Switching accounts switches My listings, the counter, orders, sales, wallet, follows, hides and saved items. `demo/account-listings`, `app/test/e2e/accounts.test.mjs`.
 - [ ] Ask APV which comes next for shops: bringing a catalog over, or several things in one order.

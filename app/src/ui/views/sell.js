@@ -43,7 +43,7 @@ export function renderEditView(container, app, coord) {
       container.append(el('h1', {}, t('mine.editTitle')), el('p', { class: 'note warn' }, t('mine.notYours')), el('a', { class: 'btn', href: '#/listings' }, t('mine.title')));
       return;
     }
-    container.append(listingForm(app, { editing: l, onSaved: () => { showToast(t('mine.saved')); location.hash = '#/listings'; } }));
+    container.append(listingForm(app, { editing: l, onSaved: () => { showToast(t('mine.saved')); location.hash = l.pubkey === app.activeKey ? '#/listings' : `#item/${encodeListingNaddr(l, app.settings.relays)}`; } }));
   })().catch((err) => { if (!gone) { clear(container); container.append(el('p', { class: 'note warn' }, err.message)); } });
   return () => { gone = true; };
 }
@@ -78,6 +78,15 @@ function listingForm(app, { editing: was = null, from = null, copy = false, onSa
     .map(([id, label, on]) => [id, label, base ? base.accepts.includes(id) && (was || on) : on, on])
     .map(([id, label, on, can]) => ({ id, box: el('input', { type: 'checkbox', checked: on, disabled: id !== 'lightning' && !can }), label }));
 
+  // Kept true if they switch accounts halfway: it says whose name the listing will carry.
+  const as = slot();
+  const sayWho = () => {
+    const rec = was ? app.identity.recordFor(was.pubkey) : app.identity.getActiveRecord();
+    as.show([rec?.id, rec?.name, app.myPubkeys().length], () => (rec && app.myPubkeys().length > 1 ? sellingAs(app, rec) : null));
+  };
+  sayWho();
+  const unsub = app.subscribeChange((why) => { if (why === 'identity') { if (as.isConnected) sayWho(); else unsub(); } });
+
   return el('form', {
     class: 'setup',
     onSubmit: busy(async () => {
@@ -103,7 +112,7 @@ function listingForm(app, { editing: was = null, from = null, copy = false, onSa
     el('p', {}, t('sell.publicIdentityWarn')),
     el('div', { class: 'actions' }, el('a', { class: 'btn small', href: '#/identity' }, t('identity.addSeparateBtn')),
       el('button', { type: 'button', class: 'small', onClick: async (e) => { await app.identity.dismissPublicIdentityWarning(); e.target.closest('.note').remove(); } }, t('sell.warnOk')))) : null,
-  app.myPubkeys().length > 1 ? sellingAs(app, was ? app.identity.recordFor(was.pubkey) : app.identity.getActiveRecord()) : null,
+  as,
   photo.node,
   el('label', {}, t('sell.titleLabel'), title),
   el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), currency),

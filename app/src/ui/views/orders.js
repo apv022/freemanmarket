@@ -8,6 +8,7 @@ import { ORDER_STATES as S } from '../../domain/order.js';
 import { isSafeImageUrl } from '../../domain/rules.js';
 import { MARKET_TAG, encodeListingNaddr } from '../../domain/listing.js';
 import { invoiceQr, renderQrSvg } from '../../core/qr.js';
+import { elsewhere, whose } from '../switch.js';
 import { decodeBolt11 } from '../../core/bolt11.js';
 import { buildBip21Uri } from '../../pay/bitcoin.js';
 import { formatSats, formatUnitsToDecimal } from '../../core/money.js';
@@ -35,9 +36,11 @@ function orderList(container, app) {
   const box = slot({ class: 'stack' });
   container.append(el('h1', {}, t('orders.title')), box);
   const draw = () => {
-    const list = [...app.orders.values()].filter((o) => !(o.inPerson && o.state === S.REQUESTED)).sort((a, b) => b.updatedAt - a.updatedAt);
-    const bought = Object.entries(app.purchases).filter(([, p]) => p.at);
-    box.show([list.map((o) => [o.id, o.state, orderLabel(app, o), app.isUnread(o)]), bought.map(([h]) => h)], () => [
+    const list = app.myOrders().filter((o) => !(o.inPerson && o.state === S.REQUESTED)).sort((a, b) => b.updatedAt - a.updatedAt);
+    const bought = app.myPurchases();
+    const others = app.elsewhere((k) => app.unreadOrders(k)); // a sale waiting on another account must not go unseen
+    box.show([app.activeKey, app.identity.getActiveRecord()?.name, app.myPubkeys().length, others.map((x) => [x.rec.id, x.rec.name, x.n]), list.map((o) => [o.id, o.state, orderLabel(app, o), app.isUnread(o)]), bought.map(([h]) => h)], () => [
+      whose(app, 'orders.as'), ...elsewhere(app, others, (name, n) => t(n === 1 ? 'orders.otherOne' : 'orders.others', { name, n })),
       list.some((o) => app.isSellerOf(o)) || app.myListings().length ? el('p', { class: 'small muted' }, t('orders.lookIn')) : null,
       ...list.map((o) => el('a', { class: 'panel row between card-link', href: `#/order/${o.id}`, dataset: { testid: 'order-row' } },
         el('div', {}, el('strong', {}, app.isUnread(o) ? el('span', { class: 'dot', role: 'img', 'aria-label': t('orders.new') }) : null, o.listingTitle),
@@ -67,6 +70,7 @@ function orderPage(container, app, orderId) {
   const keep = (node) => { const k = node.dataset.testid; if (typed[k]) node.value = typed[k]; node.addEventListener('input', () => { typed[k] = node.value; }); return node; };
   const vetted = new Map(); // invoice -> '' if it asks for the right amount, or what's wrong with it
 
+  const other = slot(); // it belongs to another account on this phone
   const head = slot({ class: 'order-head' });
   const say = slot({ class: 'order-say', role: 'status', 'aria-live': 'polite' });
   const act = slot({ class: 'stack', dataset: { testid: 'order-actions' } });
@@ -208,7 +212,7 @@ function orderPage(container, app, orderId) {
       const short = !app.hasStock(o);
       return [
         short ? el('p', { class: 'note warn', dataset: { testid: 'no-stock' } }, t('orders.noStock')) : null,
-        !app.rehearsalMode && !app.canGetPaid() ? el('p', { class: 'note warn' }, t('orders.noWallet'), ' ', el('a', { href: '#/wallets' }, t('nav.wallets'))) : null,
+        !app.rehearsalMode && !app.canGetPaid(o.sellerPubkey) ? el('p', { class: 'note warn' }, t('orders.noWallet'), ' ', el('a', { href: '#/wallets' }, t('nav.wallets'))) : null,
         el('button', { type: 'button', class: 'primary big', disabled: short, dataset: { testid: 'accept-order-btn' }, onClick: job(() => app.acceptOrder(orderId)) }, t('orders.accept')),
         el('button', { type: 'button', dataset: { testid: 'decline-btn' }, onClick: job(() => send('cancel', { reason: short ? 'sold_out' : '' })) }, t(short ? 'orders.saySold' : 'orders.decline')),
       ];
@@ -261,9 +265,11 @@ function orderPage(container, app, orderId) {
       return;
     }
     const seller = app.isSellerOf(o);
-    page.show('order', () => el('div', { class: 'stack', dataset: { testid: 'order-detail' } }, el('section', { class: 'panel stack' }, head, say, place, act), talk, foot));
+    page.show('order', () => el('div', { class: 'stack', dataset: { testid: 'order-detail' } }, other, el('section', { class: 'panel stack' }, head, say, place, act), talk, foot));
     const l = app.listings.get(o.listingCoord);
     const pic = l?.images.find((i) => isSafeImageUrl(i.url))?.url || '';
+    const owner = app.identity.recordFor(app.orderOwner(o));
+    other.show([owner?.name, app.activeKey], () => (owner && owner.pubkey !== app.activeKey ? elsewhere(app, [{ rec: owner }], (name) => t('orders.otherAccount', { name })) : null));
     head.show([o.listingTitle, money(o), o.shippingStr, pic, seller, Boolean(l), them(o)], () => [
       pic ? el('img', { class: 'sale-photo real', src: pic, alt: '', referrerpolicy: 'no-referrer' }) : null,
       el('div', {}, el('h1', {}, l ? el('a', { href: `#item/${encodeListingNaddr(l, app.settings.relays)}` }, o.listingTitle) : o.listingTitle),
@@ -282,7 +288,7 @@ function orderPage(container, app, orderId) {
     });
     const live = app.liveInvoice(o);
     const waiting = asking && now() - asking < 25;
-    act.show([o.state, seller, Boolean(o.shippingAddress), o.addressErased, editing, sure, qr, paying, paidHere(o), live?.invoice, live && vetted.get(live.invoice), waiting, asking, askFailed, o.buyerClaimedPaid, o.reviewed, seller && o.state === S.REQUESTED && [app.hasStock(o), app.canGetPaid()], live && live.expiresAt - now() < 180 ? live.expiresAt - now() : 0, o.paymentRequest?.eventId], () => todo(o, seller));
+    act.show([o.state, seller, Boolean(o.shippingAddress), o.addressErased, editing, sure, qr, paying, paidHere(o), live?.invoice, live && vetted.get(live.invoice), waiting, asking, askFailed, o.buyerClaimedPaid, o.reviewed, seller && o.state === S.REQUESTED && [app.hasStock(o), app.canGetPaid(o.sellerPubkey)], live && live.expiresAt - now() < 180 ? live.expiresAt - now() : 0, o.paymentRequest?.eventId], () => todo(o, seller));
     if (at && !act.contains(document.activeElement)) act.querySelector(`[data-testid="${at}"]`)?.focus({ preventScroll: true });
     const chatKey = o.chat.map((m) => m.id);
     const fresh = chat.childElementCount !== chatKey.length;

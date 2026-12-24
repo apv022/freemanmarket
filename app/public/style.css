@@ -330,6 +330,8 @@ a.account-row:hover, button.account-row:hover { background: var(--surface); }
 .file-btn:focus-within { outline: 2.5px solid var(--ink); outline-offset: 3px; }
 .leave { outline: none; }
 .leave p { margin: 0; }
+.elsewhere { display: flex; align-items: center; gap: 10px; }
+.elsewhere > span:not(.avatar) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .selling-as { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 0.95rem; }
 @media (max-width: 680px) { .account-sheet { inset: auto 0 0; width: auto; } }
 @media (min-width: 681px) and (max-width: 959px) { .account-sheet { inset: var(--at) 14px auto auto; } }

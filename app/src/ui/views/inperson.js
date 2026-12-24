@@ -14,6 +14,8 @@ import { dropdown } from '../select.js';
 import { accountPicker } from '../account.js';
 import { CURRENCIES } from '../../core/money.js';
 import { runReadiness } from '../readiness.js';
+import { sellerOf } from '../../domain/till.js';
+import { elsewhere, whose } from '../switch.js';
 
 
 export function renderInPersonView(container, app) {
@@ -37,11 +39,11 @@ export function renderInPersonView(container, app) {
 
   // ---- which screen ----
   const me = () => app.identity.isSignedInForWriting() && app.identity.getActiveRecord();
-  // From every account on this phone, so changing accounts never empties the table.
+  // Only the account in use: its items, its wallet, its sales. A code already shown stays watched after a switch.
   const mine = () => app.myListings().filter((l) => l.status !== 'paused' && CURRENCIES[l.currency]).sort((a, b) => b.createdAt - a.createdAt);
   function selected() {
     const all = mine();
-    const cur = all.find((l) => l.coord === app.inPersonState.listingCoord) || all.find((l) => l.status !== 'sold') || all[0] || null;
+    const cur = all.find((l) => l.coord === app.counterItem) || all.find((l) => l.status !== 'sold') || all[0] || null;
     if (cur) app.setCounterItem(cur.coord);
     return cur;
   }
@@ -54,12 +56,14 @@ export function renderInPersonView(container, app) {
     const step = !who ? 1 : !paidHow ? 2 : !item ? 3 : 0;
     if (step) {
       app.till.disarm();
-      root.show(['setup', step], () => setup(step));
+      root.show(['setup', step, app.activeKey, step === 3 && others().map((x) => x.n)], () => setup(step));
       return;
     }
-    root.show(['counter'], counter);
+    root.show(['counter', app.activeKey], () => { asking = false; ready = null; return counter(); });
     for (const p of parts) p();
   }
+
+  const others = () => app.elsewhere((k) => [...app.listings.values()].filter((l) => l.pubkey === k && l.status === 'active').length);
 
   // ---- setup ----
   function setup(step) {
@@ -87,7 +91,7 @@ export function renderInPersonView(container, app) {
         app.setCounterItem(listing.coord);
         draw();
       }),
-    }, head, el('h1', {}, t('setup.item')), photo.node, el('label', {}, t('sell.titleLabel'), title),
+    }, head, ...elsewhere(app, others(), (name, n) => t(n === 1 ? 'mine.otherOne' : 'mine.others', { name, n })), el('h1', {}, t('setup.item')), photo.node, el('label', {}, t('sell.titleLabel'), title),
     el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), cur),
     el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'setup-item-go' } }, t('setup.itemGo')));
   }
@@ -170,7 +174,7 @@ export function renderInPersonView(container, app) {
       },
       () => {
         const start = new Date(); start.setHours(0, 0, 0, 0);
-        const list = app.till.list().filter((s) => (s.paidAt || s.createdAt) * 1000 >= start.getTime() && s.rehearsal === app.rehearsalMode
+        const list = app.till.list().filter((s) => (s.paidAt || s.createdAt) * 1000 >= start.getTime() && s.rehearsal === app.rehearsalMode && sellerOf(s) === app.activeKey
           && (s.state === SALE.PAID || (s.state === SALE.WAITING && s.buyer === 'paying' && s.id !== sale()?.id)));
         const paid = list.filter((s) => s.state === SALE.PAID);
         const sum = paid.reduce((n, s) => n + BigInt(s.sats), 0n);
@@ -182,12 +186,12 @@ export function renderInPersonView(container, app) {
             : el('p', { class: 'small muted' }, t('counter.noSales')),
         ]);
       },
-      () => more.show([app.rehearsalMode, checking, ready, app.soundEnabled, mine().map((l) => [l.coord, l.title, l.priceRaw, l.quantity]), app.inPersonState.listingCoord, Boolean(sale())], () => [
+      () => more.show([app.rehearsalMode, checking, ready, app.soundEnabled, mine().map((l) => [l.coord, l.title, l.priceRaw, l.quantity]), app.counterItem, Boolean(sale())], () => [
         el('button', { type: 'button', class: 'big', disabled: checking, dataset: { testid: 'run-readiness-btn' }, onClick: check }, checking ? t('counter.checking') : t('counter.check')),
         ready ? readinessPanel(ready) : null,
         el('details', { class: 'disclosure', open: app.inPersonState.moreOpen, onToggle: (e) => { app.inPersonState.moreOpen = e.target.open; } },
           el('summary', {}, t('counter.more')),
-          dropdown({ label: t('counter.pick'), testid: 'item-picker', value: app.inPersonState.listingCoord, options: mine().map((l) => [l.coord, `${l.title}, ${listingPrice(l)}`]), onChange: (v) => { app.setCounterItem(v); draw(); } }),
+          dropdown({ label: t('counter.pick'), testid: 'item-picker', value: app.counterItem, options: mine().map((l) => [l.coord, `${l.title}, ${listingPrice(l)}`]), onChange: (v) => { app.setCounterItem(v); draw(); } }),
           el('div', { class: 'stack' },
             el('a', { class: 'btn', href: '#/sell' }, t('counter.add')),
             el('button', { type: 'button', onClick: act(() => app.takeFromStock(selected().coord, 10)) }, t('counter.restock')),
@@ -196,7 +200,7 @@ export function renderInPersonView(container, app) {
           el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: app.soundEnabled, onChange: (e) => { app.soundEnabled = e.target.checked; } }), t('counter.sound'))),
       ]),
     ];
-    return [bar, head, code, mode, line, buttons, more, sales];
+    return [bar, whose(app, 'counter.as'), head, code, mode, line, buttons, more, sales];
   }
 
   function practise(on) {
@@ -269,8 +273,16 @@ export function lightningForm(app, done, { heading = true } = {}) {
   el('p', { class: 'muted' }, t('setup.payBody')),
   input, msg,
   el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'save-lud16-btn' } }, t('setup.payGo')),
+  app.hasLightning() ? null : sameWallet(app, done),
   heading ? el('p', { class: 'small' }, el('a', { href: '#/wallets' }, t('setup.payOther'))) : null);
   return form;
+}
+
+/** Each account gets paid to its own address. Using another's takes a tap, since buyers could then link the two. */
+function sameWallet(app, done) {
+  const has = app.elsewhere((k) => (app.hasLightning(k) ? 1 : 0));
+  return has.length ? el('div', { class: 'stack' }, ...has.map(({ rec }) => el('button', { type: 'button', dataset: { testid: 'same-wallet' }, onClick: act(async () => { await app.sameWalletAs(rec.pubkey); done?.(); }) }, t('setup.paySame', { name: rec.name }))),
+    el('p', { class: 'small muted' }, t('setup.paySameNote'))) : null;
 }
 
 /** Submit handler that can't run twice and says what went wrong. */

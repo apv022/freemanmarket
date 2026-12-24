@@ -1,7 +1,9 @@
-// My listings: everything you're selling, from every account on this phone and any Nostr app you listed it with.
+// My listings: everything the account in use is selling, from here and from any Nostr app it was listed with.
+// Switching accounts switches the list.
 import { el, clear, slot, showToast } from '../dom.js';
 import { t } from '../../i18n/en.js';
 import { accountPicker } from '../account.js';
+import { elsewhere, whose } from '../switch.js';
 import { listingPrice } from '../price.js';
 import { encodeListingNaddr } from '../../domain/listing.js';
 import { isSafeImageUrl } from '../../domain/rules.js';
@@ -18,6 +20,7 @@ export function renderListingsView(container, app) {
   let query = '';
   let which = 'all';     // 'all' | 'active' | 'gone'
   let shown = PAGE;
+  let who = app.activeKey;
   const change = new Map(); // coord -> { by, timer }: taps on + and - that haven't gone out yet
 
   clear(container);
@@ -83,14 +86,12 @@ export function renderListingsView(container, app) {
     const draft = l.kind !== 30402;
     const sold = l.status === 'sold';
     const label = draft ? t('mine.draft') : l.status === 'paused' ? t('mine.hidden') : sold ? t('item.soldBadge') : t('counter.left', { n: l.quantity + (change.get(l.coord)?.by || 0) });
-    const many = app.myPubkeys().length > 1;
     const canCode = !draft && !sold && l.status !== 'paused' && Boolean(CURRENCIES[l.currency]);
     return el('section', { class: 'panel stack mine', dataset: { testid: 'my-listing', coord: l.coord } },
       el('a', { class: 'mine-head', href: here }, thumb,
         el('span', { class: 'mine-text' },
           el('strong', {}, l.title),
-          el('span', {}, listingPrice(l)),
-          many ? el('span', { class: 'small muted' }, t('mine.as', { name: app.identity.recordFor(l.pubkey)?.name || '' })) : null),
+          el('span', {}, listingPrice(l))),
         el('span', { class: sold ? 'pill sold' : 'pill', dataset: { testid: 'my-listing-state' } }, label)),
       fold ? el('button', { type: 'button', class: 'fold', 'aria-expanded': String(opened === l.coord), dataset: { testid: 'manage-listing' }, onClick: () => { opened = opened === l.coord ? '' : l.coord; asking = ''; draw(); } }, t('mine.manage')) : null,
       fold && opened !== l.coord ? null : asking === l.coord
@@ -107,11 +108,14 @@ export function renderListingsView(container, app) {
             el('button', { type: 'button', dataset: { testid: 'take-down' }, onClick: () => { asking = l.coord; draw(); } }, t('mine.down')))]);
   }
 
+  const others = () => app.elsewhere((k) => [...app.listings.values()].filter((l) => l.pubkey === k).length);
+
   /** Never just blank: say whose list this is, and how to get to the other one. */
   function nothing() {
     const picker = slot();
     return el('section', { class: 'panel stack', dataset: { testid: 'no-listings' } },
       el('strong', {}, t('mine.none', { name: app.identity.getActiveRecord()?.name || '' })),
+      ...elsewhere(app, others(), (name, n) => t(n === 1 ? 'mine.otherOne' : 'mine.others', { name, n })),
       el('p', { class: 'muted' }, t('mine.elsewhere')),
       el('button', { type: 'button', dataset: { testid: 'bring-account' }, onClick: (e) => { e.currentTarget.remove(); picker.show('bring', () => accountPicker(app, { onDone: look, screen: 'bring' })); } }, t('mine.bring')),
       picker);
@@ -119,6 +123,11 @@ export function renderListingsView(container, app) {
 
   function draw() {
     if (gone) return;
+    if (who !== app.activeKey) { // somebody else's list now: start it from the top
+      who = app.activeKey;
+      [asking, opened, query, which, shown] = ['', '', '', 'all', PAGE];
+      tools.show('', () => null);
+    }
     const mine = app.myListings();
     if (!app.myPubkeys().length) {
       root.show('who', () => el('div', { class: 'setup' }, el('h1', {}, t('mine.title')), el('p', { class: 'muted' }, t('mine.signIn')), accountPicker(app, { onDone: look })));
@@ -126,7 +135,7 @@ export function renderListingsView(container, app) {
     }
     const active = app.identity.getActiveRecord();
     const live = active ? app.shopListings(active.pubkey).length : 0;
-    root.show(['list', active?.pubkey, live > 0], () => [el('h1', {}, t('mine.title')),
+    root.show(['list', active?.pubkey, active?.name, app.myPubkeys().length, live > 0], () => [el('h1', {}, t('mine.title')), whose(app, 'mine.as'),
       el('div', { class: 'pair under-title' }, el('a', { class: 'btn', href: '#/sell', dataset: { testid: 'add-listing' } }, t('mine.add')), live ? el('a', { class: 'btn', href: app.shopHash(active.pubkey), dataset: { testid: 'my-shop' } }, t('mine.shop')) : null),
       tools, line, list, more]);
     const fold = mine.length > MANY;
@@ -140,7 +149,7 @@ export function renderListingsView(container, app) {
     more.show(hits.length - page.length, () => (hits.length > page.length ? el('button', { type: 'button', onClick: () => { shown += PAGE; draw(); } }, t('shop.showMore', { n: hits.length - page.length })) : null));
     line.show([state, mine.length], () => (state === 'looking' ? el('p', { class: 'muted small' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t('mine.looking'))
       : state === 'missed' ? el('p', { class: 'muted small' }, t('mine.missed')) : null));
-    list.show([asking, opened, fold, state === 'looking', app.myPubkeys(), page.map((l) => [l.id, app.identity.recordFor(l.pubkey)?.name, change.get(l.coord)?.by || 0])], () => (page.length ? page.map((l) => row(l, fold))
+    list.show([who, asking, opened, fold, state === 'looking', page.length ? 0 : [active?.name, others().map((x) => [x.rec.id, x.rec.name, x.n])], page.map((l) => [l.id, change.get(l.coord)?.by || 0])], () => (page.length ? page.map((l) => row(l, fold))
       : mine.length ? el('p', { class: 'muted' }, t('mine.noneHere'))
       : state === 'looking' ? null : nothing()));
   }

@@ -5,6 +5,7 @@ import { t } from '../../i18n/en.js';
 import { dropdown } from '../select.js';
 import { parseWatchOnlyKey, deriveBip84Address, DEFAULT_ESPLORA_SERVERS } from '../../pay/bitcoin.js';
 import { lightningForm } from './inperson.js';
+import { whose } from '../switch.js';
 
 export function renderWalletsView(container, app) {
   let btcPreview = null;
@@ -54,11 +55,7 @@ export function renderWalletsView(container, app) {
         app.wallets.nwcUri ? el('button', {
           type: 'button',
           onClick: async () => {
-            app.nwcClient?.close();
-            app.nwcClient = null;
-            app.wallets.nwcUri = '';
-            app.wallets.nwcInfo = null;
-            await app.persistWallets();
+            await app.disconnectNwc();
             render();
           },
         }, t('wallets.disconnect')) : null),
@@ -137,9 +134,15 @@ export function renderWalletsView(container, app) {
 
   function render() {
     clear(container);
-    container.append(el('h1', {}, t('wallets.title')), el('p', { class: 'muted' }, t('wallets.subtitle')), lightning(), nwc(), btc(), xmr());
+    container.append(el('h1', {}, t('wallets.title')), whose(app, 'wallets.as') || '', el('p', { class: 'muted' }, t('wallets.subtitle')), lightning(), nwc(), btc(), xmr());
   }
 
+  let who = app.activeKey;
   render();
-  return () => {};
+  return app.subscribeChange((why) => {
+    if (why !== 'identity' || who === app.activeKey) return;
+    who = app.activeKey;
+    btcPreview = null; // it was the other account's
+    render();
+  });
 }

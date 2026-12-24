@@ -28,7 +28,6 @@ export function renderShopView(container, app, param) {
     return () => {};
   }
   const { pubkey } = who;
-  const own = app.isMine({ pubkey });
   let state = 'looking'; // 'looking' | 'done' | 'missed'
   let query = '';
   let qr = false;
@@ -61,10 +60,11 @@ export function renderShopView(container, app, param) {
     const p = app.profiles.get(pubkey);
     const name = sellerName(app, pubkey) || t('shop.title');
     const all = app.shopListings(pubkey);
+    const own = pubkey === app.activeKey && app.isMine({ pubkey });
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const found = all.filter((l) => { const text = `${l.title} ${l.description} ${l.categories.join(' ')}`.toLowerCase(); return words.every((w) => text.includes(w)); });
 
-    head.show([name, p?.about, p?.picture, all.length, qr, app.myFollows.has(pubkey)], () => el('div', { class: 'shop-head stack' },
+    head.show([name, p?.about, p?.picture, all.length, qr, own, app.myFollows.has(pubkey)], () => el('div', { class: 'shop-head stack' },
       el('div', { class: 'account-head' }, avatar(app, { pubkey, picture: app.identity.recordFor(pubkey)?.picture }, 'lg'),
         el('div', { class: 'account-text' }, el('h1', { dataset: { testid: 'shop-name' } }, name), all.length ? el('span', { class: 'muted' }, t(all.length === 1 ? 'shop.one' : 'shop.count', { n: all.length })) : null)),
       p?.about ? el('p', { class: 'body-text' }, p.about) : null,

@@ -22,13 +22,16 @@ const KEEP = 200;             // finished sales kept on the phone
 
 export const SALE = { WAITING: 'waiting', PAID: 'paid', EXPIRED: 'expired' };
 
+/** Whose sale it is. Ones saved by older versions only say so in the listing. */
+export const sellerOf = (sale) => sale.seller || String(sale.coord || '').split(':')[1] || '';
+
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 export class Till {
   /**
    * @param {object} d  { store, getSigner, getWallet, resolveSats, deliver, onPaid, onChange, relays, sellerName }
    *   getSigner({ pubkey }) -> the signer for that seller key
-   *   getWallet() -> { kind: 'nwc'|'lud16'|'rehearsal'|null, nwc, lud16, rehearsal }
+   *   getWallet(seller key) -> that account's { kind: 'nwc'|'lud16'|'rehearsal'|null, nwc, lud16, rehearsal }
    *   deliver(wrap, relays) -> Promise, keeps trying until a relay takes it
    */
   constructor(d) {
@@ -63,7 +66,7 @@ export class Till {
   /** The sale whose code should be on screen now. */
   current() {
     if (!this.armed) return null;
-    const mode = this.d.getWallet().kind === 'rehearsal';
+    const mode = this.d.getWallet(this.armed.pubkey).kind === 'rehearsal';
     return this.pending()
       .filter((s) => s.coord === this.armed.coord && s.price === this.armed.priceRaw && s.currency === this.armed.currency
         && s.rehearsal === mode && !s.dismissed && !s.orderId && this.fresh(s))
@@ -120,8 +123,8 @@ export class Till {
   }
 
   /** Ask the seller's wallet for a fresh invoice. The only place invoices are made. */
-  async createInvoice({ amountSats, memo }) {
-    const w = this.d.getWallet();
+  async createInvoice({ seller, amountSats, memo }) {
+    const w = this.d.getWallet(seller);
     if (w.kind === 'rehearsal') {
       const preimage = randomHex(32);
       return { source: 'rehearsal', paymentHash: sha256Hex(hexToBytes(preimage)), expiresAt: this.now() + 1800, invoice: '', verifyUrl: '' };
@@ -141,7 +144,7 @@ export class Till {
       if (!signer?.canSign) throw new Error('Sign in to sell.');
       const sats = await this.d.resolveSats(listing);
       if (sats <= 0n) throw new Error('This item has no price.');
-      const inv = await this.createInvoice({ amountSats: sats, memo: listing.title });
+      const inv = await this.createInvoice({ seller: listing.pubkey, amountSats: sats, memo: listing.title });
       const sale = this.newSale(inv, {
         coord: listing.coord, title: listing.title, price: listing.priceRaw, currency: listing.currency, sats,
         quoteExpiresAt: listing.currency === 'SATS' ? 0 : this.now() + QUOTE_SECONDS,
@@ -210,7 +213,7 @@ export class Till {
     c.busy = true;
     try {
       const ask = { paymentHash: sale.id, invoice: sale.invoice, expectedAmountMsat: BigInt(sale.sats) * 1000n, expiresAt: sale.expiresAt };
-      const w = this.d.getWallet({ real: true });
+      const w = this.d.getWallet(sellerOf(sale), { real: true });
       let res;
       if (sale.source === 'nwc') {
         if (!w.nwc) throw new Error('The wallet connection for this sale was removed.');

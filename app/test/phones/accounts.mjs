@@ -215,9 +215,11 @@ try {
     await plain.context().close();
   });
 
-  await step('switch from an account made here to your own, and lose nothing', async () => {
+  await step('switch to a new account: My listings, the counter, orders and the wallet are its own, also after a reload', async () => {
     const own = new SignerApp();
     const p = await open(chrome, PIXEL);
+    const row = (name) => p.locator(id('menu-account'), { hasText: name });
+    const using = async (name) => { await p.click('#account-btn'); await row(name).click(); await p.waitForFunction((n) => window.__FREEMAN_APP__.identity.getActiveRecord()?.name.startsWith(n), name); };
     await go(p, '#/inperson');
     await p.click(id('acct-none'));
     await p.fill(id('setup-name'), 'Table 4');
@@ -228,6 +230,8 @@ try {
     await p.click(id('setup-item-go'));
     await p.waitForSelector(id('inperson-qr-stage'));
     const first = (await state(p)).active;
+    const link = await p.locator(id('inperson-qr-stage')).getAttribute('data-link');
+    await p.evaluate(() => { const a = window.__FREEMAN_APP__; a.wallets.lud16 = 'table4@wallet.example'; return a.persistWallets(); });
     await go(p, '#/identity');
     await p.locator(id('switch-panel')).scrollIntoViewIfNeeded();
     await shot(p, 'account-5-switch');
@@ -235,14 +239,48 @@ try {
     await openSigner(p, own);
     await p.locator(`${id('account')} strong`, { hasText: 'npub1' }).waitFor({ timeout: 15000 }); // no profile yet, so their key stands in for a name
     assert((await state(p)).active === own.pubkey, 'not switched');
+
+    const empty = async (when) => {
+      await p.waitForSelector(id('no-listings'));
+      await p.waitForTimeout(700); // the relays have answered by now
+      assert(!await p.locator(id('my-listing')).count(), `the old account's listing shows ${when}`);
+      await p.locator(id('elsewhere'), { hasText: 'Table 4 has 1 listing' }).waitFor();
+    };
     await go(p, '#/listings');
-    await mine(p, 'Pen').locator('text=Listed as Table 4').waitFor();
+    await empty('after switching');
+    await shot(p, 'switch-1-new-account');
+    await p.reload();
+    await empty('after a reload');
+    await go(p, '#/wallets');
+    await p.waitForSelector(id('lud16-input'));
+    assert(await p.inputValue(id('lud16-input')) === '' && !(await p.locator('main').textContent()).includes('wallet.example'), 'the old account’s address shows under the new one');
+    await p.locator(id('same-wallet'), { hasText: 'Table 4' }).waitFor();
+    await shot(p, 'switch-2-wallets');
     await go(p, '#/inperson');
+    await p.waitForSelector(id('lud16-input')); // it asks where the new one gets paid
+    assert(!await p.locator(id('inperson-qr-stage')).count(), 'the old account’s code is on the counter');
+
+    // back again, from the face at the top, with the page open
+    await go(p, '#/listings');
+    await empty('before switching back');
+    await using('Table 4');
+    await mine(p, 'Pen').waitFor();
+    await shot(p, 'switch-3-back');
+    await using('npub1');
+    await p.waitForSelector(id('no-listings'));
+    assert(!await mine(p, 'Pen').count(), 'the list did not change on the spot');
+    await p.click(id('elsewhere-switch'));
+    await mine(p, 'Pen').waitFor();
+    await p.reload();
+    await mine(p, 'Pen').waitFor();
+    assert((await state(p)).active === first, 'the reload forgot the switch');
+    await go(p, '#/wallets');
+    await p.locator(id('lud16-live'), { hasText: 'table4@wallet.example' }).waitFor();
+    await practise(p, '#/inperson');
     await p.waitForSelector(id('inperson-qr-stage'));
-    const seller = await p.evaluate(() => window.__FREEMAN_APP__.till.current().seller);
-    assert(seller === first, 'the pen’s code is signed by the wrong account');
-    const buyer = await open(safari, IPHONE);
-    const link = await p.locator(id('inperson-qr-stage')).getAttribute('data-link');
+    assert(await p.evaluate(() => window.__FREEMAN_APP__.till.current().seller) === first, 'the pen’s code is signed by the wrong account');
+
+    const buyer = await open(safari, IPHONE); // the code shown before all that still opens
     await go(buyer, `#p/${link}`);
     await buyer.waitForSelector(id('pay-btn'));
     assert(!await buyer.locator(id('account-picker')).count() && !(await state(buyer)).kinds.length, 'a buyer was asked to sign in');

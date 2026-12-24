@@ -2,6 +2,7 @@
 // message, so it needs both of you online. At a counter, people scan the seller's code instead (checkout.js).
 import { el, clear, slot, trustedSvg, copyText, showToast, showPaid, hidePaid, formatCountdown } from '../dom.js';
 import { t } from '../../i18n/en.js';
+import { elsewhere } from '../switch.js';
 import { renderQrSvg, invoiceQr } from '../../core/qr.js';
 import { decodeBolt11 } from '../../core/bolt11.js';
 import { verifyEvent, npubFromHex } from '../../core/crypto.js';
@@ -65,7 +66,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
         el('div', { class: 'actions' }, el('button', { type: 'button', class: 'primary', onClick: load }, t('common.retry')), el('a', { class: 'btn', href: '#/' }, t('nav.browse')))]);
       return;
     }
-    const open = [...app.orders.values()].filter((o) => o.listingCoord === listing.coord && OPEN.includes(o.state) && now() - o.createdAt < 86400).sort((a, b) => b.createdAt - a.createdAt)[0];
+    const open = app.myOrders().filter((o) => !app.isSellerOf(o) && o.listingCoord === listing.coord && OPEN.includes(o.state) && now() - o.createdAt < 86400).sort((a, b) => b.createdAt - a.createdAt)[0];
     orderId = open?.id || null;
     celebrated = open?.state === ORDER_STATES.PAID;
     page.show('item', () => [photo, facts, buy, trust, rest]);
@@ -136,7 +137,8 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     if (gone || !listing) return;
     listing = app.listings.get(listing.coord) || listing;
     const l = listing;
-    const order = orderId ? app.orders.get(orderId) : null;
+    const sent = orderId ? app.orders.get(orderId) : null;
+    const order = sent && app.orderOwner(sent) === app.activeKey ? sent : null; // not one another account sent
     const seller = app.profiles.get(l.pubkey)?.name || t('item.unnamed');
     const own = app.isMine(l);
     const sold = l.status === 'sold' || l.quantity <= 0;
@@ -154,7 +156,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
 
     const waitedTooLong = order?.inPerson && order.state === ORDER_STATES.REQUESTED && now() - Math.max(asked, order.createdAt) > 15;
     const tick = order?.paymentRequest && !paid ? formatCountdown(order.paymentRequest.expiresAt).slice(0, -1) : '';
-    buy.show([own, sold, l.status, l.delivery, order?.state, order?.paidManual, waitedTooLong, medium, qr, tick, writing], () => {
+    buy.show([own, app.activeKey, sold, l.status, l.delivery, order?.state, order?.paidManual, waitedTooLong, medium, qr, tick, writing], () => {
       if (paid) {
         return [el('div', { class: 'receipt', dataset: { testid: 'receipt' } }, el('strong', {}, t(order.paidManual ? 'paid.manual' : 'paid.title')), el('span', {}, listingPrice(l))),
           el('a', { class: 'btn primary big', href: '#/sell' }, t('paid.sellCta')), el('a', { class: 'btn', href: `#/order/${order.id}` }, t('item.openOrder'))];
@@ -165,6 +167,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
           waitedTooLong ? el('button', { type: 'button', class: 'big', onClick: tap(() => start(true)) }, t('common.retry')) : null];
       }
       if (order) return el('a', { class: 'btn primary big', href: `#/order/${order.id}` }, t('item.openOrder'));
+      if (own && l.pubkey !== app.activeKey) return elsewhere(app, [{ rec: app.identity.recordFor(l.pubkey) }], (name) => t('item.otherAccount', { name }));
       if (own) return [el('a', { class: 'btn primary big', href: '#/inperson', onClick: () => app.setCounterItem(l.coord) }, t('sell.showCode')), el('div', { class: 'pair' }, el('a', { class: 'btn', href: `#/edit/${encodeURIComponent(l.coord)}`, dataset: { testid: 'edit-own' } }, t('mine.edit')), el('button', { type: 'button', onClick: tap(share) }, t('common.share')))];
       if (sold) return el('p', { class: 'note' }, t('item.soldBody'));
       if (l.status !== 'active') return el('p', { class: 'note' }, t('item.notNow'));
@@ -229,7 +232,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     await copyText(url);
   }
 
-  const unsub = app.subscribeChange((why) => { if (/^(listing|profile|review|saved|resume|order:|paid:)/.test(why)) draw(); });
+  const unsub = app.subscribeChange((why) => { if (/^(listing|profile|review|saved|resume|order:|paid:|identity|follows)/.test(why)) draw(); });
   const beat = setInterval(draw, 1000);
   load();
   return () => { gone = true; clearInterval(beat); unsub(); hidePaid(); };

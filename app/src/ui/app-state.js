@@ -46,6 +46,7 @@ import {
   probeLightningAddress,
 } from '../pay/lightning.js';
 import { Till } from '../domain/till.js';
+import { Belongings } from '../domain/belongings.js';
 import {
   DEFAULT_ESPLORA_SERVERS,
   parseWatchOnlyKey,
@@ -79,22 +80,10 @@ export class FreemanApp {
       fxSourcesOverride: null, // Optional local test endpoints
     };
 
-    this.wallets = {
-      nwcUri: '',
-      nwcInfo: null,
-      lud16: '',
-      btcWatchKey: '',
-      btcNetwork: 'mainnet',
-      btcNextIndex: 0,
-      btcVerifiedFirstAddr: false,
-      xmrSubaddresses: [],
-      xmrUsed: [],
-      xmrNetwork: 'mainnet',
-      xmrHelperUrl: '',
-    };
+    this.belongings = new Belongings(this.store); // each account's wallet, follows, hides and saved items
 
     this.pool = new RelayPool({ relays: this.settings.relays });
-    this.nwcClient = null;
+    this.nwcClients = new Map(); // connection link -> client
     this.moneroModule = null; // Lazy-loaded strictly on demand!
 
     this.profiles = new Map(); // pubkey -> { name, about, picture, lud16, nip05, createdAt }
@@ -104,9 +93,6 @@ export class FreemanApp {
     this.homes = new Map();    // your key -> other relays your listings live on
     this.shelf = Promise.resolve();
     this.shelving = new Set();
-    this.savedCoords = new Set();
-    this.myFollows = new Set();
-    this.mutedPubkeys = new Set();
     this.modListBlocked = new Set();
     this.reviewsBySeller = new Map(); // sellerPubkey -> event[]
     this.reportsByTarget = new Map(); // pubkey -> event[]
@@ -119,7 +105,8 @@ export class FreemanApp {
     this.activeFeedSub = null;
     this.listeners = new Set();
     this.fxCache = { BTC: null, XMR: null };
-    this.inPersonState = { listingCoord: null, qrMode: 'camera' }; // 'camera' | 'wallet'
+    this.inPersonState = { qrMode: 'camera' }; // 'camera' | 'wallet'
+    this.orderBy = {};          // buyer: which account asked, for orders sent with a throwaway key
     this.answering = new Set(); // in-person orders waiting for an invoice
     this.orderPay = {};         // buyer: the invoices this phone got for its orders, and what became of them
     this.ordersSeen = {};       // order id -> when it was last looked at
@@ -132,9 +119,9 @@ export class FreemanApp {
     this.till = new Till({
       store: this.store,
       getSigner: (l) => this.identity.signerFor(l.pubkey),
-      getWallet: ({ real = false } = {}) => {
-        const nwc = this.nwcClient;
-        const lud16 = this.wallets.lud16;
+      getWallet: (seller, { real = false } = {}) => {
+        const nwc = this.nwcFor(seller);
+        const { lud16 } = this.walletFor(seller);
         const kind = this.rehearsalMode && !real ? 'rehearsal' : nwc ? 'nwc' : lud16 ? 'lud16' : null;
         return { kind, nwc, lud16 };
       },
@@ -158,6 +145,28 @@ export class FreemanApp {
     }
   }
 
+  // --- Whose is it? Everything a page shows is about the account in use. The work behind it covers them all. ---
+
+  /** The account in use, or '' for nobody. */
+  get activeKey() { return this.identity.getActiveRecord()?.pubkey || ''; }
+  walletFor(pubkey) { return this.belongings.wallet(pubkey); }
+  nwcFor(pubkey) { return this.nwcClients.get(this.walletFor(pubkey).nwcUri) || null; }
+  get wallets() { return this.walletFor(this.activeKey); }
+  get nwcClient() { return this.nwcFor(this.activeKey); }
+  get savedCoords() { return this.belongings.list('saved', this.activeKey); }
+  get myFollows() { return this.belongings.list('follows', this.activeKey); }
+  get mutedPubkeys() { return this.belongings.list('muted', this.activeKey); }
+  get counterItem() { return this.belongings.counter[this.activeKey] || null; }
+
+  /** Things with no account of their own (bought before there was one) go with the first. */
+  ownerOr(pubkey) { return this.identity.recordFor(pubkey) ? pubkey : this.myPubkeys()[0] || ''; }
+  orderOwner(o) { return [this.activeKey, o.sellerPubkey, o.buyerPubkey].find((k) => k && [o.sellerPubkey, o.buyerPubkey].includes(k) && this.identity.recordFor(k)) || this.ownerOr(this.orderBy[o.id]); }
+  myOrders(who = this.activeKey) { return [...this.orders.values()].filter((o) => this.orderOwner(o) === who); }
+  myPurchases() { return Object.entries(this.purchases).filter(([, p]) => p.at && this.ownerOr(p.by) === this.activeKey); }
+
+  /** The other accounts on this phone, with how many of something each has. Those with none are left out. */
+  elsewhere(count) { return this.identity.identities.filter((r) => r.pubkey !== this.activeKey && this.identity.canSign(r)).map((rec) => ({ rec, n: count(rec.pubkey) })).filter((x) => x.n); }
+
   /** `light` opens the shop without the public feed or inbox: a buyer who just scanned needs neither. */
   async init({ light = false } = {}) {
     // Allow isolated E2E tests to inject local relay/FX/Blossom/Esplora endpoints via query param or localStorage
@@ -166,16 +175,6 @@ export class FreemanApp {
       this.settings = { ...this.settings, ...rawSettings };
       if (String(rawSettings.blossomServers) === String(OLD_BLOSSOM_SERVERS)) this.settings.blossomServers = [...DEFAULT_BLOSSOM_SERVERS]; // never changed by hand
     }
-    const rawWallets = await this.store.get('wallets_v2');
-    if (rawWallets) {
-      this.wallets = { ...this.wallets, ...rawWallets };
-    }
-    const savedList = await this.store.get('saved_coords_v2');
-    if (Array.isArray(savedList)) savedList.forEach((c) => this.savedCoords.add(c));
-    const followsList = await this.store.get('follows_v2');
-    if (Array.isArray(followsList)) followsList.forEach((p) => this.myFollows.add(p));
-    const mutedList = await this.store.get('muted_v2');
-    if (Array.isArray(mutedList)) mutedList.forEach((p) => this.mutedPubkeys.add(p));
 
     // Support URL bootstrap overrides for local tests/rehearsals (?relays=ws://127.0.0.1:...,...)
     if (typeof window !== 'undefined') {
@@ -207,6 +206,11 @@ export class FreemanApp {
       }
     }
 
+    // Before accounts were kept apart, one wallet served them all: it stays with every account that was selling.
+    const selling = this.myPubkeys().filter((k) => [...this.listings.values()].some((l) => l.pubkey === k));
+    await this.belongings.load(selling.length ? selling : [this.activeKey]);
+    this.orderBy = (await this.store.get('order_by_v1')) || {};
+
     // Restore persisted orders & raw rumors so reload/iOS suspension never loses an open order
     const rawOrders = await this.store.get('order_events_v2');
     if (rawOrders && typeof rawOrders === 'object') {
@@ -219,10 +223,11 @@ export class FreemanApp {
       }
     }
 
-    // Re-attach NWC if configured
-    if (this.wallets.nwcUri) {
+    // Every account's wallet connection, so a sale made under one is still confirmed while another is in use
+    for (const [, { nwcUri }] of this.belongings.walletEntries()) {
+      if (!nwcUri || this.nwcClients.has(nwcUri)) continue;
       try {
-        this.useNwc(new ReceiveOnlyNwcClient(this.wallets.nwcUri, this.pool));
+        this.useNwc(nwcUri, new ReceiveOnlyNwcClient(nwcUri, this.pool));
       } catch (err) {
         logWarn('nwc', err?.message || 'could not re-init NWC');
       }
@@ -234,7 +239,6 @@ export class FreemanApp {
       return s.signEvent(tmpl);
     });
 
-    this.inPersonState.listingCoord = (await this.store.get('counter_item_v1')) || null;
     this.purchases = (await this.store.get('purchases_v1')) || {};
     const waiting = await this.store.get('outbox_v1');
     if (Array.isArray(waiting)) this.outbox = waiting;
@@ -245,6 +249,7 @@ export class FreemanApp {
   }
 
   rememberPurchase(hash, info) {
+    info = { by: this.purchases[hash]?.by ?? this.activeKey, ...info };
     this.purchases = Object.fromEntries([[hash, info], ...Object.entries(this.purchases).filter(([h]) => h !== hash)].slice(0, 100));
     return this.store.set('purchases_v1', this.purchases);
   }
@@ -260,8 +265,8 @@ export class FreemanApp {
     if (this.identity.identities.length) requestPersistentStorage();
   }
 
-  useNwc(client) {
-    this.nwcClient = client;
+  useNwc(uri, client) {
+    this.nwcClients.set(uri, client);
     client.startListening();
     client.onPaymentReceived((n) => this.till.hint(n?.payment_hash));
   }
@@ -310,7 +315,7 @@ export class FreemanApp {
   }
 
   async persistWallets() {
-    await this.store.set('wallets_v2', this.wallets);
+    await this.belongings.saveWallets();
     this.notify('wallets');
   }
 
@@ -593,13 +598,13 @@ export class FreemanApp {
     const order = this.orders.get(orderId);
     if (!order) throw new Error('Order not found');
     if (!this.hasStock(order)) throw new Error('You don’t have enough of these left.');
-    if (!this.rehearsalMode && !this.canGetPaid()) throw new Error('Connect a wallet first, under Wallets, so they can pay you.');
+    if (!this.rehearsalMode && !this.canGetPaid(order.sellerPubkey)) throw new Error('Connect a wallet first, under Wallets, so they can pay you.');
     await this.sendOrderAction(orderId, 'accept');
     if (order.delivery === 'pickup') return;
     await this.sendInvoice(this.orders.get(orderId)).catch((err) => logWarn('order', `invoice later: ${err?.message}`)); // the buyer can ask for one, or use the address
   }
 
-  canGetPaid() { return Boolean(this.hasLightning() || this.wallets.btcWatchKey || this.wallets.xmrSubaddresses.length); }
+  canGetPaid(who = this.activeKey) { const w = this.walletFor(who); return Boolean(this.hasLightning(who) || w.btcWatchKey || w.xmrSubaddresses.length); }
 
   /** The buyer says they paid. If the wallet's own server backs every part of it, the order is paid. If not, the seller looks. */
   async checkBuyerReceipt(orderId) {
@@ -613,12 +618,13 @@ export class FreemanApp {
     try {
       const inv = decodeBolt11(r.reference);
       if (this.till.sales.has(inv.paymentHash)) { this.till.hint(inv.paymentHash); return; } // one of ours: look now, not in five seconds
-      if (!this.wallets.lud16) return;
+      const { lud16 } = this.walletFor(order.sellerPubkey);
+      if (!lud16) return;
       const listing = this.listings.get(order.listingCoord);
       const { amountSats } = await this.resolveAmounts(listing, order.quantity, order.delivery === 'shipping');
       const sats = listing.currency === 'SATS' ? amountSats : (amountSats * 95n) / 100n; // the rate moved between their phone and ours
       const used = new Set([...this.till.sales.keys(), ...[...this.orders.values()].map((o) => o.paymentHash).filter(Boolean)]);
-      const mine = await requestLud16Invoice(this.wallets.lud16, { amountSats });
+      const mine = await requestLud16Invoice(lud16, { amountSats });
       const res = claimHoldsUp({ invoice: r.reference, preimage: r.proof, verifyUrl: r.verifyUrl }, mine, { sats, since: order.createdAt, used });
       if (!res.ok) { claim.why = res.why; return; }
       const says = await checkLud21Verify(r.verifyUrl, { paymentHash: res.hash, invoice: r.reference, requirePreimage: true });
@@ -691,12 +697,12 @@ export class FreemanApp {
     return false;
   }
 
-  /** Orders with something new from the other person. */
-  unreadOrders() {
+  /** Orders with something new from the other person: every account's, or one account's. */
+  unreadOrders(who = null) {
     let n = 0;
     for (const [id, m] of this.orderEvents) {
       const o = this.orders.get(id);
-      if (!o || o.inPerson) continue;
+      if (!o || o.inPerson || (who !== null && this.orderOwner(o) !== who)) continue;
       const me = this.isSellerOf(o) ? o.sellerPubkey : o.buyerPubkey;
       const seen = this.ordersSeen[id] || 0;
       if ([...m.values()].some((e) => e.pubkey !== me && e.created_at > seen)) n += 1;
@@ -830,6 +836,7 @@ export class FreemanApp {
   /** A new seller: a key made on this phone, then straight on. Telling the relays happens behind their back. */
   async openShop(name) {
     const rec = await this.identity.createNewSeller(name);
+    await this.belongings.adopt(rec.pubkey);
     requestPersistentStorage();
     this.startNetwork();
     this.restartDmSubscription();
@@ -838,11 +845,7 @@ export class FreemanApp {
     return rec;
   }
 
-  setCounterItem(coord) {
-    if (this.inPersonState.listingCoord === coord) return;
-    this.inPersonState.listingCoord = coord;
-    this.store.set('counter_item_v1', coord).catch(() => {});
-  }
+  setCounterItem(coord) { this.belongings.setCounter(coord); }
 
   async publishListing(input, { draft = false } = {}) {
     const signer = this.identity.getActiveSigner(this.pool);
@@ -855,12 +858,14 @@ export class FreemanApp {
     return { event: signed, listing: parseListingEvent(signed), sent };
   }
 
-  // --- Your own listings, from every account on this phone ---
+  // --- Your own listings ---
 
   myPubkeys() { return this.identity.identities.filter((i) => this.identity.canSign(i)).map((i) => i.pubkey); }
+  /** Can this phone sign for it, whichever account is in use? */
   isMine(l) { return Boolean(l && this.identity.recordFor(l.pubkey)); }
+  /** What the account in use has listed. Another account's things only show once they switch to it. */
   myListings() {
-    return [...this.listings.values()].filter((l) => this.isMine(l)).sort((a, b) => (a.status === 'sold') - (b.status === 'sold') || newestFirst(a, b));
+    return [...this.listings.values()].filter((l) => l.pubkey === this.activeKey).sort((a, b) => (a.status === 'sold') - (b.status === 'sold') || newestFirst(a, b));
   }
 
   // --- A seller's shop ---
@@ -931,7 +936,7 @@ export class FreemanApp {
   async takeDownListing(l) {
     const signer = this.identity.signerFor(l.pubkey);
     if (!signer?.canSign) throw new Error('This listing belongs to an account that isn’t on this phone.');
-    if (this.inPersonState.listingCoord === l.coord) { this.till.disarm(); this.inPersonState.listingCoord = null; }
+    if (this.till.armed?.coord === l.coord) this.till.disarm();
     let cur = l;
     if (l.status !== 'sold') cur = (await this.setListingStock(l, 0)).listing || l;
     const at = Math.max(Math.floor(Date.now() / 1000), cur.createdAt + 1);
@@ -994,11 +999,7 @@ export class FreemanApp {
     const rec = this.identity.identities.find((i) => i.id === id);
     if (!rec) return;
     if (this.identity.canSign(rec)) {
-      if (String(this.inPersonState.listingCoord).split(':')[1] === rec.pubkey) {
-        this.till.disarm();
-        this.inPersonState.listingCoord = null;
-        await this.store.set('counter_item_v1', null);
-      }
+      if (this.till.armed?.pubkey === rec.pubkey) this.till.disarm();
       for (const o of [...this.orders.values()]) {
         if (![o.sellerPubkey, o.buyerPubkey].includes(rec.pubkey)) continue;
         this.stock.release(o.listingCoord, o.id);
@@ -1009,6 +1010,11 @@ export class FreemanApp {
       this.ownMeta.delete(rec.pubkey);
     }
     await this.identity.remove(id);
+    if (!this.identity.recordFor(rec.pubkey)) {
+      const { nwcUri } = this.walletFor(rec.pubkey);
+      await this.belongings.forget(rec.pubkey);
+      this.closeNwc(nwcUri);
+    }
     await this.persistOrderEvents();
     this.restartDmSubscription();
     this.notify('identity');
@@ -1019,6 +1025,7 @@ export class FreemanApp {
     rec.publicWarningDismissed = true; // they chose this account a moment ago
     rec.name = `${rec.npub.slice(0, 12)}…`;  // until their profile turns up
     await this.identity.persist();
+    await this.belongings.adopt(rec.pubkey);
     requestPersistentStorage();
     this.startNetwork();
     this.restartDmSubscription();
@@ -1036,54 +1043,82 @@ export class FreemanApp {
 
   async connectNwc(uri) {
     const client = new ReceiveOnlyNwcClient(uri, this.pool);
+    const w = this.wallets; // before the wait: they may switch accounts while the wallet answers
     const info = await client.verifyReceiveOnly();
-    if (this.nwcClient) this.nwcClient.close();
-    this.useNwc(client);
-    this.wallets.nwcUri = uri.trim();
-    this.wallets.nwcInfo = info;
+    const old = w.nwcUri;
+    w.nwcUri = uri.trim();
+    w.nwcInfo = info;
+    this.nwcClients.get(w.nwcUri)?.close();
+    this.useNwc(w.nwcUri, client);
+    this.closeNwc(old);
     await this.persistWallets();
     this.till.wake();
     return info;
   }
 
+  async disconnectNwc() {
+    const old = this.wallets.nwcUri;
+    Object.assign(this.wallets, { nwcUri: '', nwcInfo: null });
+    this.closeNwc(old);
+    await this.persistWallets();
+  }
+
+  /** Unless another account still gets paid through it. */
+  closeNwc(uri) {
+    if (!uri || this.belongings.walletEntries().some(([, w]) => w.nwcUri === uri)) return;
+    this.nwcClients.get(uri)?.close();
+    this.nwcClients.delete(uri);
+  }
+
+  /** Get paid where another account on this phone already does. Only ever because they tapped it. */
+  async sameWalletAs(pubkey) {
+    const { lud16, lud16Info, nwcUri, nwcInfo } = this.walletFor(pubkey);
+    Object.assign(this.wallets, { lud16, lud16Info, nwcUri, nwcInfo });
+    await this.persistWallets();
+    this.till.wake();
+  }
+
   /** Try the address like a sale would, then remember it together with what it can do. */
   async connectLightningAddress(address) {
+    const w = this.wallets;
     const probe = await probeLightningAddress(address);
-    this.wallets.lud16 = probe.address;
-    this.wallets.lud16Info = { ...probe, minSats: String(probe.minSats), maxSats: String(probe.maxSats) };
+    w.lud16 = probe.address;
+    w.lud16Info = { ...probe, minSats: String(probe.minSats), maxSats: String(probe.maxSats) };
     await this.persistWallets();
     this.till.wake();
     return probe;
   }
 
-  hasLightning() { return Boolean(this.nwcClient || this.wallets.lud16); }
+  hasLightning(who = this.activeKey) { return Boolean(this.nwcFor(who) || this.walletFor(who).lud16); }
 
   async createSellerInvoiceForOrder(order, { amountSats, amountPiconero = null, media = ['lightning'], answers = '' } = {}) {
+    const seller = order.sellerPubkey; // paid to whoever listed it, not to whoever is using the phone
+    const w = this.walletFor(seller);
     const payments = [];
     let lightningMeta = null;
     const nowSec = Math.floor(Date.now() / 1000);
     const expiresAt = nowSec + 600;
 
-    if (media.includes('lightning') && (this.rehearsalMode || this.hasLightning())) {
-      lightningMeta = await this.till.createInvoice({ amountSats, memo: order.listingTitle });
+    if (media.includes('lightning') && (this.rehearsalMode || this.hasLightning(seller))) {
+      lightningMeta = await this.till.createInvoice({ seller, amountSats, memo: order.listingTitle });
       payments.push({ medium: 'lightning', value: lightningMeta.invoice || `rehearsal-${lightningMeta.paymentHash}`, extra: lightningMeta.verifyUrl || lightningMeta.paymentHash });
     }
 
-    if (media.includes('btc') && this.wallets.btcWatchKey) {
-      const parsed = parseWatchOnlyKey(this.wallets.btcWatchKey, this.wallets.btcNetwork);
-      const addr = deriveBip84Address(parsed, this.wallets.btcNextIndex || 0);
+    if (media.includes('btc') && w.btcWatchKey) {
+      const parsed = parseWatchOnlyKey(w.btcWatchKey, w.btcNetwork);
+      const index = this.belongings.nextBtcIndex(w);
+      const addr = deriveBip84Address(parsed, index);
       if (parsed.mode === 'hd') {
-        this.wallets.btcNextIndex = (this.wallets.btcNextIndex || 0) + 1;
+        w.btcNextIndex = index + 1;
         await this.persistWallets();
       }
       payments.push({ medium: 'bitcoin', value: addr, extra: String(amountSats) });
     }
 
-    if (media.includes('xmr') && this.wallets.xmrSubaddresses.length && amountPiconero > 0n) {
+    if (media.includes('xmr') && w.xmrSubaddresses.length && amountPiconero > 0n) {
       const monero = await this.loadMonero();
-      const usedSet = new Set(this.wallets.xmrUsed || []);
-      const subaddr = monero.pickFreshSubaddress(this.wallets.xmrSubaddresses, usedSet, this.wallets.xmrNetwork);
-      this.wallets.xmrUsed = [...usedSet, subaddr];
+      const subaddr = monero.pickFreshSubaddress(w.xmrSubaddresses, this.belongings.usedXmr(), w.xmrNetwork);
+      w.xmrUsed = [...new Set([...(w.xmrUsed || []), subaddr])];
       await this.persistWallets();
       payments.push({ medium: 'monero', value: subaddr, extra: String(amountPiconero) });
     }
@@ -1101,7 +1136,7 @@ export class FreemanApp {
       amountSats: amountSats ? String(amountSats) : null,
       payments,
       expiresAt: lightningMeta?.expiresAt || expiresAt,
-      payTo: this.payToFor(media),
+      payTo: this.payToFor(media, seller),
       answers,
       note: `Pay for ${order.listingTitle}`,
     });
@@ -1109,7 +1144,7 @@ export class FreemanApp {
 
     if (lightningMeta) {
       await this.till.track(lightningMeta, {
-        orderId: order.id, coord: order.listingCoord, title: order.listingTitle, price: order.amountStr, currency: order.currency, sats: amountSats,
+        orderId: order.id, seller, coord: order.listingCoord, title: order.listingTitle, price: order.amountStr, currency: order.currency, sats: amountSats,
       });
     }
     this.watchChainOrders();
@@ -1143,7 +1178,7 @@ export class FreemanApp {
   }
 
   /** The buyer may fetch invoices straight from this address, once we've said yes to them. */
-  payToFor(media) { return !this.rehearsalMode && !this.nwcClient && (media || ['lightning']).includes('lightning') ? this.wallets.lud16 || '' : ''; }
+  payToFor(media, seller) { return !this.rehearsalMode && !this.nwcFor(seller) && (media || ['lightning']).includes('lightning') ? this.walletFor(seller).lud16 || '' : ''; }
 
   hasStock(order) { return this.stock.available(order.listingCoord) >= order.quantity; }
 
@@ -1152,7 +1187,7 @@ export class FreemanApp {
     const listing = { ...item, priceUnits: item.priceUnits * BigInt(quantity) + (shipped ? item.shippingCostUnits : 0n) };
     const amountSats = await this.resolveSatsAmount(listing);
     let amountPiconero = 0n;
-    if (listing.accepts?.includes('xmr') && this.wallets.xmrSubaddresses.length) {
+    if (listing.accepts?.includes('xmr') && this.walletFor(listing.pubkey).xmrSubaddresses.length) {
       try { amountPiconero = await this.resolvePiconeroAmount(listing, amountSats); }
       catch (err) { logWarn('fx', `Monero left out: ${err?.message}`); }
     }
@@ -1266,7 +1301,7 @@ export class FreemanApp {
   watchChainOrders() {
     if (this.chainTimer) return;
     const open = () => [...this.orders.values()].filter((o) => o.state === ORDER_STATES.PAYMENT_REQUESTED && this.isSellerOf(o)
-      && o.paymentRequest?.payments.some((p) => p.medium === 'bitcoin' || (p.medium === 'monero' && this.wallets.xmrHelperUrl)));
+      && o.paymentRequest?.payments.some((p) => p.medium === 'bitcoin' || (p.medium === 'monero' && this.walletFor(o.sellerPubkey).xmrHelperUrl)));
     const step = async () => {
       this.chainTimer = null;
       const list = open();
@@ -1293,9 +1328,10 @@ export class FreemanApp {
     }
     const xmrPay = order.paymentRequest.payments.find((p) => p.medium === 'monero');
     const pico = BigInt(xmrPay?.extra || '0');
-    if (xmrPay && pico > 0n && this.wallets.xmrHelperUrl) {
+    const { xmrHelperUrl } = this.walletFor(order.sellerPubkey);
+    if (xmrPay && pico > 0n && xmrHelperUrl) {
       const monero = await this.loadMonero();
-      const x = await monero.checkMoneroViaLocalHelper(this.wallets.xmrHelperUrl, pico, { expiresAt: order.paymentRequest.expiresAt });
+      const x = await monero.checkMoneroViaLocalHelper(xmrHelperUrl, pico, { expiresAt: order.paymentRequest.expiresAt });
       if (x.status === 'confirmed') { await this.sendPaymentVerified(orderId, { method: 'monero' }); return x; }
       res = res || x;
     }
@@ -1314,7 +1350,8 @@ export class FreemanApp {
    * Creates a silent per-seller ephemeral key if buyer is not signed in.
    */
   async buyerStartOrder(listing, { quantity = 1, inPerson = false, note = '' } = {}) {
-    const { signer } = await this.identity.getOrCreateBuyerSignerForSeller(listing.pubkey);
+    const by = this.activeKey;
+    const { signer, ephemeral } = await this.identity.getOrCreateBuyerSignerForSeller(listing.pubkey);
     this.restartDmSubscription();
     if (!inPerson) requestPersistentStorage();
     const info = CURRENCIES[listing.currency];
@@ -1333,6 +1370,7 @@ export class FreemanApp {
       inPerson,
     });
     const orderId = rumor.tags.find((t) => t[0] === 'order')[1];
+    if (ephemeral && by) { this.orderBy = { ...this.orderBy, [orderId]: by }; await this.store.set('order_by_v1', this.orderBy); }
     await this.sendOrderRumor(orderId, rumor, signer, listing.pubkey);
     // The words go as an ordinary private message (NIP-17), so a seller sees them in any Nostr app that reads those.
     if (note) await this.sendOrderRumor(orderId, buildChatRumor({ orderId, peerPubkey: listing.pubkey, text: note }), signer, listing.pubkey);
@@ -1377,6 +1415,7 @@ export class FreemanApp {
         content: 'Encrypted shipping address sent.',
       });
     } else {
+      const payTo = action === 'accept' ? this.payToFor(this.listings.get(order.listingCoord)?.accepts, order.sellerPubkey) : '';
       const gammaMap = {
         accept: 'pending',
         cancel: 'cancelled',
@@ -1388,7 +1427,7 @@ export class FreemanApp {
         peerPubkey,
         action,
         gammaStatus: gammaMap[action] || null,
-        extraTags: [...(reason ? [['reason', reason]] : []), ...(action === 'accept' && this.payToFor(this.listings.get(order.listingCoord)?.accepts) ? [['pay_to', this.wallets.lud16]] : [])],
+        extraTags: [...(reason ? [['reason', reason]] : []), ...(payTo ? [['pay_to', payTo]] : [])],
         content: text,
       });
     }
@@ -1449,7 +1488,7 @@ export class FreemanApp {
   async toggleSaveListing(coord) {
     if (this.savedCoords.has(coord)) this.savedCoords.delete(coord);
     else this.savedCoords.add(coord);
-    await this.store.set('saved_coords_v2', [...this.savedCoords]);
+    await this.belongings.saveLists();
     this.notify('saved');
   }
 
@@ -1458,14 +1497,14 @@ export class FreemanApp {
   async toggleFollowSeller(pubkey) {
     if (this.myFollows.has(pubkey)) this.myFollows.delete(pubkey);
     else this.myFollows.add(pubkey);
-    await this.store.set('follows_v2', [...this.myFollows]);
+    await this.belongings.saveLists();
     this.notify('follows');
   }
 
   async mutePubkey(pubkey) {
     if (!isHex64(pubkey)) return;
     this.mutedPubkeys.add(pubkey);
-    await this.store.set('muted_v2', [...this.mutedPubkeys]);
+    await this.belongings.saveLists();
     this.notify('muted');
   }
 
