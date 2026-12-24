@@ -1,17 +1,17 @@
-ok   first-time setup, by thumb  (0.7 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.8 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 154 ms after the scan, both screens Paid 908 ms after the wallet started paying)
+ok   the pen sale  (page ready 212 ms after the scan, both screens Paid 1416 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 36 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 48 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
 ok   practice can’t be mistaken for the real thing
-ok   sell something yourself, from the Paid screen  (0.6 s of machine time, 5 fields)
+ok   sell something yourself, from the Paid screen  (0.7 s of machine time, 5 fields)
 ok   browse, item page, money page, dark mode
 ok   front page: Freeman Market first, the rest of Nostr below, neither lost
 ok   sold out, then restocked
@@ -53,13 +53,13 @@ ok   removing the only copy of a key takes a second yes and offers the backup fi
 ok   four photos, main one picked, location stripped, and an area from the list
 ok   a buyer swipes through every photo
 ok   editing: a photo comes off, the rest and the area stay
-FAIL a video: cleaned on the phone, sent with a count, and it plays for a buyer: it doesn’t play
+ok   a video: cleaned on the phone, sent with a count, and it plays for a buyer
 ok   a video stuck on bad Wi-Fi never holds up a listing
 ok   no image server: the main photo still goes, and it says so
 ok   dropdown on a phone rises from the bottom, on both
 ok   dropdown on a computer: keyboard only, and what a screen reader is told
-FAIL near me fills a town, never a position, and nothing is asked until it’s tapped: page.click: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="area-recent-chip"]')
+ok   near me fills a town, never a position, and nothing is asked until it’s tapped
 ok   the accounts menu on a computer, by keyboard
 ok   no script errors
 
-14 of 16 passed
+16 of 16 passed
