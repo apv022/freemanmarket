@@ -274,3 +274,22 @@ test('NIP-46 client-initiated nostrconnect:// (Amber/Android): rejects wrong sec
   signer.close();
 });
 
+
+test('Orders: an ask for an invoice is answered once, whichever phone’s clock is ahead', () => {
+  const sellerPk = getPublicKey(generateSecretKey());
+  const buyerPk = getPublicKey(generateSecretKey());
+  const t0 = 1_767_000_000;
+  const pay = (id, at, answers) => makeRumor(buildPaymentRequestRumor({ orderId: 'o', buyerPubkey: buyerPk, amountStr: '5', payments: [{ medium: 'lightning', value: `lnbc${id}` }], answers, payTo: 'apv@x.example', nowSec: at }), sellerPk, id);
+  const act = (id, action, by, at) => makeRumor(buildOrderActionRumor({ orderId: 'o', peerPubkey: buyerPk, action, nowSec: at }), by, id);
+  const start = [
+    makeRumor(buildOrderCreateRumor({ orderId: 'o', sellerPubkey: sellerPk, listingCoord: `30402:${sellerPk}:x`, listingTitle: 'X', amountStr: '5', delivery: 'pickup', nowSec: t0 }), buyerPk, '40'),
+    act('41', 'accept', sellerPk, t0 + 1), act('42', 'ask_invoice', buyerPk, t0 + 5),
+  ];
+  const ask = start[2].id;
+  assert.equal(reduceOrderEvents(start).invoiceAsk.id, ask);
+  for (const at of [t0 + 3, t0 + 5, t0 + 9]) { // the seller's clock behind, level, ahead
+    const s = reduceOrderEvents([...start, pay('43', at, ask)]);
+    assert.deepEqual([s.state, s.invoiceAsk, s.payTo], ['payment_requested', null, 'apv@x.example']);
+  }
+  assert.equal(reduceOrderEvents([...start.slice(0, 2), makeRumor({ ...start[2] }, sellerPk, '44')]).invoiceAsk, null, 'only the buyer can ask');
+});

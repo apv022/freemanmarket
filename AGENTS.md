@@ -5,4 +5,4 @@ Go 1.24+, gofmt, plain embedded HTML/CSS/JS (and static Nostr PWA under `app/`).
 
 Run `go vet ./...`, `go test -race ./...`, `sh scripts/build.sh`. Set FM_BITCOIN_BIN and FM_MONERO_BIN for real isolated regtests. In fresh clone run `FM_DEMO_UNPAIRED=1 sh scripts/demo.sh`, then `cd e2e/ui && npm ci && FM_DEMO_UNPAIRED=1 npm run smoke`. Record unavailable coverage explicitly.
 
-**Start with [docs/HANDOFF.md](docs/HANDOFF.md) for the phone app in `app/`.** Its checks are `npm run test:unit`, `npm run test:chaos`, `npm run test:ln` and `npm run test:phones`. Commit under the owner's git identity with no AI credit lines. Keep HANDOFF.md, TASKS.md and this file current with each push. Never merge to `master` or put the site online without the owner's yes.
+**Start with [docs/HANDOFF.md](docs/HANDOFF.md) for the phone app in `app/`.** Its checks are `npm run test:unit`, `npm run test:chaos`, `npm run test:orders`, `npm run test:ln` and `npm run test:phones`. Commit under the owner's git identity with no AI credit lines. Keep HANDOFF.md, TASKS.md and this file current with each push. Never merge to `master` or put the site online without the owner's yes.

@@ -66,6 +66,7 @@ npm ci --ignore-scripts
 npm run build          # app/dist, same bytes every time
 npm run test:unit
 npm run test:chaos     # relays that lie, flood, drop and die
+npm run test:orders    # whole orders between whole apps: asleep, sold out, cancelled, cheated
 ```
 
 Real Lightning on one machine, with test money. About two minutes the first time:
@@ -80,6 +81,7 @@ node phones.mjs shots  # Pixel-sized Chromium sells to iPhone-sized WebKit, with
 node more.mjs shots    # shipping, wallet connections, backup, small screens
 node accounts.mjs shots # signing in, switching, My listings, with a stand-in signer app
 node shop.mjs shots    # managing accounts, photos, videos, areas, dropdowns
+node orders.mjs shots  # ordering online, from asking to arrived
 ```
 
 `.github/workflows/phones.yml` runs all of it on every push to a `demo/` branch and keeps the pictures on the `ci/screens` branch. That branch holds pictures only and is never merged.
@@ -98,22 +100,36 @@ Only real phones can answer these. The order to test them in is at the end of [D
 - Public relays accepting the listings and private messages from a phone. The sale doesn't need them.
 - Bitcoin on-chain and Monero on real phones.
 
+## Ordering from an item's page
+
+`src/ui/views/orders.js` is one page per order for both people: where it stands, the one thing to do next, the messages. `src/domain/order.js` turns the encrypted messages (NIP-17) into that state, and `src/ui/app-state.js` does what each phone does by itself. The messages are in [PROTOCOL.md](PROTOCOL.md).
+
+1. The buyer asks, with no account needed. The words go as an ordinary private message too, so other Nostr apps can show them.
+2. The seller says yes. The invoice goes along at once, with shipping added, and the seller's Lightning address.
+3. The buyer gives an address, only now, and pays. If the invoice ran out, the buyer's phone gets a fresh one straight from the seller's Lightning address. With a wallet connection there is no address, so it asks the seller's phone, which answers by itself while it's on.
+4. The buyer's phone asks the wallet server about the payment itself, so it turns green with the seller's phone off, and sends the seller a receipt.
+5. The seller's phone checks its own invoices as always. For an invoice it never made, `src/domain/proof.js` decides whether the receipt can count: right amount, not used before, from the seller's own wallet server, and made for the seller's own address. Then the server itself must say it's settled. Anything less leaves the order waiting and asks the seller to look in the wallet.
+
+When they meet in person the invoice comes only when the buyer taps Pay.
+
+A buyer without an account gets a key made for that one seller, kept in the browser. **Keep a private link** puts that key in a link (`#/keep/...`), because phones clear old sites. Anyone with the link can read the order.
+
 ## What would stop a sale, worst first
 
-From walking the code as a first-time buyer and as the seller, December 24, 2026. The goal is APV's: "customer workflow ready by jan 3", a stranger gets from start to finish alone, in person first, then online. The counter sale has no known stoppers left short of real phones. Online orders do:
+From walking the whole path as a first-time buyer and as the seller, December 24, 2026. The goal is APV's: "customer workflow ready by jan 3", a stranger gets from start to finish alone, in person first, then online. The counter sale has no known stoppers left short of real phones. Online orders had these:
 
-1. **An invoice runs out and the buyer is stuck.** The order page shows a dead invoice with no way to ask for another.
-2. **The seller isn't told.** A new order makes no sound, no banner and no count in the menu.
-3. **Too many turns.** Ask, accept, address, invoice, pay: both people have to come back each time. Collecting in person also needs the buyer to press "inspected" before the seller can ask for money.
-4. **Shipping is never charged.** The form has no field for it and the total leaves it out.
-5. **The order page isn't fit for a stranger.** Raw words like `payment_requested`, no QR for a computer, no check that the invoice matches the price, no green screen, and a pause-and-propose panel nobody would understand.
-6. **A paid buyer hears nothing until the seller's phone wakes up,** though the buyer's page could check the payment itself.
-7. **Sold out while someone was asking:** the seller gets an error and the buyer gets silence.
-8. **A buyer without an account can lose the order.** Safari clears a site's data after about a week without a visit, and there is no private link to come back with.
-9. **Nothing says what you need before you order:** a Lightning wallet, and that the seller has to be around to answer.
-10. **Paid twice** is only possible by paying an old invoice too, and the seller isn't told if it happens.
+1. An invoice ran out and the buyer was stuck. **Fixed.**
+2. The seller wasn't told. **Fixed while the app is open:** a bar, a sound, a count in the menu, the tab and the app's icon. A page with no server of its own can't notify anyone while it's closed, and the Orders page says so.
+3. Too many turns. **Fixed:** one yes from the seller, then the buyer can finish alone.
+4. Shipping was never charged. **Fixed:** a shipping cost on the listing, in the total and the invoice.
+5. The order page wasn't fit for a stranger. **Rewritten.**
+6. A paid buyer heard nothing until the seller's phone woke up. **Fixed** for Lightning addresses that can confirm.
+7. Sold out while someone was asking. **Fixed:** the buyer sees it, and the seller has one button to say so.
+8. A buyer without an account could lose the order. **Fixed** with the private link.
+9. Nothing said what you need before you order. **Fixed** on the item's page.
+10. Paid twice, by also paying an old invoice. **The seller is told.** Sending one back is by hand.
 
-Checked and fine: addresses and messages only leave the phone encrypted to the other person (NIP-17). Out of reach for a page with no server of its own: a notification while the app is closed.
+Still open: whether cake.cash puts the address's hash in its invoices (LUD-06). If it doesn't, a payment made while the seller's phone was off needs the seller's own tap. Refunds are always by hand.
 
 ## Known gaps
 

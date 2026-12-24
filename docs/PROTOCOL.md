@@ -56,3 +56,24 @@ The seller's phone asks its own wallet: `lookup_invoice` over a receive-only NIP
 ## Side messages
 
 `saleKey = SHA-256("freeman-market/sale/1:" + signature + ":" + paymentHash)` is a one-sale Nostr key that only someone who saw the code can work out. Notes go through NIP-17 gift wraps between it and the seller's key: `sale_opened`, `sale_paying`, `sale_rehearsed` from the buyer, `payment_verified` from the seller. Relays see an envelope to a key used once. The buyer's notes can change the seller's status line. They can never cause Paid, except in practice, where Paid is practice too.
+
+# Orders from an item's page
+
+Everything is a NIP-17 private message: kind 16 for order steps, 14 for words, 17 for the buyer's receipt, in the shape Gamma Markets uses, with an `fm_action` tag naming the step. Every message has the order's id.
+
+| `fm_action` | From | Carries |
+|---|---|---|
+| `create_order` | buyer | `item`, `amount` (the total), `shipping_cost` (part of that total), `currency`, `delivery` |
+| `accept` | seller | `pay_to`, the Lightning address, when the wallet is one |
+| `send_address` | buyer | `address`. Only counts after `accept`, and can be sent again until it ships |
+| `request_payment` | seller | `payment` rows, `amount_sats`, `expiration`, `pay_to`, and `for` when it answers an `ask_invoice` |
+| `ask_invoice` | buyer | nothing. The seller's phone answers each one once, by itself, for half an hour |
+| `buyer_sent` (kind 17) | buyer | `payment` with the invoice and its preimage, `verify` with the wallet server's URL |
+| `payment_verified` | seller | `paid_by`, `payment_hash`. The only step that makes an order paid, also after a cancel |
+| `handoff`, `confirm_received`, `cancel` | either, as fits | `tracking`, nothing, `reason` (`sold_out`) |
+
+A message is never dated before the newest one its sender has seen, so two phones with different clocks still agree on the order of things.
+
+The seller's phone sets the price from its own listing, never from the buyer's message. The buyer's phone refuses an invoice that differs from the price.
+
+`#/keep/<code>` is a private way back to an order: base64url of `[1, seller's key, the buyer's secret key for that seller, order id]`. It never leaves the browser, being after the `#`.

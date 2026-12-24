@@ -276,6 +276,7 @@ export const EN = {
     writeTo: 'Your message to {seller}',
     send: 'Send it',
     how: 'You need no account. {seller} answers in Freeman Market, usually when they next look. You pay after they say yes, with a Lightning wallet.',
+    howOther: 'This was listed with another Nostr app, so {seller} may not see a message from here, or may answer slowly. You need no account, and you pay nothing until they say yes.',
     plusShipping: '+ {amount} shipping',
     hello: 'Hi, I’d like to buy this. Is it still available?',
     withSeller: 'I’m with the seller. Pay {price}',
@@ -495,6 +496,7 @@ export const EN = {
     say: {
       askedTitle: 'You’ve asked',
       askedBody: '{who} has to open Freeman Market to answer, so this can take a while. You pay nothing until they say yes. Come back to this page to see it.',
+      askedOther: '{who} listed this with another Nostr app, so it may take them a while to see this, or they may answer somewhere else. You pay nothing until they say yes.',
       answerTitle: 'Someone wants to buy this',
       answerBody: 'Say yes and they can pay you {amount}. You can also ask them something first, below.',
       goneTitle: 'It sold to someone else',

@@ -43,4 +43,5 @@
 - [x] Accounts behind a profile picture: switch, add, back up, remove from this device. Several photos and videos per listing, areas from a town list, our own dropdowns. `demo/accounts-and-pictures`, waiting for APV's yes.
 - [x] Picture uploads spelled the way Primal reads them. They were being refused.
 - [x] Following or hiding a seller no longer replaces the account's public follow and mute lists.
-- [ ] Online orders a stranger can finish alone: the ranked list in `docs/HANDOFF.md`. `demo/orders`.
+- [x] Online orders a stranger can finish alone: the ranked list in `docs/HANDOFF.md`. `demo/orders`, on top of `demo/accounts-and-pictures`, waiting for APV's yes.
+- [ ] One real online order between two real phones, with a small payment made while the seller's phone is off.

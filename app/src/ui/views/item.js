@@ -5,7 +5,7 @@ import { t } from '../../i18n/en.js';
 import { renderQrSvg, invoiceQr } from '../../core/qr.js';
 import { decodeBolt11 } from '../../core/bolt11.js';
 import { verifyEvent, npubFromHex } from '../../core/crypto.js';
-import { decodeListingNaddr, decodeSignedListingFallback, parseListingEvent, buildListingShareUrl, buildSignedListingFallbackUrl } from '../../domain/listing.js';
+import { MARKET_TAG, decodeListingNaddr, decodeSignedListingFallback, parseListingEvent, buildListingShareUrl, buildSignedListingFallbackUrl } from '../../domain/listing.js';
 import { ORDER_STATES } from '../../domain/order.js';
 import { computeSellerTrustFacts } from '../../domain/trust.js';
 import { CURRENCIES, formatSats, formatCentsToFiat, formatUnitsToDecimal } from '../../core/money.js';
@@ -165,7 +165,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
       return [
         writing ? askForm(seller) : el('button', { type: 'button', class: 'primary big', dataset: { testid: 'ask-seller-btn' }, onClick: () => { writing = true; draw(); buy.querySelector('textarea')?.focus(); } }, t('item.requestItem')),
         l.delivery === 'pickup' && !writing ? el('button', { type: 'button', class: 'big', dataset: { testid: 'pay-btn' }, onClick: tap(() => start(true)) }, t('item.withSeller', { price: listingPrice(l) })) : null,
-        el('p', { class: 'small muted' }, t('item.how', { seller: seller[0].toUpperCase() + seller.slice(1) })),
+        el('p', { class: 'small muted' }, t(l.categories.includes(MARKET_TAG) ? 'item.how' : 'item.howOther', { seller: seller[0].toUpperCase() + seller.slice(1) })),
         el('div', { class: 'pair' },
           el('button', { type: 'button', onClick: () => app.toggleSaveListing(l.coord) }, t('browse.saveItem')),
           el('button', { type: 'button', onClick: tap(share) }, t('common.share'))),

@@ -6,7 +6,7 @@ import { t } from '../../i18n/en.js';
 import { priceText, clockTime } from '../price.js';
 import { ORDER_STATES as S } from '../../domain/order.js';
 import { isSafeImageUrl } from '../../domain/rules.js';
-import { encodeListingNaddr } from '../../domain/listing.js';
+import { MARKET_TAG, encodeListingNaddr } from '../../domain/listing.js';
 import { invoiceQr, renderQrSvg } from '../../core/qr.js';
 import { decodeBolt11 } from '../../core/bolt11.js';
 import { buildBip21Uri } from '../../pay/bitcoin.js';
@@ -94,7 +94,7 @@ function orderPage(container, app, orderId) {
     if (o.state === S.REQUESTED) {
       const l = app.listings.get(o.listingCoord);
       if (!seller && l && (l.status === 'sold' || l.quantity < 1)) return [t('orders.say.goneTitle'), t('orders.say.goneBody', who)];
-      return seller ? [t('orders.say.answerTitle'), t('orders.say.answerBody', who)] : [t('orders.say.askedTitle'), t('orders.say.askedBody', who)];
+      return seller ? [t('orders.say.answerTitle'), t('orders.say.answerBody', who)] : [t('orders.say.askedTitle'), t(l && !l.categories.includes(MARKET_TAG) ? 'orders.say.askedOther' : 'orders.say.askedBody', who)];
     }
     if (o.state === S.CANCELLED) return [t('orders.say.offTitle'), t(o.cancelReason === 'sold_out' ? 'orders.say.offSold' : (o.cancelledBy === 'seller') === seller ? 'orders.say.offYou' : 'orders.say.offThem', who)];
     if (o.state === S.DISPUTED) return [t('orders.say.pausedTitle'), t('orders.say.pausedBody')];
