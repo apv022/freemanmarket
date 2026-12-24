@@ -218,6 +218,8 @@ try {
     await go(desk, '#/');
     await desk.locator(id('listing-card'), { hasText: 'Kick scooter' }).click();
     await desk.locator(id('gallery-thumb')).nth(1).click();
+    await desk.locator(`${id('gallery-thumb')}[aria-current=true][aria-label="video 1"]`).waitFor();
+    await desk.waitForTimeout(300); // swiping past a video pauses it
     const v = desk.locator(id('item-video'));
     await v.evaluate((x) => { x.muted = true; return x.play(); });
     await until(() => v.evaluate((x) => x.currentTime > 0.3 && x.videoWidth === 240), 'it doesn’t play');
@@ -307,6 +309,8 @@ try {
     await desk.click(id('publish-listing-btn'));
     const ev = await until(async () => (await ask({ kinds: [30402] })).find((e) => e.tags.some((x) => x[1] === 'Desk lamp')), 'not listed');
     assert(!/49\.11|122\.83/.test(JSON.stringify(ev)), 'the position is in the listing');
+    await desk.waitForSelector(id('listing-live-panel'));
+    await until(() => desk.evaluate(async () => (await window.__FREEMAN_APP__.store.get('areas_v1'))?.length), 'the area wasn’t kept');
     await go(desk, '#/sell');
     await desk.click(id('area-recent-chip'));
     assert(await desk.inputValue(id('sell-area')) === 'Surrey, BC', 'last time’s area');
