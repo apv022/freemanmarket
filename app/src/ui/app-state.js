@@ -15,6 +15,7 @@ import {
   buildDeleteListingTemplate,
   buildListingEditTemplate,
   buildStockTemplate,
+  newestFirst,
 } from '../domain/listing.js';
 import {
   StockLedger,
@@ -859,17 +860,21 @@ export class FreemanApp {
   myPubkeys() { return this.identity.identities.filter((i) => this.identity.canSign(i)).map((i) => i.pubkey); }
   isMine(l) { return Boolean(l && this.identity.recordFor(l.pubkey)); }
   myListings() {
-    return [...this.listings.values()].filter((l) => this.isMine(l)).sort((a, b) => (a.status === 'sold') - (b.status === 'sold') || b.createdAt - a.createdAt);
+    return [...this.listings.values()].filter((l) => this.isMine(l)).sort((a, b) => (a.status === 'sold') - (b.status === 'sold') || newestFirst(a, b));
   }
 
   // --- A seller's shop ---
 
   /** What a buyer can get from one seller, newest first. */
   shopListings(pubkey) {
-    return [...this.listings.values()].filter((l) => l.pubkey === pubkey && l.kind === KIND_LISTING && l.status === 'active' && l.quantity > 0 && l.visibility !== 'hidden').sort((a, b) => b.createdAt - a.createdAt);
+    return [...this.listings.values()].filter((l) => l.pubkey === pubkey && l.kind === KIND_LISTING && l.status === 'active' && l.quantity > 0 && l.visibility !== 'hidden').sort(newestFirst);
   }
 
-  shopHash(pubkey) { return `#/shop/${nip19.nprofileEncode({ pubkey, relays: this.settings.relays.slice(0, 2) })}`; }
+  /** Short, so the code scans across a table. Relays are only named when they aren't the ones every copy starts with. */
+  shopHash(pubkey) {
+    const relays = this.settings.relays.filter((r) => !DEFAULT_RELAYS.includes(r)).slice(0, 2);
+    return `#/shop/${relays.length ? nip19.nprofileEncode({ pubkey, relays }) : nip19.npubEncode(pubkey)}`;
+  }
 
   /** True once somebody answered, so an empty shop can be told apart from no signal. */
   async fetchShop(pubkey, hints = []) {

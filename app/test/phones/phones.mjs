@@ -409,8 +409,7 @@ try {
 
   await step('front page: Freeman Market first, the rest of Nostr below, neither lost', async () => {
     const now = Math.floor(Date.now() / 1000);
-    const sk = generateSecretKey();
-    const strangers = Array.from({ length: 180 }, (_, i) => finalizeEvent({ kind: 30402, created_at: now - i, content: 'A plain NIP-99 listing from another app.', tags: [['d', `s${i}`], ['title', `Hat ${i + 1}`], ['price', '12', 'USD'], ['location', 'Elsewhere'], ['t', 'clothing']] }, sk));
+    const strangers = Array.from({ length: 180 }, (_, i) => finalizeEvent({ kind: 30402, created_at: now - i, content: 'A plain NIP-99 listing from another app.', tags: [['d', `s${i}`], ['title', `Hat ${i + 1}`], ['price', '12', 'USD'], ['location', 'Elsewhere'], ['t', 'clothing']] }, generateSecretKey()));
     const ours = ['Pen', 'Sticker pack'].map((title, i) => finalizeEvent(buildListingEventTemplate({ title, price: '500', currency: 'SATS', quantity: 3, condition: 'new', category: 'other', delivery: 'pickup' }, { nowSec: now - 90000 - i }), generateSecretKey()));
     const [busy, quiet, silent] = await Promise.all([startRelay(), startRelay(), startRelay()]);
     try {

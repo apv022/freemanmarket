@@ -82,7 +82,7 @@ export function renderListingsView(container, app) {
     }
     const draft = l.kind !== 30402;
     const sold = l.status === 'sold';
-    const label = draft ? t('mine.draft') : l.status === 'paused' ? t('mine.hidden') : sold ? t('item.soldBadge') : t('counter.left', { n: l.quantity });
+    const label = draft ? t('mine.draft') : l.status === 'paused' ? t('mine.hidden') : sold ? t('item.soldBadge') : t('counter.left', { n: l.quantity + (change.get(l.coord)?.by || 0) });
     const many = app.myPubkeys().length > 1;
     const canCode = !draft && !sold && l.status !== 'paused' && Boolean(CURRENCIES[l.currency]);
     return el('section', { class: 'panel stack mine', dataset: { testid: 'my-listing', coord: l.coord } },

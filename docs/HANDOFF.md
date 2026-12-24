@@ -109,7 +109,7 @@ So one person selling one thing comes first, and anything for shops only shows u
 
 - **A shop page** (`#/shop/<nprofile>`, `src/ui/views/shop.js`). Every seller has one, with nothing to set up: name, picture, everything for sale, a search past eight things, a link and a code to put on a table.
 - **Item pages** link to the shop and show up to four other things from it, under the button that buys this one.
-- **The front page** gives each seller at most four places. Past that, the fourth is a card that opens their shop. Searching or filtering shows everything (`cards` in `src/ui/views/browse.js`).
+- **The front page** gives each seller at most four places. Past that, the fourth is a card that opens their shop. Searching or filtering shows everything (`cards` in `src/ui/views/browse.js`). Lists go by when a thing first went up, so a stock change or an edit never jumps the queue (`newestFirst` in `src/domain/listing.js`).
 - **My listings** looks the same up to six things. Past that, rows fold up, with a search and For sale / Sold or hidden. Stock changes with + and -, sent as a difference so a sale in the same second still counts.
 - **Add another**, after listing something, keeps area, shipping and category. **Copy** keeps everything but the photos.
 

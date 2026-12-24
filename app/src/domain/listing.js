@@ -326,11 +326,15 @@ export function parseListingEvent(ev, { nowSec = Math.floor(Date.now() / 1000) }
   };
 }
 
+/** When it first went up. Selling one or fixing a typo signs a new version, and that shouldn't move it to the top. */
+const listedAt = (l) => (l.publishedAt > 0 ? Math.min(l.publishedAt, l.createdAt) : l.createdAt);
+export const newestFirst = (a, b) => listedAt(b) - listedAt(a) || a.title.localeCompare(b.title, undefined, { numeric: true }) || (a.coord < b.coord ? -1 : 1);
+
 /** Freeman Market's own listings, and everyone else's, each newest first. */
 export function splitByMarket(listings) {
   const ours = [];
   const others = [];
-  for (const l of [...listings].sort((a, b) => b.createdAt - a.createdAt)) (l.categories.includes(MARKET_TAG) ? ours : others).push(l);
+  for (const l of [...listings].sort(newestFirst)) (l.categories.includes(MARKET_TAG) ? ours : others).push(l);
   return { ours, others };
 }
 

@@ -122,6 +122,9 @@ try {
     await shot(pixel, 'shops-4-stock');
     await until(async () => (await stockOf(pixel, 'Mug 17, red')) === 7, 'the stock was not saved');
     assert(await pixel.inputValue(id('mine-search')) === 'mug 17', 'the search was lost');
+    await pixel.fill(id('mine-search'), '');
+    assert(!/Mug 17/.test(await pixel.locator(id('my-listing')).first().innerText()), 'changing the count moved it to the top');
+    await pixel.fill(id('mine-search'), 'mug 17');
     await pixel.click(id('mine-gone'));
     await until(async () => (await pixel.locator(id('my-listing')).count()) === 0, 'sold ones only');
     assert(!await spills(pixel), 'spills off the side');
@@ -151,6 +154,7 @@ try {
   });
 
   let link = '';
+  const npub = await pixel.evaluate(() => window.__FREEMAN_APP__.identity.getActiveRecord().npub);
   await step('the shop: all of it, a search, and a code to scan', async () => {
     await go(iphone, '#/');
     await iphone.locator(id('shop-card')).click();
@@ -182,6 +186,7 @@ try {
 
   await step('an item shows what else they sell, below the button that buys it', async () => {
     await go(iphone, link);
+    await iphone.fill(id('shop-search'), 'mug 44');
     await iphone.locator(id('listing-card'), { hasText: 'Mug 44' }).click();
     await iphone.locator(id('more-from')).waitFor();
     const [buy, rest] = await Promise.all([iphone.locator(id('ask-seller-btn')).boundingBox(), iphone.locator(id('more-from')).boundingBox()]);
@@ -193,6 +198,8 @@ try {
   await step('a broken shop link says so', async () => {
     await go(iphone, '#/shop/nprofile1broken');
     await iphone.getByText('That link isn’t complete').waitFor();
+    await go(iphone, `#/shop/${npub}`); // the short form, without any relay in it
+    await iphone.getByText('45 things for sale').waitFor();
   });
 
   await step('no script errors', async () => { assert(!problems.length, problems.slice(0, 3).join(' | ')); });

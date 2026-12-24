@@ -218,3 +218,17 @@ test('Editing photos: untouched keeps every tag, removing one drops only that on
   const moved = buildListingEditTemplate(l, { ...same, location: 'Somewhere else', geohash: '' });
   assert.equal(count(moved, 'g'), 0);
 });
+
+test('selling one, or an edit, does not move a listing to the top', async () => {
+  const { newestFirst, buildStockTemplate, parseListingEvent: parse, buildListingEventTemplate: make } = await import('../../src/domain/listing.js');
+  const { generateSecretKey: key, finalizeEvent: sign } = await import('../../src/core/crypto.js');
+  const sk = key();
+  const put = (title, nowSec) => parse(sign(make({ title, price: '5', currency: 'SATS', quantity: 3, condition: 'new', category: 'other', delivery: 'pickup' }, { nowSec }), sk));
+  const old = put('Old', 1700000000);
+  const fresh = put('Fresh', 1700000100);
+  const sold = parse(sign(buildStockTemplate(old, 2), sk));
+  assert.ok(sold.createdAt > fresh.createdAt);
+  assert.deepEqual([sold, fresh].sort(newestFirst).map((l) => l.title), ['Fresh', 'Old']);
+  // A date in the future buys nothing.
+  assert.deepEqual([{ ...old, publishedAt: 9999999999 }, fresh].sort(newestFirst).map((l) => l.title), ['Fresh', 'Old']);
+});
