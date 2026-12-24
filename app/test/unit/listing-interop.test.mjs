@@ -205,7 +205,7 @@ test('Areas: towns are found by name, near me gives a town, and the tag is the t
 
 test('Editing photos: untouched keeps every tag, removing one drops only that one, and a new area drops the old place tag', () => {
   const [a, b] = ['https://img.example/a.jpg', 'https://img.example/b.jpg'];
-  const raw = sign({ kind: 30402, created_at: 1000, content: 'x', tags: [['d', 'k'], ['title', 'Hat'], ['price', '5', 'CAD'], ['image', a, '10x10'], ['image', b], ['imeta', `url ${a}`, 'blurhash LEHV6', 'm image/jpeg'], ['imeta', `url ${b}`, 'alt side'], ['location', 'Delta, BC'], ['g', 'c28x']] });
+  const raw = finalizeEvent({ kind: 30402, created_at: 1000, content: 'x', tags: [['d', 'k'], ['title', 'Hat'], ['price', '5', 'CAD'], ['image', a, '10x10'], ['image', b], ['imeta', `url ${a}`, 'blurhash LEHV6', 'm image/jpeg'], ['imeta', `url ${b}`, 'alt side'], ['location', 'Delta, BC'], ['g', 'c28x']] }, generateSecretKey());
   const l = parseListingEvent(raw);
   const same = { title: 'Hat', price: '5', currency: 'CAD', quantity: 1, condition: 'good', category: 'other', delivery: 'pickup', location: 'Delta, BC', description: 'x' };
   const count = (t, n) => t.tags.filter((r) => r[0] === n).length;
