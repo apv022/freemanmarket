@@ -119,6 +119,28 @@ export function primeAudio() {
   window.addEventListener('pointerdown', wake, { passive: true });
 }
 
+/** Two soft notes for an order that has news. Nothing like the Paid sound. */
+export function playNudge({ enabled = true } = {}) {
+  if (!enabled || typeof window === 'undefined') return;
+  try { navigator.vibrate?.(120); } catch { /* ignore */ }
+  if (!audio) return;
+  try {
+    audio.resume?.();
+    const now = audio.currentTime + 0.02;
+    [[440, 0], [587.33, 0.16]].forEach(([f, at]) => {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.0001, now + at);
+      gain.gain.exponentialRampToValueAtTime(0.16, now + at + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.4);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(now + at);
+      osc.stop(now + at + 0.45);
+    });
+  } catch { /* sound is a bonus */ }
+}
+
 export function playPaidChime({ enabled = true } = {}) {
   if (!enabled || typeof window === 'undefined') return;
   try { navigator.vibrate?.([90, 50, 160]); } catch { /* ignore */ }

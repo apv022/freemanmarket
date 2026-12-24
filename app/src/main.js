@@ -2,7 +2,7 @@
 import { FreemanApp } from './ui/app-state.js';
 import { mountShell } from './ui/shell.js';
 import { accountsMenu } from './ui/accounts-menu.js';
-import { primeAudio, showPaid } from './ui/dom.js';
+import { primeAudio, showPaid, playNudge } from './ui/dom.js';
 import { t } from './i18n/en.js';
 import { formatSats } from './core/money.js';
 import { renderBrowseView } from './ui/views/browse.js';
@@ -11,7 +11,7 @@ import { renderItemView } from './ui/views/item.js';
 import { renderInPersonView } from './ui/views/inperson.js';
 import { renderSellView, renderEditView } from './ui/views/sell.js';
 import { renderListingsView } from './ui/views/listings.js';
-import { renderOrdersView } from './ui/views/orders.js';
+import { renderOrdersView, renderKeepView, orderLabel } from './ui/views/orders.js';
 import { renderWalletsView } from './ui/views/wallets.js';
 import { renderIdentityView } from './ui/views/identity.js';
 import { renderSettingsView } from './ui/views/settings.js';
@@ -35,7 +35,8 @@ const ROUTES = {
   listings: ['listings', () => renderListingsView(main, app)],
   edit: ['edit', (x) => renderEditView(main, app, decodeURIComponent(x))],
   orders: ['orders', () => renderOrdersView(main, app, null)],
-  order: ['order', (x) => renderOrdersView(main, app, x)],
+  order: ['order', (x) => renderOrdersView(main, app, decodeURIComponent(x))],
+  keep: ['order', (x) => renderKeepView(main, app, x)],
   wallets: ['wallets', () => renderWalletsView(main, app)],
   identity: ['identity', (x) => renderIdentityView(main, app, x)],
   settings: ['settings', () => renderSettingsView(main, app)],
@@ -50,6 +51,7 @@ function render() {
   try { leave?.(); } catch { /* the old page is gone either way */ }
   const [[name, view], param] = route();
   shell.setRoute(name);
+  shell.setNews('');
   accounts.draw();
   // A buyer at the counter needs no feed and no inbox. Everyone else does.
   if (name !== 'pay') app.startNetwork();
@@ -78,10 +80,25 @@ function celebrate() {
     title: many ? t('paid.several', { n: real.length }) : last.title,
     rehearsal: !real.length, manual: !many && last.manual, sound: app.soundEnabled,
     note: !real.length ? t('practice.sellerNote') : !many && last.manual ? t('paid.sellerManual') : t('paid.sellerNote'),
-    warn: many ? '' : last.late ? t('paid.late') : last.overpaid ? t('paid.over') : '',
+    warn: many ? '' : last.twice ? t('paid.twice') : last.late ? t('paid.late') : last.overpaid ? t('paid.over') : '',
     actions: [{ label: t('paid.next'), testid: 'paid-next', onClick: () => { done(); if (route()[0][0] !== 'inperson') location.hash = '#/inperson'; } }],
   });
 }
+
+// ---- something new on an order, whatever page they are on ----
+app.subscribeChange((why) => {
+  if (/^(order|orders-seen|init|identity)/.test(why)) shell.setOrderCount(app.unreadOrders());
+  if (!why.startsWith('order-news:')) return;
+  const order = app.orders.get(why.slice(11));
+  const last = [...(app.orderEvents.get(order?.id)?.values() || [])].sort((a, b) => b.created_at - a.created_at)[0];
+  const here = route();
+  if (!order || here[0][0] === 'pay' || (here[0][0] === 'order' && decodeURIComponent(here[1]) === order.id && document.visibilityState === 'visible')) return;
+  if (last?.kind === 17 || (last?.tags || []).some((x) => x[1] === 'ask_invoice')) return; // the green screen says those better
+  const fresh = app.isSellerOf(order) && order.state === 'requested' && order.chat.length < 2;
+  const text = t(fresh ? 'orders.newOrder' : last?.kind === 14 ? 'orders.newMessage' : 'orders.newState', { title: order.listingTitle, state: orderLabel(app, order) });
+  playNudge({ enabled: app.soundEnabled });
+  shell.setNews(text, { label: t('orders.open'), href: `#/order/${encodeURIComponent(order.id)}` });
+});
 
 // ---- phones sleep, signal drops ----
 function wireLifecycle() {

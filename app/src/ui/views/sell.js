@@ -3,7 +3,7 @@
 import { el, clear, slot, showToast } from '../dom.js';
 import { t } from '../../i18n/en.js';
 import { CATEGORIES, CONDITIONS, titled } from '../../domain/rules.js';
-import { CURRENCIES } from '../../core/money.js';
+import { CURRENCIES, formatUnitsToDecimal } from '../../core/money.js';
 import { encodeListingNaddr } from '../../domain/listing.js';
 import { listingPrice } from '../price.js';
 import { photoPicker } from '../photo.js';
@@ -49,13 +49,16 @@ function listingForm(app, { editing: was = null, onSaved }) {
   const price = input('sell-price', { required: true, inputmode: 'decimal', placeholder: '500', value: was && sellable ? was.priceRaw : '' });
   const currency = dropdown({ label: t('sell.currencyLabel'), testid: 'sell-currency', value: was?.currency, options: Object.keys(CURRENCIES).map((c) => [c, c === 'SATS' ? 'sats' : c]) });
   const terms = el('textarea', { maxlength: '800', placeholder: t('sell.termsPh'), dataset: { testid: 'sell-terms' }, value: was?.terms || '' });
+  const cents = was && CURRENCIES[was.currency]?.decimals;
+  const shipCost = input('sell-ship-cost', { inputmode: 'decimal', placeholder: '0', value: was?.shippingCostUnits > 0n && cents !== undefined ? formatUnitsToDecimal(was.shippingCostUnits, cents, cents > 2) : '' });
   let area = null; // kept when they change their mind about shipping
   const extra = slot({ class: 'slot-stack' });
   const delivery = dropdown({ label: t('sell.deliveryLabel'), testid: 'sell-delivery', value: was?.delivery, options: ['pickup', 'shipping', 'digital'].map((m) => [m, t(`sell.${m}`)]), onChange: () => showExtra() });
   const showExtra = () => extra.show(delivery.value, () => {
     const mode = delivery.value;
     area = areaField(app, { value: area ? area.value.label : was?.location || '', geohash: area?.value.geohash, optional: mode !== 'shipping' });
-    return [mode !== 'digital' || was?.location ? area.node : null, mode === 'shipping' || was?.terms ? el('label', {}, t('sell.termsLabel'), terms) : null];
+    return [mode !== 'digital' || was?.location ? area.node : null, mode === 'shipping' ? el('div', { class: 'field' }, el('label', {}, t('sell.shipCost'), ' ', el('span', { class: 'muted' }, t('common.optional')), shipCost), el('p', { class: 'small muted' }, t('sell.shipCostNote'))) : null,
+      mode === 'shipping' || was?.terms ? el('label', {}, t('sell.termsLabel'), terms) : null];
   });
   showExtra();
   const qty = el('input', { type: 'number', inputmode: 'numeric', min: was ? '0' : '1', max: '100000', value: String(was?.quantity ?? 1), dataset: { testid: 'sell-qty' } });
@@ -75,6 +78,7 @@ function listingForm(app, { editing: was = null, onSaved }) {
         title: title.value, price: price.value, currency: currency.value, location: where.label, delivery: delivery.value,
         ...(sameArea ? {} : { geohash: where.geohash || '' }),
         category: category.value, condition: condition.value, quantity: Number(qty.value || 1), description: about.value, terms: terms.value,
+        ...(delivery.value === 'shipping' ? { shippingCost: shipCost.value.trim() || '0' } : {}),
         accepts: coins.filter((c) => c.box.checked).map((c) => c.id), ...(await photo.media()),
       };
       if (!sameArea) rememberArea(app, where).catch(() => {});

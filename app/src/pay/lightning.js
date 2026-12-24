@@ -405,6 +405,7 @@ export async function requestLud16Invoice(lud16, {
     network: decoded.network,
     verifyUrl: data.verify && isSafeHttpUrl(data.verify) ? data.verify : null,
     nostrPubkey: meta.nostrPubkey,
+    metadata: meta.metadata,
   };
 }
 

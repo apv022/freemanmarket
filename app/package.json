@@ -8,9 +8,10 @@
     "build": "node scripts/build.mjs",
     "test:unit": "node --test test/unit/*.test.mjs",
     "test:chaos": "node --test test/e2e/relay-chaos.test.mjs",
+    "test:orders": "node --test test/e2e/orders.test.mjs",
     "test:ln": "node --test test/ln/till.test.mjs",
-    "test": "npm run build && npm run test:unit && npm run test:chaos && npm run test:ln && npm run test:phones",
-    "test:phones": "cd test/phones && node phones.mjs shots && node more.mjs shots && node accounts.mjs shots && node shop.mjs shots"
+    "test": "npm run build && npm run test:unit && npm run test:chaos && npm run test:orders && npm run test:ln && npm run test:phones",
+    "test:phones": "cd test/phones && node phones.mjs shots && node more.mjs shots && node accounts.mjs shots && node shop.mjs shots && node orders.mjs shots"
   },
   "dependencies": {
     "@noble/ciphers": "2.1.1",

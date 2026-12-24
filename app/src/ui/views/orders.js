@@ -1,345 +1,344 @@
-// Orders & NIP-17 Encrypted Private Chat view:
-// Supports full Freeman Market state machine for pickup, shipping, digital goods,
-// post-accept encrypted shipping address + local erase, payment requests, disputes, and buyer notes.
-import { el, clear, showToast, copyText } from '../dom.js';
+// Orders made from an item's page. One screen per order for both people: where it stands in a sentence, the one
+// thing to do next, and the messages. Everything here travels encrypted between the two of them (NIP-17).
+// A sale at the counter never comes through here (inperson.js and checkout.js).
+import { el, clear, slot, showToast, copyText, showPaid, trustedSvg, formatCountdown } from '../dom.js';
 import { t } from '../../i18n/en.js';
-import { priceText } from '../price.js';
-import { ORDER_STATES } from '../../domain/order.js';
+import { priceText, clockTime } from '../price.js';
+import { ORDER_STATES as S } from '../../domain/order.js';
+import { isSafeImageUrl } from '../../domain/rules.js';
+import { encodeListingNaddr } from '../../domain/listing.js';
+import { invoiceQr, renderQrSvg } from '../../core/qr.js';
+import { decodeBolt11 } from '../../core/bolt11.js';
+import { buildBip21Uri } from '../../pay/bitcoin.js';
+import { formatSats, formatUnitsToDecimal } from '../../core/money.js';
 
-export function renderOrdersView(container, app, selectedOrderId = null) {
-  let destroyed = false;
-  const cleanup = () => { destroyed = true; unsub(); };
+const now = () => Math.floor(Date.now() / 1000);
+const PAID_STATES = [S.PAID, S.HANDED_OFF, S.COMPLETED];
+const PAYABLE = [S.ACCEPTED, S.PAYMENT_REQUESTED];
+const when = (sec) => `${new Date(sec * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${clockTime(sec)}`;
 
-  function renderOrderDetail(order) {
-    const isSeller = app.isSellerOf(order);
+/** Where an order stands, in a couple of words, for the person looking at it. */
+export function orderLabel(app, o) {
+  const seller = app.isSellerOf(o);
+  if (!seller && !PAID_STATES.includes(o.state) && app.orderPay[o.id]?.paidAt) return t('orders.is.paid');
+  if (o.state === S.PAID) return t(seller ? 'orders.is.toSend' : 'orders.is.paid');
+  if (PAYABLE.includes(o.state)) return t(seller ? 'orders.is.unpaid' : 'orders.is.toPay');
+  return t({ [S.REQUESTED]: seller ? 'orders.is.answer' : 'orders.is.asked', [S.HANDED_OFF]: 'orders.is.sent', [S.COMPLETED]: 'orders.is.done', [S.CANCELLED]: 'orders.is.off', [S.DISPUTED]: 'orders.is.paused' }[o.state]);
+}
 
-    const card = el('section', { class: 'panel stack', dataset: { testid: 'order-detail' } },
-      el('div', { class: 'row between' },
-        el('div', {},
-          el('h1', {}, order.listingTitle),
-          el('p', { class: 'small muted' }, `${priceText(order.amountStr, order.currency)} · ${t(`sell.${order.delivery}`)}${order.quantity > 1 ? ` · ${order.quantity}` : ''}`)
-        ),
-        el('span', { class: order.state === ORDER_STATES.PAID || order.state === ORDER_STATES.COMPLETED ? 'pill ok' : 'pill', dataset: { testid: 'order-state-pill' } }, order.state)
-      ),
-      el('p', { class: 'note' }, t('orders.nip17Notice')),
-      el('p', { class: 'small muted' }, `${t('common.honestWarning')}`)
-    );
+export function renderOrdersView(container, app, orderId = null) {
+  clear(container);
+  return orderId ? orderPage(container, app, orderId) : orderList(container, app);
+}
 
-    // Shipping address card (visible only after accept, erasable locally!)
-    if (order.shippingAddress) {
-      card.appendChild(el('div', { class: 'note warn stack', dataset: { testid: 'shipping-address-box' } },
-        el('strong', {}, 'Encrypted shipping address (private to this order):'),
-        el('div', {}, order.shippingAddress),
-        el('button', {
-          type: 'button',
-          class: 'small danger',
-          dataset: { testid: 'erase-address-btn' },
-          onClick: async () => {
-            await app.eraseOrderAddressLocally(order.id);
-            showToast(t('orders.addressErased'));
-          },
-        }, t('orders.eraseAddress'))
-      ));
-    } else if (order.addressErased) {
-      card.appendChild(el('p', { class: 'small muted' }, t('orders.addressErased')));
+function orderList(container, app) {
+  const box = slot({ class: 'stack' });
+  container.append(el('h1', {}, t('orders.title')), box);
+  const draw = () => {
+    const list = [...app.orders.values()].filter((o) => !(o.inPerson && o.state === S.REQUESTED)).sort((a, b) => b.updatedAt - a.updatedAt);
+    const bought = Object.entries(app.purchases).filter(([, p]) => p.at);
+    box.show([list.map((o) => [o.id, o.state, orderLabel(app, o), app.isUnread(o)]), bought.map(([h]) => h)], () => [
+      list.some((o) => app.isSellerOf(o)) || app.myListings().length ? el('p', { class: 'small muted' }, t('orders.lookIn')) : null,
+      ...list.map((o) => el('a', { class: 'panel row between card-link', href: `#/order/${o.id}`, dataset: { testid: 'order-row' } },
+        el('div', {}, el('strong', {}, app.isUnread(o) ? el('span', { class: 'dot', role: 'img', 'aria-label': t('orders.new') }) : null, o.listingTitle),
+          el('div', { class: 'small muted' }, `${t(app.isSellerOf(o) ? 'orders.selling' : 'orders.buying')} · ${priceText(o.amountStr, o.currency)} · ${when(o.updatedAt)}`)),
+        el('span', { class: PAID_STATES.includes(o.state) ? 'pill ok' : 'pill' }, orderLabel(app, o)))),
+      bought.length ? el('section', { class: 'panel' }, el('h2', {}, t('orders.bought')),
+        el('ul', { class: 'sales' }, ...bought.slice(0, 30).map(([, p]) => el('li', {},
+          el('span', {}, p.title, el('span', { class: 'small muted' }, ` ${t('buy.from', { seller: p.seller || t('buy.someone') })}`)),
+          el('span', { class: p.rehearsal ? 'pill warn' : 'pill ok' }, p.rehearsal ? t('practice.paid') : p.amount))))) : null,
+      list.length || bought.length ? null : el('div', { class: 'panel' }, el('p', { class: 'muted' }, t('orders.empty'))),
+    ]);
+  };
+  draw();
+  return app.subscribeChange((why) => { if (/^(order|paid:|resume|init|identity|listing)/.test(why)) draw(); });
+}
+
+function orderPage(container, app, orderId) {
+  let gone = false;
+  let qr = false;
+  let paying = false;   // they went to their wallet
+  let asking = 0;       // when we last asked for an invoice
+  let askFailed = '';
+  let editing = false;  // changing the address
+  let checkedAt = 0;
+  let checking = false;
+  const vetted = new Map(); // invoice -> '' if it asks for the right amount, or what's wrong with it
+
+  const head = slot({ class: 'order-head' });
+  const say = slot({ class: 'order-say', role: 'status', 'aria-live': 'polite' });
+  const act = slot({ class: 'stack', dataset: { testid: 'order-actions' } });
+  const place = slot();
+  const chat = slot({ class: 'chat', dataset: { testid: 'order-chat' } });
+  const foot = slot({ class: 'stack' });
+  const box = el('input', { type: 'text', placeholder: t('orders.write'), 'aria-label': t('orders.write'), maxlength: '1000', autocomplete: 'off', dataset: { testid: 'chat-input' } });
+  const page = slot();
+  const talk = el('section', { class: 'panel' }, el('h2', {}, t('orders.messages')), chat,
+    el('form', { class: 'row', onSubmit: job(async () => { const text = box.value.trim(); if (!text) return; box.value = ''; try { await app.sendOrderAction(orderId, 'chat', { text }); } catch (err) { box.value = text; throw err; } }) },
+      box, el('button', { type: 'submit', class: 'primary', dataset: { testid: 'chat-send-btn' } }, t('orders.sendMsg'))),
+    el('p', { class: 'small muted' }, t('orders.nip17Notice')));
+  container.append(el('p', {}, el('a', { href: '#/orders' }, `← ${t('orders.title')}`)), page);
+
+  const get = () => app.orders.get(orderId);
+  const money = (o) => priceText(o.amountStr, o.currency);
+  const them = (o) => (app.isSellerOf(o) ? t('orders.buyer') : app.profiles.get(o.sellerPubkey)?.name || t('buy.someone'));
+  const Them = (o) => { const s = them(o); return s[0].toUpperCase() + s.slice(1); };
+  const send = (action, opts) => app.sendOrderAction(orderId, action, opts);
+  const paidHere = (o) => app.orderPay[o.id]?.paidAt || 0;
+  const mustSay = (o) => o.delivery === 'shipping' && !o.shippingAddress && !o.addressErased; // we still need to know where to
+
+  // ---- the sentence ----
+  function status(o, seller) {
+    const who = { who: Them(o), them: them(o), amount: money(o) };
+    const kind = o.delivery;
+    if (o.state === S.REQUESTED) {
+      const l = app.listings.get(o.listingCoord);
+      if (!seller && l && (l.status === 'sold' || l.quantity < 1)) return [t('orders.say.goneTitle'), t('orders.say.goneBody', who)];
+      return seller ? [t('orders.say.answerTitle'), t('orders.say.answerBody', who)] : [t('orders.say.askedTitle'), t('orders.say.askedBody', who)];
     }
-
-    if (order.tracking) {
-      card.appendChild(el('p', { class: 'note' }, `Seller tracking reference (claim): ${order.carrier ? `${order.carrier} — ` : ''}${order.tracking}`));
+    if (o.state === S.CANCELLED) return [t('orders.say.offTitle'), t(o.cancelReason === 'sold_out' ? 'orders.say.offSold' : (o.cancelledBy === 'seller') === seller ? 'orders.say.offYou' : 'orders.say.offThem', who)];
+    if (o.state === S.DISPUTED) return [t('orders.say.pausedTitle'), t('orders.say.pausedBody')];
+    if (PAYABLE.includes(o.state)) {
+      if (seller) return [t('orders.say.unpaidTitle'), t(kind === 'pickup' ? 'orders.say.unpaidMeet' : 'orders.say.unpaidBody', who)];
+      if (paidHere(o)) return [t('paid.title'), t('orders.say.catchUp', who)];
+      return [t('orders.say.yesTitle', who), t(kind === 'pickup' ? 'orders.say.yesMeet' : mustSay(o) ? 'orders.say.yesWhere' : 'orders.say.yesPay', who)];
     }
-
-    // Role & state-specific controls
-    const actions = el('div', { class: 'stack', dataset: { testid: 'order-actions' } });
-
-    if (order.state === ORDER_STATES.REQUESTED) {
-      if (isSeller) {
-        actions.appendChild(el('button', {
-          type: 'button', class: 'primary big', dataset: { testid: 'accept-order-btn' },
-          onClick: async () => {
-            try { await app.sendOrderAction(order.id, 'accept'); }
-            catch (err) { showToast(err.message, true); }
-          },
-        }, t('orders.accept')));
-      }
-      actions.appendChild(el('button', {
-        type: 'button', class: 'danger',
-        onClick: () => app.sendOrderAction(order.id, 'cancel'),
-      }, t('orders.cancel')));
-    }
-
-    if (order.state === ORDER_STATES.ACCEPTED) {
-      if (!isSeller && order.delivery === 'pickup' && !order.inspected) {
-        actions.appendChild(el('div', { class: 'actions' },
-          el('button', {
-            type: 'button', class: 'primary', dataset: { testid: 'inspect-ok-btn' },
-            onClick: () => app.sendOrderAction(order.id, 'inspect_ok'),
-          }, t('orders.inspectOk')),
-          el('button', {
-            type: 'button', class: 'danger', dataset: { testid: 'decline-inspect-btn' },
-            onClick: () => app.sendOrderAction(order.id, 'decline_inspection'),
-          }, t('orders.declineInspect'))
-        ));
-      }
-      if (!isSeller && order.delivery === 'shipping' && !order.shippingAddress) {
-        const addrIn = el('textarea', { placeholder: 'Name, street, city, postal code (sent end-to-end encrypted only after seller accepted)', maxlength: '400', dataset: { testid: 'shipping-address-input' } });
-        actions.appendChild(el('div', { class: 'stack' },
-          el('label', {}, 'Shipping address', addrIn),
-          el('button', {
-            type: 'button', class: 'primary', dataset: { testid: 'send-address-btn' },
-            onClick: async () => {
-              if (!addrIn.value.trim()) { showToast('Enter a delivery address.', true); return; }
-              await app.sendOrderAction(order.id, 'send_address', { address: addrIn.value });
-              showToast('Encrypted shipping address sent.');
-            },
-          }, t('orders.sendAddress'))
-        ));
-      }
-      if (isSeller) {
-        const readyToQuote = (order.delivery === 'pickup' && (order.inspected || order.inPerson))
-          || (order.delivery === 'shipping' && Boolean(order.shippingAddress))
-          || order.delivery === 'digital';
-        if (readyToQuote) {
-          actions.appendChild(el('button', {
-            type: 'button', class: 'primary big', dataset: { testid: 'request-payment-btn' },
-            onClick: async () => {
-              try {
-                const listing = app.listings.get(order.listingCoord);
-                if (!listing) throw new Error('That item is no longer on this phone.');
-                await app.createSellerInvoiceForOrder(order, { ...(await app.resolveAmounts(listing, order.quantity)), media: listing.accepts });
-                showToast('Fresh payment request sent privately.');
-              } catch (err) {
-                showToast(err?.message || 'Could not create payment request', true);
-              }
-            },
-          }, t('orders.requestPayment')));
-        } else {
-          actions.appendChild(el('p', { class: 'small muted' },
-            order.delivery === 'shipping'
-              ? 'Waiting for buyer to send encrypted shipping address.'
-              : 'Waiting for buyer to confirm inspection before requesting payment.'));
-        }
-      }
-      actions.appendChild(el('div', { class: 'actions' },
-        el('button', { type: 'button', class: 'danger', onClick: () => app.sendOrderAction(order.id, 'cancel') }, t('orders.cancel')),
-        el('button', { type: 'button', onClick: () => app.sendOrderAction(order.id, 'dispute', { text: 'Paused for review' }) }, t('orders.dispute'))
-      ));
-    }
-
-    if (order.state === ORDER_STATES.PAYMENT_REQUESTED && order.paymentRequest) {
-      const req = order.paymentRequest;
-      const payList = el('div', { class: 'stack' });
-      for (const p of req.payments) {
-        const uri = p.medium === 'lightning' ? `lightning:${p.value}`
-          : p.medium === 'bitcoin' ? `bitcoin:${p.value}`
-          : `monero:${p.value}`;
-        payList.appendChild(el('div', { class: 'note stack' },
-          el('strong', {}, `${p.medium.toUpperCase()} payment destination`),
-          el('div', { class: 'mono small' }, p.value),
-          el('div', { class: 'actions' },
-            !isSeller ? el('a', { class: 'btn primary small', href: uri }, t('buy.pay', { amount: '' }).trim()) : null,
-            el('button', { type: 'button', class: 'small', onClick: () => copyText(p.value) }, t('common.copy'))
-          )
-        ));
-      }
-      actions.appendChild(payList);
-
-      if (!isSeller) {
-        actions.appendChild(el('button', {
-          type: 'button', dataset: { testid: 'buyer-sent-btn' },
-          onClick: () => app.sendOrderAction(order.id, 'buyer_sent', { text: 'Payment sent from my wallet.' }),
-        }, order.buyerClaimedPaid ? 'Buyer reported sending (waiting for seller wallet)' : 'I sent it'));
-      } else {
-        if (order.buyerClaimedPaid) {
-          actions.appendChild(el('p', { class: 'note warn' }, 'Buyer reports sending—this is a claim only. Verify in your wallet before handing over.'));
-        }
-        actions.appendChild(el('div', { class: 'actions' },
-          el('button', {
-            type: 'button', class: 'primary', dataset: { testid: 'check-wallet-btn' },
-            onClick: async () => {
-              const res = await app.recheckOrderPayment(order.id);
-              showToast(res ? `Wallet status: ${res.status}` : 'Checked wallet.');
-            },
-          }, 'Recheck wallet'),
-          el('button', {
-            type: 'button', dataset: { testid: 'seller-manual-paid-btn' },
-            onClick: () => app.markOrderPaidManually(order.id),
-          }, t('orders.manualPaid'))
-        ));
-      }
-      actions.appendChild(el('button', {
-        type: 'button', class: 'small',
-        onClick: () => app.sendOrderAction(order.id, 'dispute', { text: 'Paused during payment' }),
-      }, t('orders.dispute')));
-    }
-
-    if (order.state === ORDER_STATES.PAID) {
-      if (isSeller) {
-        const trackIn = el('input', { type: 'text', placeholder: 'Tracking number (required for shipping)', maxlength: '160', dataset: { testid: 'tracking-input' } });
-        actions.appendChild(el('div', { class: 'stack' },
-          order.delivery === 'shipping' ? el('label', {}, 'Tracking reference', trackIn) : null,
-          el('button', {
-            type: 'button', class: 'primary big', dataset: { testid: 'handoff-btn' },
-            onClick: async () => {
-              try {
-                await app.sendOrderAction(order.id, 'handoff', { tracking: trackIn.value });
-                showToast('Marked handed over / shipped.');
-              } catch (err) {
-                showToast(err?.message || 'Add tracking reference for shipped orders.', true);
-              }
-            },
-          }, t('orders.markHandoff'))
-        ));
-      } else {
-        actions.appendChild(el('p', { class: 'note ok' }, 'Paid! Waiting for seller to hand over or ship.'));
-      }
-      actions.appendChild(el('button', {
-        type: 'button', class: 'small',
-        onClick: () => app.sendOrderAction(order.id, 'dispute', { text: 'Paused after payment' }),
-      }, t('orders.dispute')));
-    }
-
-    if (order.state === ORDER_STATES.HANDED_OFF) {
-      if (!isSeller) {
-        actions.appendChild(el('div', { class: 'actions' },
-          el('button', {
-            type: 'button', class: 'primary big', dataset: { testid: 'confirm-received-btn' },
-            onClick: () => app.sendOrderAction(order.id, 'confirm_received'),
-          }, t('orders.confirmReceived')),
-          el('button', {
-            type: 'button', class: 'danger',
-            onClick: () => app.sendOrderAction(order.id, 'dispute', { text: 'Issue with delivery' }),
-          }, t('orders.dispute'))
-        ));
-      } else {
-        actions.appendChild(el('p', { class: 'note' }, 'Waiting for buyer to confirm receipt.'));
-      }
-    }
-
-    if (order.state === ORDER_STATES.DISPUTED) {
-      actions.appendChild(el('p', { class: 'note warn' },
-        'Order paused. Both buyer and seller must agree to resume or cancel. Freeman cannot move or refund coins.'));
-      const dRow = el('div', { class: 'actions' });
-      if (!isSeller && order.beforeDispute === ORDER_STATES.HANDED_OFF && !order.returnClaimed) {
-        dRow.appendChild(el('button', { type: 'button', onClick: () => app.sendOrderAction(order.id, 'report_return') }, t('orders.reportReturn')));
-      }
-      if (isSeller && order.returnClaimed && !order.returnAcked) {
-        dRow.appendChild(el('button', { type: 'button', onClick: () => app.sendOrderAction(order.id, 'ack_return') }, t('orders.ackReturn')));
-      }
-      if (isSeller && order.paidVerified && !order.refundClaimed) {
-        dRow.appendChild(el('button', { type: 'button', onClick: () => app.sendOrderAction(order.id, 'report_refund') }, t('orders.reportRefund')));
-      }
-      if (!isSeller && order.refundClaimed && !order.refundAcked) {
-        dRow.appendChild(el('button', { type: 'button', onClick: () => app.sendOrderAction(order.id, 'ack_refund') }, t('orders.ackRefund')));
-      }
-      dRow.append(
-        el('button', { type: 'button', onClick: () => app.sendOrderAction(order.id, 'propose_resume') }, t('orders.proposeResume')),
-        el('button', { type: 'button', class: 'danger', onClick: () => app.sendOrderAction(order.id, 'propose_cancel') }, t('orders.proposeCancel'))
-      );
-      actions.appendChild(dRow);
-    }
-
-    if (order.state === ORDER_STATES.COMPLETED && !isSeller && !order.reviewed) {
-      const noteIn = el('textarea', { placeholder: 'Share a factual note about this sale (signed with your key)…', maxlength: '500', dataset: { testid: 'buyer-note-input' } });
-      actions.appendChild(el('div', { class: 'stack' },
-        el('label', {}, t('orders.leaveNote'), noteIn),
-        el('button', {
-          type: 'button', class: 'primary', dataset: { testid: 'submit-note-btn' },
-          onClick: async () => {
-            try {
-              await app.submitBuyerNote(order, { positive: true, note: noteIn.value });
-              showToast('Signed buyer note published.');
-            } catch (err) { showToast(err.message, true); }
-          },
-        }, t('orders.leaveNote'))
-      ));
-    }
-
-    card.appendChild(actions);
-
-    // Encrypted Chat transcript
-    const chatBox = el('div', { class: 'chat', dataset: { testid: 'order-chat' } });
-    for (const msg of order.chat) {
-      const mine = (isSeller && msg.from === 'seller') || (!isSeller && msg.from === 'buyer');
-      chatBox.appendChild(el('div', { class: mine ? 'bubble mine' : 'bubble' }, msg.text));
-    }
-    card.appendChild(el('h2', {}, 'Encrypted chat'));
-    card.appendChild(chatBox);
-
-    if (order.state !== ORDER_STATES.CANCELLED && order.state !== ORDER_STATES.COMPLETED) {
-      const msgIn = el('input', { type: 'text', placeholder: 'Write an encrypted message…', maxlength: '1000', dataset: { testid: 'chat-input' } });
-      card.appendChild(el('form', {
-        class: 'row',
-        onSubmit: async (e) => {
-          e.preventDefault();
-          if (!msgIn.value.trim()) return;
-          try {
-            await app.sendOrderAction(order.id, 'chat', { text: msgIn.value });
-            msgIn.value = '';
-          } catch (err) { showToast(err.message, true); }
-        },
-      }, msgIn, el('button', { type: 'submit', class: 'primary', dataset: { testid: 'chat-send-btn' } }, t('orders.sendMsg'))));
-    }
-
-    return card;
+    if (o.state === S.PAID) return [t(o.paidManual ? 'paid.manual' : 'paid.title'), t(`orders.say.${seller ? 'send' : 'paid'}.${kind}`, who)];
+    if (o.state === S.HANDED_OFF) return [t(kind === 'shipping' ? 'orders.say.sentTitle' : 'orders.say.givenTitle'), t(seller ? 'orders.say.sentSeller' : 'orders.say.sentBuyer', who)];
+    return [t('orders.say.doneTitle'), t(seller ? 'orders.say.doneSeller' : 'orders.say.doneBuyer', who)];
   }
 
-  function render() {
-    if (destroyed) return;
-    // A message arriving must not wipe what someone is typing.
-    const typing = document.activeElement;
-    const kept = container.contains(typing) && typing.dataset?.testid && 'value' in typing ? [typing.dataset.testid, typing.value] : null;
+  function steps(o) {
+    const at = { [S.REQUESTED]: 1, [S.ACCEPTED]: 2, [S.PAYMENT_REQUESTED]: 2, [S.PAID]: 3, [S.HANDED_OFF]: 4, [S.COMPLETED]: 5 }[o.state] || 0;
+    const done = paidHere(o) && at === 2 ? 3 : at;
+    const names = ['asked', 'yes', 'paid', o.delivery === 'shipping' ? 'sent' : 'given', 'got'];
+    return at ? el('ol', { class: 'steps' }, ...names.map((n, i) => el('li', { class: i < done ? 'done' : '', 'aria-current': i === done ? 'step' : null }, t(`orders.step.${n}`)))) : null;
+  }
+
+  // ---- the buyer pays ----
+  function vet(o, invoice) {
+    if (vetted.has(invoice)) return vetted.get(invoice);
+    let inv;
+    try { inv = decodeBolt11(invoice); } catch { vetted.set(invoice, t('item.badInvoice')); return vetted.get(invoice); }
+    vetted.set(invoice, null);
+    app.orderSats(o).then((want) => {
+      const off = inv.amountSats > want ? inv.amountSats - want : want - inv.amountSats;
+      const fine = o.currency === 'SATS' ? off === 0n : off * 20n <= want; // a price in dollars moves a little between two phones
+      vetted.set(invoice, fine ? '' : t('item.wrongAmount', { got: formatSats(inv.amountSats), want: money(o) }));
+    }, () => vetted.set(invoice, o.currency === 'SATS' ? t('item.badInvoice') : '')).finally(draw);
+    return null;
+  }
+  async function getInvoice() {
+    if (now() - asking < 20) return;
+    asking = now();
+    askFailed = '';
     draw();
-    const box = kept && container.querySelector(`[data-testid="${kept[0]}"]`);
-    if (box) { box.value = kept[1]; box.focus({ preventScroll: true }); }
+    try { await app.freshInvoice(get()); } catch (err) { askFailed = err.message; } finally { draw(); }
+  }
+  function goPay() { paying = true; checkedAt = 0; setTimeout(draw, 50); }
+
+  function payment(o) {
+    const live = app.liveInvoice(o);
+    if (!live) {
+      const waiting = asking && !askFailed && now() - asking < 25;
+      if (!waiting && o.delivery !== 'pickup' && !asking) setTimeout(getInvoice);
+      return [
+        waiting ? el('p', { class: 'live' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t('orders.getting'))
+          : el('button', { type: 'button', class: 'primary big', dataset: { testid: 'get-invoice-btn' }, onClick: getInvoice }, t(o.delivery === 'pickup' ? 'orders.payNow' : 'orders.newInvoice', { amount: money(o) })),
+        !waiting && asking ? el('p', { class: 'note' }, askFailed || t('orders.asleep', { who: Them(o) })) : null,
+        o.delivery === 'pickup' && !asking ? el('p', { class: 'small muted' }, t('orders.payWhenHere')) : null,
+        others(o),
+      ];
+    }
+    if (live.invoice.startsWith('rehearsal-')) return el('p', { class: 'note warn' }, t('practice.bar'));
+    const bad = vet(o, live.invoice);
+    if (bad === null) return el('p', { class: 'live' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t('common.loading'));
+    if (bad) return el('p', { class: 'note warn', dataset: { testid: 'invoice-warning' } }, bad);
+    const sats = formatSats(decodeBolt11(live.invoice).amountSats);
+    return [
+      el('a', { class: 'btn primary big pay', href: `lightning:${live.invoice}`, dataset: { testid: 'order-pay' }, onClick: goPay }, t('buy.pay', { amount: sats })),
+      el('div', { class: 'pair' },
+        el('button', { type: 'button', dataset: { testid: 'copy-invoice-btn' }, onClick: async () => { await copyText(live.invoice); goPay(); } }, t('buy.copy')),
+        el('button', { type: 'button', 'aria-expanded': String(qr), onClick: () => { qr = !qr; draw(); } }, t(qr ? 'buy.hideQr' : 'buy.qr'))),
+      qr ? el('div', { class: 'qr-box' }, trustedSvg(invoiceQr(live.invoice, t('buy.pay', { amount: sats })))) : null,
+      el('p', { class: paying ? 'live' : 'small muted' }, paying ? el('span', { class: 'pulse', 'aria-hidden': 'true' }) : null, paying ? t('buy.waiting') : live.verifyUrl ? t('buy.watching') : t('buy.noConfirm', { seller: Them(o) })),
+      live.expiresAt - now() < 180 ? el('p', { class: 'small muted' }, t('buy.soon', { time: formatCountdown(live.expiresAt) })) : null,
+      el('details', { class: 'help' }, el('summary', {}, t('buy.nothing')), el('p', {}, t('buy.nothingBody')), el('p', {}, t('buy.noWallet', { seller: them(o) }))),
+      el('p', { class: 'small muted' }, t('buy.direct', { seller: them(o) })),
+      others(o),
+    ];
+  }
+
+  /** Bitcoin and Monero addresses, if the seller takes them. Those confirm slowly, so they stay folded away. */
+  function others(o) {
+    const req = o.paymentRequest;
+    const slow = (req?.payments || []).filter((p) => p.medium === 'bitcoin' || p.medium === 'monero');
+    if (!slow.length || req.expiresAt < now()) return null;
+    return el('details', { class: 'disclosure' }, el('summary', {}, t('orders.otherCoins')), ...slow.map((p) => {
+      const btc = p.medium === 'bitcoin';
+      const part = BigInt(p.extra || 0);
+      const amount = btc ? formatSats(req.amountSats || 0) : `${formatUnitsToDecimal(part, 12, true)} XMR`;
+      const uri = btc ? buildBip21Uri({ address: p.value, amountSats: part > 0n ? part : null, label: o.listingTitle }) : `monero:${p.value}${part > 0n ? `?tx_amount=${formatUnitsToDecimal(part, 12, true)}` : ''}`;
+      return el('div', { class: 'stack account-part' }, el('strong', {}, `${btc ? 'Bitcoin' : 'Monero'}, ${amount}`), el('code', { class: 'mono small' }, p.value),
+        el('div', { class: 'pair' }, el('a', { class: 'btn', href: uri }, t('buy.pay', { amount: btc ? 'Bitcoin' : 'Monero' })), el('button', { type: 'button', onClick: () => copyText(p.value) }, t('item.copyAddress'))),
+        el('div', { class: 'qr-box' }, trustedSvg(renderQrSvg(uri))));
+    }), el('button', { type: 'button', dataset: { testid: 'buyer-sent-btn' }, onClick: job(() => send('buyer_sent')) }, t(o.buyerClaimedPaid ? 'orders.told' : 'orders.sentIt')),
+    el('p', { class: 'small muted' }, t('item.slowCoin')));
+  }
+
+  function whereTo(o) {
+    const text = el('textarea', { placeholder: t('orders.addressPh'), autocomplete: 'shipping street-address', maxlength: '400', dataset: { testid: 'shipping-address-input' } });
+    if (editing && o.shippingAddress) text.value = o.shippingAddress;
+    return el('form', { class: 'stack', onSubmit: job(async () => {
+      if (!text.value.trim()) throw new Error(t('orders.addressEmpty'));
+      await send('send_address', { address: text.value });
+      editing = false;
+      draw();
+    }) }, el('label', {}, t('orders.addressLabel'), text), el('p', { class: 'small muted' }, t('orders.addressNote', { who: Them(o) })),
+    el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'send-address-btn' } }, t('orders.sendAddress')));
+  }
+
+  // ---- the one thing to do next ----
+  function todo(o, seller) {
+    if (o.state === S.REQUESTED) {
+      if (!seller) return cancel(o, 'orders.never');
+      const short = !app.hasStock(o);
+      return [
+        short ? el('p', { class: 'note warn', dataset: { testid: 'no-stock' } }, t('orders.noStock')) : null,
+        !app.rehearsalMode && !app.canGetPaid() ? el('p', { class: 'note warn' }, t('orders.noWallet'), ' ', el('a', { href: '#/wallets' }, t('nav.wallets'))) : null,
+        el('button', { type: 'button', class: 'primary big', disabled: short, dataset: { testid: 'accept-order-btn' }, onClick: job(() => app.acceptOrder(orderId)) }, t('orders.accept')),
+        el('button', { type: 'button', dataset: { testid: 'decline-btn' }, onClick: job(() => send('cancel', { reason: short ? 'sold_out' : '' })) }, t(short ? 'orders.saySold' : 'orders.decline')),
+      ];
+    }
+    if (PAYABLE.includes(o.state)) {
+      if (!seller) {
+        if (paidHere(o)) return null;
+        return [mustSay(o) || editing ? whereTo(o) : payment(o), cancel(o, 'orders.cancel')];
+      }
+      return [
+        o.buyerReceipt?.proof ? el('p', { class: 'note', dataset: { testid: 'buyer-says-paid' } }, t('orders.claims')) : o.buyerClaimedPaid ? el('p', { class: 'note' }, t('orders.saysSent')) : null,
+        el('button', { type: 'button', class: 'big', dataset: { testid: 'seller-manual-paid-btn' }, onClick: job(() => app.markOrderPaidManually(orderId)) }, t('orders.manualPaid')),
+        cancel(o, 'orders.cancel'),
+      ];
+    }
+    if (o.state === S.PAID && seller) {
+      const track = el('input', { type: 'text', maxlength: '160', autocomplete: 'off', dataset: { testid: 'tracking-input' } });
+      return [
+        mustSay(o) ? el('p', { class: 'note' }, t('orders.noAddressYet')) : null,
+        o.delivery === 'shipping' ? el('label', {}, t('orders.tracking'), ' ', el('span', { class: 'muted' }, t('common.optional')), track) : null,
+        el('button', { type: 'button', class: 'primary big', dataset: { testid: 'handoff-btn' }, onClick: job(() => send('handoff', { tracking: track.value.trim() })) }, t(`orders.gave.${o.delivery}`)),
+      ];
+    }
+    if (o.state === S.PAID && !seller && mustSay(o)) return whereTo(o);
+    if ((o.state === S.HANDED_OFF || (o.state === S.PAID && o.delivery !== 'shipping')) && !seller) {
+      return el('button', { type: 'button', class: 'primary big', disabled: o.state === S.PAID && !o.inPerson, dataset: { testid: 'confirm-received-btn' }, onClick: job(() => send('confirm_received')) }, t('orders.confirmReceived'));
+    }
+    if (o.state === S.COMPLETED && !seller && !o.reviewed) {
+      const good = el('textarea', { placeholder: t('orders.notePh'), maxlength: '500', dataset: { testid: 'buyer-note-input' } });
+      return el('details', { class: 'disclosure' }, el('summary', { dataset: { testid: 'note-fold' } }, t('orders.leaveNote')), el('label', {}, t('orders.noteLabel'), good), el('p', { class: 'small muted' }, t('orders.notePublic')),
+        el('button', { type: 'button', class: 'primary', dataset: { testid: 'submit-note-btn' }, onClick: job(async () => { await app.submitBuyerNote(o, { positive: true, note: good.value }); showToast(t('orders.noteSent')); }) }, t('orders.noteSend')));
+    }
+    if (o.state === S.DISPUTED) return el('div', { class: 'pair' }, el('button', { type: 'button', onClick: job(() => send('propose_resume')) }, t('orders.proposeResume')), el('button', { type: 'button', onClick: job(() => send('propose_cancel')) }, t('orders.proposeCancel')));
+    return null;
+  }
+
+  let sure = false;
+  function cancel(o, words) {
+    if (!sure) return el('button', { type: 'button', class: 'link', dataset: { testid: 'cancel-order' }, onClick: () => { sure = true; draw(); } }, t(words));
+    return el('div', { class: 'note stack' }, el('p', {}, t(paying ? 'orders.cancelPaying' : 'orders.cancelSure')),
+      el('div', { class: 'pair' }, el('button', { type: 'button', class: 'danger', dataset: { testid: 'cancel-yes' }, onClick: job(async () => { await send('cancel'); sure = false; }) }, t('orders.cancelYes')), el('button', { type: 'button', onClick: () => { sure = false; draw(); } }, t('orders.cancelNo'))));
   }
 
   function draw() {
-    clear(container);
-
-    if (selectedOrderId) {
-      const order = app.orders.get(selectedOrderId);
-      container.appendChild(el('p', {}, el('a', { href: '#/orders' }, `← ${t('orders.title')}`)));
-      if (!order) {
-        container.appendChild(el('div', { class: 'panel' }, el('p', {}, 'Order not found on this device.')));
-        return;
-      }
-      container.appendChild(renderOrderDetail(order));
+    if (gone) return;
+    const o = get();
+    if (!o) {
+      page.show('none', () => el('div', { class: 'panel stack' }, el('p', { class: 'live', style: null }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t('orders.looking')), el('p', { class: 'small muted' }, t('orders.notHere'))));
       return;
     }
-
-    container.appendChild(el('h1', {}, t('orders.title')));
-    const list = [...app.orders.values()].sort((a, b) => b.updatedAt - a.updatedAt);
-    const bought = Object.entries(app.purchases).filter(([, p]) => p.at);
-    if (bought.length) {
-      container.appendChild(el('section', { class: 'panel' }, el('h2', {}, t('orders.bought')),
-        el('ul', { class: 'sales' }, ...bought.slice(0, 30).map(([, p]) => el('li', {},
-          el('span', {}, p.title, el('span', { class: 'small muted' }, ` ${t('buy.from', { seller: p.seller || t('buy.someone') })}`)),
-          el('span', { class: p.rehearsal ? 'pill warn' : 'pill ok' }, p.rehearsal ? t('practice.paid') : p.amount))))));
-    }
-    if (!list.length && bought.length) return;
-    if (!list.length) {
-      container.appendChild(el('div', { class: 'panel' }, el('p', { class: 'muted' }, t('orders.empty'))));
-      return;
-    }
-
-    const wrap = el('div', { class: 'stack' });
-    for (const o of list) {
-      wrap.appendChild(el('a', { class: 'panel row between card-link', href: `#/order/${o.id}` },
-        el('div', {},
-          el('strong', {}, o.listingTitle),
-          el('div', { class: 'small muted' }, `${priceText(o.amountStr, o.currency)} · ${t(`sell.${o.delivery}`)}`)
-        ),
-        el('span', { class: o.state === ORDER_STATES.PAID || o.state === ORDER_STATES.COMPLETED ? 'pill ok' : 'pill' }, o.state)
-      ));
-    }
-    container.appendChild(wrap);
+    const seller = app.isSellerOf(o);
+    page.show('order', () => el('div', { class: 'stack', dataset: { testid: 'order-detail' } }, el('section', { class: 'panel stack' }, head, say, place, act), talk, foot));
+    const l = app.listings.get(o.listingCoord);
+    const pic = l?.images.find((i) => isSafeImageUrl(i.url))?.url || '';
+    head.show([o.listingTitle, money(o), o.shippingStr, pic, seller, Boolean(l), them(o)], () => [
+      pic ? el('img', { class: 'sale-photo real', src: pic, alt: '', referrerpolicy: 'no-referrer' }) : null,
+      el('div', {}, el('h1', {}, l ? el('a', { href: `#item/${encodeListingNaddr(l, app.settings.relays)}` }, o.listingTitle) : o.listingTitle),
+        el('p', { class: 'muted' }, [money(o), o.shippingStr ? t('orders.withShipping', { amount: priceText(o.shippingStr, o.currency) }) : '', seller ? '' : t('buy.from', { seller: them(o) })].filter(Boolean).join(' · ')))]);
+    const [title, body] = status(o, seller);
+    say.show([o.state, title, body, paidHere(o), o.tracking], () => [steps(o),
+      el('h2', { dataset: { testid: 'order-state-pill', state: o.state } }, title), el('p', {}, body),
+      o.tracking ? el('p', { class: 'note', dataset: { testid: 'tracking' } }, `${t('orders.trackingIs')} ${o.tracking}`) : null]);
+    place.show([o.shippingAddress, o.addressErased, seller, editing, o.state], () => {
+      if (!o.shippingAddress) return o.addressErased ? el('p', { class: 'small muted' }, t('orders.addressErased')) : null;
+      const canChange = !seller && !editing && [S.ACCEPTED, S.PAYMENT_REQUESTED, S.PAID].includes(o.state);
+      return el('div', { class: 'note stack', dataset: { testid: 'shipping-address-box' } }, el('strong', {}, t(seller ? 'orders.sendTo' : 'orders.goesTo')), el('div', { class: 'keep-lines' }, o.shippingAddress),
+        el('div', { class: 'actions' }, seller ? el('button', { type: 'button', class: 'small', onClick: () => copyText(o.shippingAddress) }, t('common.copy')) : null,
+          seller && [S.HANDED_OFF, S.COMPLETED].includes(o.state) ? el('button', { type: 'button', class: 'small', dataset: { testid: 'erase-address-btn' }, onClick: job(async () => { await app.eraseOrderAddressLocally(orderId); showToast(t('orders.addressErased')); }) }, t('orders.eraseAddress')) : null,
+          canChange ? el('button', { type: 'button', class: 'small', onClick: () => { editing = true; draw(); } }, t('orders.changeAddress')) : null));
+    });
+    const live = app.liveInvoice(o);
+    const waiting = asking && now() - asking < 25;
+    act.show([o.state, seller, Boolean(o.shippingAddress), o.addressErased, editing, sure, qr, paying, paidHere(o), live?.invoice, live && vetted.get(live.invoice), waiting, asking, askFailed, o.buyerClaimedPaid, o.reviewed, seller && o.state === S.REQUESTED && [app.hasStock(o), app.canGetPaid()], live && live.expiresAt - now() < 180 ? live.expiresAt - now() : 0, o.paymentRequest?.eventId], () => todo(o, seller));
+    const chatKey = o.chat.map((m) => m.id);
+    const fresh = chat.childElementCount !== chatKey.length;
+    chat.show([chatKey, seller], () => (o.chat.length ? o.chat.map((m) => el('div', { class: (m.from === 'seller') === seller ? 'bubble mine' : 'bubble' }, el('span', { class: 'sr-only' }, `${(m.from === 'seller') === seller ? t('orders.you') : Them(o)}: `), m.text)) : el('p', { class: 'small muted' }, t('orders.noMessages'))));
+    if (fresh) chat.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
+    const link = !seller && ![S.CANCELLED].includes(o.state) && app.orderLink(o);
+    foot.show([Boolean(link), seller, PAID_STATES.includes(o.state)], () => [
+      link ? el('section', { class: 'panel stack' }, el('h2', {}, t('orders.keepTitle')), el('p', { class: 'small muted' }, t('orders.keepBody')),
+        el('button', { type: 'button', dataset: { testid: 'keep-order' }, onClick: job(async () => {
+          if (navigator.share) { try { await navigator.share({ title: `${o.listingTitle}, Freeman Market`, url: link }); return; } catch (err) { if (err?.name === 'AbortError') return; } }
+          await copyText(link);
+        }) }, t('orders.keepGo'))) : null,
+      el('details', { class: 'disclosure', dataset: { testid: 'trouble' } }, el('summary', {}, t('orders.trouble')), ...(seller ? ['orders.troubleSeller1', 'orders.troubleSeller2'] : ['orders.trouble1', 'orders.trouble2', 'orders.trouble3']).map((k) => el('p', {}, t(k, { who: them(o) })))),
+    ]);
+    if (document.visibilityState === 'visible') app.markOrderSeen(orderId);
+    celebrate(o, seller);
   }
 
-  const unsub = app.subscribeChange((reason) => {
-    if (destroyed) return;
-    if (reason.startsWith('order:') || reason.startsWith('paid:') || reason === 'resume') render();
-  });
+  let was = null;
+  function celebrate(o, seller) {
+    const paid = PAID_STATES.includes(o.state) || Boolean(paidHere(o));
+    if (was === false && paid && !seller) {
+      showPaid({ amount: money(o), title: o.listingTitle, manual: o.paidManual && !paidHere(o), sound: app.soundEnabled, note: t(`orders.say.paid.${o.delivery}`, { who: Them(o) }), actions: [{ label: t('paid.done'), testid: 'paid-done' }] });
+    }
+    was = paid;
+  }
 
-  render();
-  return cleanup;
+  async function beat() {
+    draw();
+    const o = get();
+    if (!o || checking || app.isSellerOf(o) || !PAYABLE.concat(S.CANCELLED).includes(o.state) || document.visibilityState === 'hidden') return;
+    if (paidHere(o) || Date.now() - checkedAt < (paying ? 1500 : 4000)) return;
+    checking = true;
+    try { await app.checkOrderPaid(o); } finally { checking = false; checkedAt = Date.now(); }
+  }
+
+  const unsub = app.subscribeChange((why) => { if (why === `order:${orderId}` || /^(paid:|listing|profile|wallets|resume|identity)/.test(why)) draw(); });
+  const timer = setInterval(beat, 1000);
+  draw();
+  app.fetchSellerFacts && get() && !app.profiles.has(get().sellerPubkey) && app.fetchSellerFacts(get().sellerPubkey, app.settings.relays).catch(() => {});
+  if (get() && !app.listings.has(get().listingCoord)) {
+    const [kind, pubkey, ...d] = get().listingCoord.split(':');
+    app.fetchListingByCoord({ kind: Number(kind), pubkey, d: d.join(':'), facts: false }).catch(() => {});
+  }
+  return () => { gone = true; clearInterval(timer); unsub(); };
+
+  function job(fn) {
+    return async (e) => {
+      e.preventDefault?.();
+      const btn = e.currentTarget?.tagName === 'FORM' ? e.currentTarget.querySelector('[type=submit]') : e.currentTarget;
+      if (btn?.disabled) return;
+      if (btn) btn.disabled = true;
+      try { await fn(); } catch (err) { showToast(err?.message || t('common.failed'), true); } finally { if (btn) btn.disabled = false; }
+    };
+  }
+}
+
+/** Opening a private order link: put its key in place, then show the order as the relays hand it over. */
+export function renderKeepView(container, app, code) {
+  clear(container);
+  container.append(el('p', { class: 'muted' }, t('orders.looking')));
+  app.openOrderLink(code).then((id) => { location.replace(`#/order/${encodeURIComponent(id)}`); }, () => { clear(container); container.append(el('h1', {}, t('orders.title')), el('p', { class: 'note warn' }, t('orders.badLink'))); });
+  return () => {};
 }

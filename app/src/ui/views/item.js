@@ -8,9 +8,9 @@ import { verifyEvent, npubFromHex } from '../../core/crypto.js';
 import { decodeListingNaddr, decodeSignedListingFallback, parseListingEvent, buildListingShareUrl, buildSignedListingFallbackUrl } from '../../domain/listing.js';
 import { ORDER_STATES } from '../../domain/order.js';
 import { computeSellerTrustFacts } from '../../domain/trust.js';
-import { formatSats, formatCentsToFiat, formatUnitsToDecimal } from '../../core/money.js';
+import { CURRENCIES, formatSats, formatCentsToFiat, formatUnitsToDecimal } from '../../core/money.js';
 import { buildBip21Uri } from '../../pay/bitcoin.js';
-import { listingPrice } from '../price.js';
+import { listingPrice, priceText } from '../price.js';
 import { gallery } from '../photo.js';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -26,6 +26,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
   let fiat = '';
   let gone = false;
   let celebrated = false;
+  let writing = false; // the ask form is open
 
   clear(container);
   const page = slot();
@@ -69,6 +70,13 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     draw();
     if (!app.profiles.has(listing.pubkey)) app.fetchSellerFacts(listing.pubkey, app.settings.relays).catch(() => {});
     if (listing.currency === 'SATS') app.fiatFor(listing.priceUnits).then((f) => { if (f && f.cents > 0n) { fiat = formatCentsToFiat(f.cents, f.currency); draw(); } }).catch(() => {});
+  }
+
+  function askForm(seller) {
+    const text = el('textarea', { maxlength: '1000', dataset: { testid: 'ask-text' } });
+    text.value = t('item.hello');
+    return el('div', { class: 'stack' }, el('label', {}, t('item.writeTo', { seller }), text),
+      el('button', { type: 'button', class: 'primary big', dataset: { testid: 'ask-send' }, onClick: tap(() => start(false, text.value.trim() || t('item.hello'))) }, t('item.send')));
   }
 
   async function start(inPerson, note = '') {
@@ -132,6 +140,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     facts.show([l.title, l.priceRaw, l.currency, seller, l.location, l.description, l.terms, sold, l.quantity, fiat], () => el('div', { class: 'item-facts' },
       el('h1', { dataset: { testid: 'item-title' } }, l.title),
       el('div', { class: 'sale-price', dataset: { testid: 'item-price' } }, listingPrice(l)),
+      l.delivery === 'shipping' && l.shippingCostUnits > 0n && CURRENCIES[l.currency] ? el('p', { class: 'muted', dataset: { testid: 'item-shipping' } }, t('item.plusShipping', { amount: priceText(formatUnitsToDecimal(l.shippingCostUnits, CURRENCIES[l.currency].decimals, CURRENCIES[l.currency].decimals > 2), l.currency) })) : null,
       fiat ? el('p', { class: 'muted' }, t('buy.about', { amount: fiat })) : null,
       el('p', { class: 'muted' }, [t('buy.from', { seller }), l.location, sold ? t('item.soldBadge') : l.quantity > 1 ? t('counter.left', { n: l.quantity }) : ''].filter(Boolean).join(' · ')),
       l.description && l.description !== l.title ? el('p', { class: 'body-text' }, l.description) : null,
@@ -139,7 +148,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
 
     const waitedTooLong = order?.inPerson && order.state === ORDER_STATES.REQUESTED && now() - Math.max(asked, order.createdAt) > 15;
     const tick = order?.paymentRequest && !paid ? formatCountdown(order.paymentRequest.expiresAt).slice(0, -1) : '';
-    buy.show([own, sold, l.status, l.delivery, order?.state, order?.paidManual, waitedTooLong, medium, qr, tick], () => {
+    buy.show([own, sold, l.status, l.delivery, order?.state, order?.paidManual, waitedTooLong, medium, qr, tick, writing, writing && seller], () => {
       if (paid) {
         return [el('div', { class: 'receipt', dataset: { testid: 'receipt' } }, el('strong', {}, t(order.paidManual ? 'paid.manual' : 'paid.title')), el('span', {}, listingPrice(l))),
           el('a', { class: 'btn primary big', href: '#/sell' }, t('paid.sellCta')), el('a', { class: 'btn', href: `#/order/${order.id}` }, t('item.openOrder'))];
@@ -154,10 +163,9 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
       if (sold) return el('p', { class: 'note' }, t('item.soldBody'));
       if (l.status !== 'active') return el('p', { class: 'note' }, t('item.notNow'));
       return [
-        l.delivery === 'pickup'
-          ? [el('button', { type: 'button', class: 'primary big', dataset: { testid: 'ask-seller-btn' }, onClick: tap(() => start(false, t('item.hello'))) }, t('item.askQuestion')),
-            el('button', { type: 'button', class: 'big', dataset: { testid: 'pay-btn' }, onClick: tap(() => start(true)) }, t('item.withSeller', { price: listingPrice(l) }))]
-          : el('button', { type: 'button', class: 'primary big', dataset: { testid: 'pay-btn' }, onClick: tap(() => start(false)) }, t('item.requestItem')),
+        writing ? askForm(seller) : el('button', { type: 'button', class: 'primary big', dataset: { testid: 'ask-seller-btn' }, onClick: () => { writing = true; draw(); buy.querySelector('textarea')?.focus(); } }, t('item.requestItem')),
+        l.delivery === 'pickup' && !writing ? el('button', { type: 'button', class: 'big', dataset: { testid: 'pay-btn' }, onClick: tap(() => start(true)) }, t('item.withSeller', { price: listingPrice(l) })) : null,
+        el('p', { class: 'small muted' }, t('item.how', { seller: seller[0].toUpperCase() + seller.slice(1) })),
         el('div', { class: 'pair' },
           el('button', { type: 'button', onClick: () => app.toggleSaveListing(l.coord) }, t('browse.saveItem')),
           el('button', { type: 'button', onClick: tap(share) }, t('common.share'))),

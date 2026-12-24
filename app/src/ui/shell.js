@@ -133,6 +133,22 @@ export function mountShell() {
       const slot = document.getElementById('foot-id');
       if (slot) slot.textContent = label || '';
     },
+    /** How many orders have something new: beside Orders, on the menu button, in the tab's name and on the app's icon. */
+    setOrderCount(n) {
+      const link = nav.querySelector('[data-route=orders]');
+      link?.querySelector('.count')?.remove();
+      if (n) link?.append(el('span', { class: 'count', dataset: { testid: 'orders-count' } }, String(n), el('span', { class: 'sr-only' }, ` ${t('orders.new')}`)));
+      more.classList.toggle('has-news', n > 0);
+      document.title = document.title.replace(/^\(\d+\) /, '').replace(/^/, n ? `(${n}) ` : '');
+      if (n) navigator.setAppBadge?.(n).catch?.(() => {}); else navigator.clearAppBadge?.().catch?.(() => {});
+    },
+    setNews(message, link = null) {
+      const box = document.getElementById('news-bar');
+      if (!box) return;
+      clear(box);
+      box.classList.toggle('hidden', !message);
+      if (message) box.append(el('span', {}, message), el('a', { class: 'btn small', href: link.href }, link.label), el('button', { type: 'button', class: 'small', onClick: () => box.classList.add('hidden') }, t('common.close')));
+    },
     setNetworkBanner(message, action = null) {
       const box = document.getElementById('net-banner');
       if (!box) return;

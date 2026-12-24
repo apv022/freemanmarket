@@ -37,8 +37,11 @@ import {
   buildReportEventTemplate,
   parsePubkeyListFromEvent,
 } from '../domain/trust.js';
+import { claimHoldsUp } from '../domain/proof.js';
 import {
   ReceiveOnlyNwcClient,
+  requestLud16Invoice,
+  checkLud21Verify,
   probeLightningAddress,
 } from '../pay/lightning.js';
 import { Till } from '../domain/till.js';
@@ -48,9 +51,12 @@ import {
   deriveBip84Address,
   checkBtcAddressViaEsplora,
 } from '../pay/bitcoin.js';
-import { fiatCentsToSats, fiatCentsToPiconero, satsToFiatCents } from '../core/money.js';
+import { decodeBolt11 } from '../core/bolt11.js';
+import { CURRENCIES, formatUnitsToDecimal, parseDecimalToUnits, fiatCentsToSats, fiatCentsToPiconero, satsToFiatCents } from '../core/money.js';
 import { logInfo, logWarn } from '../core/log.js';
 
+const ASK_FRESH_SEC = 30 * 60; // somebody waiting on their order page for an invoice
+const CHECK_CLAIM_MS = 20000;
 const ORDER_FRESH_SEC = 15 * 60; // answer a tap from a few minutes ago, not one a relay replays from yesterday
 
 export class FreemanApp {
@@ -114,6 +120,9 @@ export class FreemanApp {
     this.fxCache = { BTC: null, XMR: null };
     this.inPersonState = { listingCoord: null, qrMode: 'camera' }; // 'camera' | 'wallet'
     this.answering = new Set(); // in-person orders waiting for an invoice
+    this.orderPay = {};         // buyer: the invoices this phone got for its orders, and what became of them
+    this.ordersSeen = {};       // order id -> when it was last looked at
+    this.claims = new Map();    // seller: buyers' receipts being checked
     this.purchases = {};        // what this phone bought at a counter, by payment hash
     this.outbox = [];           // signed events no relay has taken yet
     this.hiddenAt = 0;
@@ -183,6 +192,8 @@ export class FreemanApp {
     this.identity.pool = this.pool;
     await this.identity.load();
     this.takenDown = (await this.store.get('taken_down_v1')) || {};
+    this.orderPay = (await this.store.get('order_pay_v1')) || {};
+    this.ordersSeen = (await this.store.get('orders_seen_v1')) || {};
 
     // Restore cached listings FIRST so seller StockLedger is populated before replaying open orders
     const cachedListings = await this.store.get('cached_listings_v2');
@@ -244,6 +255,7 @@ export class FreemanApp {
     this.restartDmSubscription();
     this.flushOutbox();
     this.watchChainOrders();
+    this.catchUpOrders();
     if (this.identity.identities.length) requestPersistentStorage();
   }
 
@@ -396,6 +408,7 @@ export class FreemanApp {
     this.clearShelf();
     this.pool.reconnectAll({ force: away > 4000 });
     this.flushOutbox();
+    this.catchUpOrders();
     this.notify('resume');
   }
 
@@ -513,13 +526,7 @@ export class FreemanApp {
     // Pick whichever local signer owns pTag (one of your accounts, or a per-seller buyer key)
     let signer = this.identity.signerFor(pTag);
     if (!signer) {
-      for (const [sellerPk, rec] of this.identity.buyerEphemeralBySeller.entries()) {
-        if (rec.pubkey === pTag) {
-          const got = await this.identity.getOrCreateBuyerSignerForSeller(sellerPk);
-          signer = got.signer;
-          break;
-        }
-      }
+      signer = this.identity.buyerSignerFor(pTag);
     }
     if (!signer || !signer.canSign) return;
 
@@ -535,13 +542,191 @@ export class FreemanApp {
       || (rumor.tags || []).find((t) => t[0] === 'subject')?.[1];
     if (!orderId) return;
 
+    const known = this.orderEvents.get(orderId)?.has(rumor.id);
     await this.recordOrderRumor(orderId, rumor);
+    if (known) return;
 
     // Auto-respond in Sell-in-Person mode when a buyer taps Pay on the active listing!
     const order = this.orders.get(orderId);
     if (order && this.isSellerOf(order) && order.inPerson && order.state === ORDER_STATES.REQUESTED) {
       this.answerInPersonOrder(order.id);
     }
+    if (order && this.isSellerOf(order)) this.catchUpOrder(order);
+    if (order && !order.inPerson && rumor.pubkey !== pTag && rumor.created_at > (this.ordersSeen[orderId] || 0)) this.notify(`order-news:${orderId}`);
+  }
+
+  // --- Orders: what the seller's phone does by itself ---
+
+  catchUpOrders() { for (const o of this.orders.values()) if (this.isSellerOf(o)) this.catchUpOrder(o); }
+
+  /** A buyer asking for a fresh invoice, or saying they paid one this phone never made. */
+  catchUpOrder(order) {
+    if (order.invoiceAsk && Date.now() / 1000 - order.invoiceAsk.at < ASK_FRESH_SEC) this.answerInvoiceAsk(order.id);
+    if (order.buyerReceipt?.proof && !order.paidVerified) this.checkBuyerReceipt(order.id);
+  }
+
+  async answerInvoiceAsk(orderId, attempt = 0) {
+    const order = this.orders.get(orderId);
+    const ask = order?.invoiceAsk;
+    if (!ask || (this.answering.has(ask.id) && !attempt) || Date.now() / 1000 - ask.at > ASK_FRESH_SEC) return;
+    this.answering.add(ask.id);
+    try {
+      await this.sendInvoice(order, { answers: ask.id });
+      this.answering.delete(ask.id);
+    } catch (err) {
+      logWarn('order', err?.message || 'invoice failed');
+      if (attempt === 1) this.notify(`problem:${err?.message || 'Could not make an invoice'}`);
+      setTimeout(() => this.answerInvoiceAsk(orderId, attempt + 1), Math.min(20000, 1500 * 2 ** attempt)).unref?.();
+    }
+  }
+
+  /** The seller's price, never the one in the buyer's message. */
+  async sendInvoice(order, extra = {}) {
+    const listing = this.listings.get(order.listingCoord);
+    if (!listing) throw new Error('That item is no longer on this phone.');
+    return this.createSellerInvoiceForOrder(order, { ...(await this.resolveAmounts(listing, order.quantity, order.delivery === 'shipping')), media: listing.accepts, ...extra });
+  }
+
+  /** Say yes. Unless they're meeting, the invoice goes along, so the buyer can pay without waiting for another answer. */
+  async acceptOrder(orderId) {
+    const order = this.orders.get(orderId);
+    if (!order) throw new Error('Order not found');
+    if (!this.hasStock(order)) throw new Error('You don’t have enough of these left.');
+    if (!this.rehearsalMode && !this.canGetPaid()) throw new Error('Connect a wallet first, under Wallets, so they can pay you.');
+    await this.sendOrderAction(orderId, 'accept');
+    if (order.delivery === 'pickup') return;
+    await this.sendInvoice(this.orders.get(orderId)).catch((err) => logWarn('order', `invoice later: ${err?.message}`)); // the buyer can ask for one, or use the address
+  }
+
+  canGetPaid() { return Boolean(this.hasLightning() || this.wallets.btcWatchKey || this.wallets.xmrSubaddresses.length); }
+
+  /** The buyer says they paid. If the wallet's own server backs every part of it, the order is paid. If not, the seller looks. */
+  async checkBuyerReceipt(orderId) {
+    const order = this.orders.get(orderId);
+    const r = order?.buyerReceipt;
+    if (!r?.proof || order.paidVerified) return;
+    const last = this.claims.get(orderId);
+    if (last?.busy || (last && Date.now() - last.at < CHECK_CLAIM_MS)) return;
+    const claim = { busy: true, at: Date.now() };
+    this.claims.set(orderId, claim);
+    try {
+      const inv = decodeBolt11(r.reference);
+      if (this.till.sales.has(inv.paymentHash) || !this.wallets.lud16) return; // the till is already watching its own
+      const listing = this.listings.get(order.listingCoord);
+      const { amountSats } = await this.resolveAmounts(listing, order.quantity, order.delivery === 'shipping');
+      const sats = listing.currency === 'SATS' ? amountSats : (amountSats * 95n) / 100n; // the rate moved between their phone and ours
+      const used = new Set([...this.till.sales.keys(), ...[...this.orders.values()].map((o) => o.paymentHash).filter(Boolean)]);
+      const mine = await requestLud16Invoice(this.wallets.lud16, { amountSats });
+      const res = claimHoldsUp({ invoice: r.reference, preimage: r.proof, verifyUrl: r.verifyUrl }, mine, { sats, since: order.createdAt, used });
+      if (!res.ok) { claim.why = res.why; return; }
+      const says = await checkLud21Verify(r.verifyUrl, { paymentHash: res.hash, invoice: r.reference, requirePreimage: true });
+      if (says.settled) await this.sendPaymentVerified(orderId, { hash: res.hash });
+    } catch (err) { logWarn('order', `receipt: ${err?.message}`); } finally { claim.busy = false; claim.at = Date.now(); }
+  }
+
+  // --- Orders: the buyer's side ---
+
+  /** The invoice to show right now, or null when there is none worth showing. */
+  liveInvoice(order) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const own = this.orderPay[order.id];
+    const req = order.paymentRequest;
+    const sent = req?.payments.find((p) => p.medium === 'lightning');
+    if (sent && req.expiresAt > nowSec + 20) return { invoice: sent.value, verifyUrl: /^https?:/.test(sent.extra) ? sent.extra : '', expiresAt: req.expiresAt };
+    return own?.invoice && own.expiresAt > nowSec + 20 ? own : null;
+  }
+
+  /** What this order should cost in sats, worked out here and not taken from anybody's message. */
+  async orderSats(order) {
+    const info = CURRENCIES[order.currency];
+    const units = parseDecimalToUnits(order.amountStr, info.decimals);
+    return this.resolveSatsAmount({ currency: order.currency, priceUnits: units });
+  }
+
+  /** Straight from the seller's Lightning address if we have it, otherwise ask the seller's phone. */
+  async freshInvoice(order) {
+    if (order.payTo) {
+      try {
+        const inv = await requestLud16Invoice(order.payTo, { amountSats: await this.orderSats(order), comment: `Freeman Market: ${order.listingTitle}` });
+        if (inv.verifyUrl) { // without one, nobody could tell it was paid
+          await this.keepOrderPay(order.id, { invoice: inv.invoice, verifyUrl: inv.verifyUrl, expiresAt: inv.expiresAt, hash: inv.paymentHash });
+          return;
+        }
+      } catch (err) { logWarn('order', `address: ${err?.message}`); }
+    }
+    if (!order.invoiceAsk || Date.now() / 1000 - order.invoiceAsk.at > 60) await this.sendOrderAction(order.id, 'ask_invoice');
+  }
+
+  async keepOrderPay(orderId, patch) {
+    const old = this.orderPay[orderId] || {};
+    // An older invoice may still be on its way from a slow wallet, so it stays on the list.
+    const tried = patch.invoice && old.invoice && old.invoice !== patch.invoice ? [...(old.tried || []), { invoice: old.invoice, verifyUrl: old.verifyUrl }].slice(-5) : old.tried || [];
+    this.orderPay = { ...this.orderPay, [orderId]: { ...old, ...patch, tried } };
+    await this.store.set('order_pay_v1', this.orderPay);
+    this.notify(`order:${orderId}`);
+  }
+
+  /** The buyer's phone asks the wallet server itself, so they know at once. Then it tells the seller's phone. */
+  async checkOrderPaid(order) {
+    const own = this.orderPay[order.id] || {};
+    if (own.paidAt || order.paidVerified) return true;
+    const sent = order.paymentRequest?.payments.find((p) => p.medium === 'lightning');
+    const list = [sent && /^https?:/.test(sent.extra) ? { invoice: sent.value, verifyUrl: sent.extra } : null, own.invoice ? own : null, ...(own.tried || [])].filter(Boolean);
+    for (const x of list) {
+      try {
+        const { paymentHash } = decodeBolt11(x.invoice);
+        const res = await checkLud21Verify(x.verifyUrl, { paymentHash, invoice: x.invoice, requirePreimage: true });
+        if (!res.settled) continue;
+        await this.keepOrderPay(order.id, { paidAt: Math.floor(Date.now() / 1000), paidInvoice: x.invoice });
+        await this.sendOrderAction(order.id, 'buyer_sent', { receipt: { invoice: x.invoice, preimage: res.preimage, verifyUrl: x.verifyUrl } });
+        return true;
+      } catch { /* no signal: asked again shortly */ }
+    }
+    return false;
+  }
+
+  /** Orders with something new from the other person. */
+  unreadOrders() {
+    let n = 0;
+    for (const [id, m] of this.orderEvents) {
+      const o = this.orders.get(id);
+      if (!o || o.inPerson) continue;
+      const me = this.isSellerOf(o) ? o.sellerPubkey : o.buyerPubkey;
+      const seen = this.ordersSeen[id] || 0;
+      if ([...m.values()].some((e) => e.pubkey !== me && e.created_at > seen)) n += 1;
+    }
+    return n;
+  }
+
+  isUnread(order) {
+    const me = this.isSellerOf(order) ? order.sellerPubkey : order.buyerPubkey;
+    return !order.inPerson && [...(this.orderEvents.get(order.id)?.values() || [])].some((e) => e.pubkey !== me && e.created_at > (this.ordersSeen[order.id] || 0));
+  }
+
+  markOrderSeen(orderId) {
+    const last = Math.max(0, ...[...(this.orderEvents.get(orderId)?.values() || [])].map((e) => e.created_at));
+    if (last <= (this.ordersSeen[orderId] || 0)) return;
+    this.ordersSeen = { ...this.ordersSeen, [orderId]: last };
+    this.store.set('orders_seen_v1', this.ordersSeen).catch(() => {});
+    this.notify('orders-seen');
+  }
+
+  /** A private way back to one order, for a buyer with no account: the key made for this seller, inside the link. */
+  orderLink(order) {
+    const rec = this.identity.buyerRecordByPubkey(order.buyerPubkey);
+    if (!rec) return null;
+    const bytes = new TextEncoder().encode(JSON.stringify([1, order.sellerPubkey, rec.skHex, order.id]));
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return `${location.href.split('#')[0].split('?')[0]}#/keep/${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  }
+
+  async openOrderLink(code) {
+    const [v, seller, skHex, orderId] = JSON.parse(atob(code.replace(/-/g, '+').replace(/_/g, '/')));
+    if (v !== 1 || !isHex64(seller) || !isHex64(skHex) || typeof orderId !== 'string') throw new Error('unreadable');
+    await this.identity.keepBuyerKey(seller, skHex);
+    this.restartDmSubscription();
+    return orderId;
   }
 
   async recordOrderRumor(orderId, rumor) {
@@ -587,6 +772,9 @@ export class FreemanApp {
    */
   async sendOrderRumor(orderId, rumorTemplate, signer, recipientPubkey) {
     const myPubkey = await signer.getPublicKey();
+    // Two phones, two clocks. Never dated before what it answers, or it would be sorted ahead of it and refused.
+    const last = Math.max(0, ...[...(this.orderEvents.get(orderId)?.values() || [])].map((e) => e.created_at));
+    if (rumorTemplate.created_at <= last) rumorTemplate = { ...rumorTemplate, created_at: last + 1 };
     const peerRelays = this.dmRelaysByPubkey.get(recipientPubkey) || this.settings.relays;
     const targetRelays = [...new Set([...peerRelays, ...this.settings.relays])];
 
@@ -843,7 +1031,7 @@ export class FreemanApp {
 
   hasLightning() { return Boolean(this.nwcClient || this.wallets.lud16); }
 
-  async createSellerInvoiceForOrder(order, { amountSats, amountPiconero = null, media = ['lightning'] } = {}) {
+  async createSellerInvoiceForOrder(order, { amountSats, amountPiconero = null, media = ['lightning'], answers = '' } = {}) {
     const payments = [];
     let lightningMeta = null;
     const nowSec = Math.floor(Date.now() / 1000);
@@ -886,6 +1074,8 @@ export class FreemanApp {
       amountSats: amountSats ? String(amountSats) : null,
       payments,
       expiresAt: lightningMeta?.expiresAt || expiresAt,
+      payTo: this.payToFor(media),
+      answers,
       note: `Pay for ${order.listingTitle}`,
     });
     await this.sendOrderRumor(order.id, rumor, signer, order.buyerPubkey);
@@ -925,11 +1115,14 @@ export class FreemanApp {
     }
   }
 
+  /** The buyer may fetch invoices straight from this address, once we've said yes to them. */
+  payToFor(media) { return !this.rehearsalMode && !this.nwcClient && (media || ['lightning']).includes('lightning') ? this.wallets.lud16 || '' : ''; }
+
   hasStock(order) { return this.stock.available(order.listingCoord) >= order.quantity; }
 
   /** What to ask for, per coin. A coin without a trustworthy price is left out, never guessed. */
-  async resolveAmounts(item, quantity = 1) {
-    const listing = quantity > 1 ? { ...item, priceUnits: item.priceUnits * BigInt(quantity) } : item;
+  async resolveAmounts(item, quantity = 1, shipped = false) {
+    const listing = { ...item, priceUnits: item.priceUnits * BigInt(quantity) + (shipped ? item.shippingCostUnits : 0n) };
     const amountSats = await this.resolveSatsAmount(listing);
     let amountPiconero = 0n;
     if (listing.accepts?.includes('xmr') && this.wallets.xmrSubaddresses.length) {
@@ -986,6 +1179,8 @@ export class FreemanApp {
 
   /** The till says a sale is paid: take it off the shelf, tell the buyer, light up the screen. */
   handleSalePaid(sale) {
+    const order = sale.orderId && this.orders.get(sale.orderId);
+    sale.twice = Boolean(order?.paidVerified && order.paymentHash !== sale.id);
     this.notify(`sale-paid:${sale.id}`);
     if (sale.orderId) this.sendPaymentVerified(sale.orderId, { hash: sale.id, method: 'lightning', manual: sale.manual, late: sale.late }).catch((err) => logWarn('order', err?.message || 'not sent'));
     else if (!sale.rehearsal) this.clearShelf();
@@ -1094,31 +1289,38 @@ export class FreemanApp {
   async buyerStartOrder(listing, { quantity = 1, inPerson = false, note = '' } = {}) {
     const { signer } = await this.identity.getOrCreateBuyerSignerForSeller(listing.pubkey);
     this.restartDmSubscription();
+    if (!inPerson) requestPersistentStorage();
+    const info = CURRENCIES[listing.currency];
+    const shipping = listing.delivery === 'shipping' && listing.shippingCostUnits > 0n && info ? listing.shippingCostUnits : 0n;
+    const total = info ? formatUnitsToDecimal(listing.priceUnits * BigInt(quantity) + shipping, info.decimals, info.decimals > 2) : listing.priceRaw;
 
     const rumor = buildOrderCreateRumor({
       sellerPubkey: listing.pubkey,
       listingCoord: listing.coord,
       listingTitle: listing.title,
       quantity,
-      amountStr: listing.priceRaw,
+      amountStr: total,
+      shippingStr: shipping ? formatUnitsToDecimal(shipping, info.decimals, info.decimals > 2) : '',
       currency: listing.currency,
       delivery: listing.delivery,
       inPerson,
-      note,
     });
     const orderId = rumor.tags.find((t) => t[0] === 'order')[1];
     await this.sendOrderRumor(orderId, rumor, signer, listing.pubkey);
+    // The words go as an ordinary private message (NIP-17), so a seller sees them in any Nostr app that reads those.
+    if (note) await this.sendOrderRumor(orderId, buildChatRumor({ orderId, peerPubkey: listing.pubkey, text: note }), signer, listing.pubkey);
 
     return this.orders.get(orderId);
   }
 
-  async sendOrderAction(orderId, action, { text = '', tracking = '', carrier = '', address = '' } = {}) {
+  async sendOrderAction(orderId, action, { text = '', tracking = '', carrier = '', address = '', reason = '', receipt = null } = {}) {
     const order = this.orders.get(orderId);
     if (!order) throw new Error('Order not found');
     const isSeller = this.isSellerOf(order);
     const signer = isSeller
       ? this.identity.signerFor(order.sellerPubkey)
-      : (await this.identity.getOrCreateBuyerSignerForSeller(order.sellerPubkey)).signer;
+      : this.identity.buyerSignerFor(order.buyerPubkey); // the key that placed the order, even if they've signed in since
+    if (!signer?.canSign) throw new Error('The account this order was made with isn’t on this phone.');
     const peerPubkey = isSeller ? order.buyerPubkey : order.sellerPubkey;
     if (action === 'accept' && !this.hasStock(order)) throw new Error('You don’t have enough of these left.');
 
@@ -1132,8 +1334,10 @@ export class FreemanApp {
       rumor = buildBuyerReceiptRumor({
         orderId,
         sellerPubkey: peerPubkey,
-        medium: pay.medium,
-        reference: pay.value,
+        medium: receipt ? 'lightning' : pay.medium,
+        reference: receipt ? receipt.invoice : pay.value,
+        proof: receipt?.preimage || '',
+        verifyUrl: receipt?.verifyUrl || '',
         amountStr: order.amountStr,
         note: text,
       });
@@ -1157,6 +1361,7 @@ export class FreemanApp {
         peerPubkey,
         action,
         gammaStatus: gammaMap[action] || null,
+        extraTags: [...(reason ? [['reason', reason]] : []), ...(action === 'accept' && this.payToFor(this.listings.get(order.listingCoord)?.accepts) ? [['pay_to', this.wallets.lud16]] : [])],
         content: text,
       });
     }
@@ -1183,7 +1388,8 @@ export class FreemanApp {
   }
 
   async submitBuyerNote(order, { positive = true, note }) {
-    const { signer } = await this.identity.getOrCreateBuyerSignerForSeller(order.sellerPubkey);
+    const signer = this.identity.buyerSignerFor(order.buyerPubkey);
+    if (!signer?.canSign) throw new Error('The account this order was made with isn’t on this phone.');
     const tmpl = buildBuyerNoteEventTemplate({
       listingCoord: order.listingCoord,
       orderId: order.id,

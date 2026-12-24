@@ -39,6 +39,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run test:unit
           npm run test:chaos
+          npm run test:orders
           npm run test:ln
 
   phones:
@@ -68,9 +69,10 @@ jobs:
           (timeout 200 node more.mjs /tmp/screens/after > /tmp/more.log 2>&1; echo $? > /tmp/more.rc) &
           (timeout 200 node accounts.mjs /tmp/screens/after > /tmp/accounts.log 2>&1; echo $? > /tmp/accounts.rc) &
           (timeout 200 node shop.mjs /tmp/screens/after > /tmp/shop.log 2>&1; echo $? > /tmp/shop.rc) &
+          (timeout 200 node orders.mjs /tmp/screens/after > /tmp/orders.log 2>&1; echo $? > /tmp/orders.rc) &
           wait
-          cat /tmp/more.log /tmp/accounts.log /tmp/shop.log | tee -a /tmp/screens/phones.log
-          exit $((a + $(cat /tmp/more.rc) + $(cat /tmp/accounts.rc) + $(cat /tmp/shop.rc)))
+          cat /tmp/more.log /tmp/accounts.log /tmp/shop.log /tmp/orders.log | tee -a /tmp/screens/phones.log
+          exit $((a + $(cat /tmp/more.rc) + $(cat /tmp/accounts.rc) + $(cat /tmp/shop.rc) + $(cat /tmp/orders.rc)))
       - name: The version before this work
         if: always() && steps.phones.outcome != 'skipped'
         continue-on-error: true

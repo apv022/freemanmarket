@@ -108,6 +108,7 @@ export function buildOrderCreateRumor({
   amountStr,
   currency = 'SATS',
   delivery = 'pickup',
+  shippingStr = '', // part of amountStr, not on top of it
   inPerson = false,
   note = '',
   nowSec = Math.floor(Date.now() / 1000),
@@ -126,6 +127,7 @@ export function buildOrderCreateRumor({
       ['item', listingCoord, String(quantity)],
       ['title', String(listingTitle || '').slice(0, LIMITS.titleMax)],
       ['delivery', delivery],
+      ...(shippingStr ? [['shipping_cost', String(shippingStr)]] : []),
       ...(inPerson ? [['mode', 'in_person']] : []),
       ['fm_action', 'create_order'],
     ],
@@ -140,6 +142,8 @@ export function buildPaymentRequestRumor({
   currency = 'SATS',
   amountSats = null,
   payments = [], // [{ medium: 'lightning'|'bitcoin'|'monero', value: string, extra?: string }]
+  payTo = '',    // the seller's Lightning address, so the buyer can get a fresh invoice while the seller is asleep
+  answers = '',  // id of the buyer's "ask_invoice" this is for
   expiresAt,
   note = '',
   nowSec = Math.floor(Date.now() / 1000),
@@ -153,6 +157,8 @@ export function buildPaymentRequestRumor({
     ['currency', String(currency).toUpperCase()],
     ...(amountSats !== null ? [['amount_sats', String(amountSats)]] : []),
     ...payments.map((p) => ['payment', p.medium, p.value, ...(p.extra ? [p.extra] : [])]),
+    ...(payTo ? [['pay_to', payTo]] : []),
+    ...(answers ? [['for', answers]] : []),
     ...(expiresAt ? [['expiration', String(Math.floor(expiresAt))]] : []),
     ['fm_action', 'request_payment'],
   ];
@@ -225,6 +231,7 @@ export function buildBuyerReceiptRumor({
   medium,
   reference,
   proof = '',
+  verifyUrl = '',
   amountStr,
   note = '',
   nowSec = Math.floor(Date.now() / 1000),
@@ -238,6 +245,7 @@ export function buildBuyerReceiptRumor({
       ['order', orderId],
       ['payment', medium, reference, proof],
       ['amount', String(amountStr)],
+      ...(verifyUrl ? [['verify', verifyUrl]] : []),
       ['fm_action', 'buyer_sent'],
     ],
     content: String(note || '').slice(0, LIMITS.chatMax),
@@ -265,6 +273,7 @@ const CAUSAL_STAGE = {
   inspect_ok: 2,
   send_address: 2,
   request_payment: 3,
+  ask_invoice: 3.5,
   buyer_sent: 4,
   payment_verified: 5,
   handoff: 6,
@@ -329,6 +338,7 @@ export function reduceOrderEvents(events, { stockLedger = null, nowSec = Math.fl
     listingTitle: tagVal(createEv.tags, 'title') || 'Item',
     quantity,
     amountStr: tagVal(createEv.tags, 'amount') || '0',
+    shippingStr: tagVal(createEv.tags, 'shipping_cost') || '',
     currency: (tagVal(createEv.tags, 'currency') || 'SATS').toUpperCase(),
     delivery,
     inPerson,
@@ -338,6 +348,11 @@ export function reduceOrderEvents(events, { stockLedger = null, nowSec = Math.fl
     shippingAddress: null,
     addressErased: false,
     paymentRequest: null,
+    payTo: '',
+    invoiceAsk: null, // { id, at } while the buyer waits for a fresh invoice
+    answered: [],
+    cancelledBy: '',
+    cancelReason: '',
     buyerClaimedPaid: false,
     buyerReceipt: null,
     paidVerified: false,
@@ -378,10 +393,6 @@ export function reduceOrderEvents(events, { stockLedger = null, nowSec = Math.fl
 
     // Kind 14: regular encrypted chat message
     if (ev.kind === KIND_DM_CHAT) {
-      if (state.state === ORDER_STATES.CANCELLED || state.state === ORDER_STATES.COMPLETED) {
-        state.rejectedTransitions.push({ id: ev.id, reason: 'order_closed' });
-        continue;
-      }
       if (state.chat.length < 200 && ev.content) {
         state.chat.push({ id: ev.id, from: actor, text: ev.content.slice(0, LIMITS.chatMax), createdAt: ev.created_at });
         state.appliedEventIds.push(ev.id);
@@ -392,7 +403,7 @@ export function reduceOrderEvents(events, { stockLedger = null, nowSec = Math.fl
 
     // Kind 17: buyer payment receipt claim (NEVER turns order paid on its own!)
     if (ev.kind === KIND_PAYMENT_RECEIPT) {
-      if (!isBuyer || state.state !== ORDER_STATES.PAYMENT_REQUESTED || !state.paymentRequest) {
+      if (!isBuyer || ![ORDER_STATES.ACCEPTED, ORDER_STATES.PAYMENT_REQUESTED, ORDER_STATES.CANCELLED].includes(state.state)) {
         state.rejectedTransitions.push({ id: ev.id, reason: 'invalid_receipt_state' });
         continue;
       }
@@ -402,6 +413,7 @@ export function reduceOrderEvents(events, { stockLedger = null, nowSec = Math.fl
         medium: payRow[1] || '',
         reference: payRow[2] || '',
         proof: payRow[3] || '',
+        verifyUrl: tagVal(ev.tags, 'verify') || '',
         at: ev.created_at,
       };
       state.appliedEventIds.push(ev.id);
@@ -448,7 +460,13 @@ function applyTransition(state, { ev, actor, isSeller, isBuyer, action, stockLed
         if (!res.ok) return false;
       }
       state.state = ORDER_STATES.ACCEPTED;
+      state.payTo = tagVal(ev.tags, 'pay_to') || '';
       state.timeline.push({ action, by: actor, at: ev.created_at });
+      return true;
+    }
+    case 'ask_invoice': {
+      if (!isBuyer || (state.state !== ORDER_STATES.ACCEPTED && state.state !== ORDER_STATES.PAYMENT_REQUESTED)) return false;
+      if (!state.answered.includes(ev.id)) state.invoiceAsk = { id: ev.id, at: ev.created_at };
       return true;
     }
     case 'inspect_ok': {
@@ -465,8 +483,8 @@ function applyTransition(state, { ev, actor, isSeller, isBuyer, action, stockLed
       return true;
     }
     case 'send_address': {
-      // Shipping address is ONLY accepted after seller accepts the order (never before)
-      if (!isBuyer || state.state !== ORDER_STATES.ACCEPTED || state.delivery !== 'shipping') return false;
+      // Only after the seller says yes, so nobody's address goes to a seller who can't sell. Changeable until it ships.
+      if (!isBuyer || state.delivery !== 'shipping' || ![ORDER_STATES.ACCEPTED, ORDER_STATES.PAYMENT_REQUESTED, ORDER_STATES.PAID].includes(state.state)) return false;
       const addr = (tagVal(ev.tags, 'address') || ev.content || '').trim();
       if (!validateText(addr, LIMITS.addressMax, true)) return false;
       state.shippingAddress = addr;
@@ -485,8 +503,6 @@ function applyTransition(state, { ev, actor, isSeller, isBuyer, action, stockLed
         state.state = ORDER_STATES.ACCEPTED;
       }
       if (state.state !== ORDER_STATES.ACCEPTED && state.state !== ORDER_STATES.PAYMENT_REQUESTED) return false;
-      if (!state.inPerson && state.delivery === 'pickup' && !state.inspected) return false;
-      if (state.delivery === 'shipping' && !state.shippingAddress) return false;
 
       const payments = tagRows(ev.tags, 'payment').map((r) => ({
         medium: r[1] || '',
@@ -504,14 +520,17 @@ function applyTransition(state, { ev, actor, isSeller, isBuyer, action, stockLed
         expiresAt: exp ? parseInt(exp, 10) : ev.created_at + 600,
         createdAt: ev.created_at,
       };
-      state.buyerClaimedPaid = false;
+      state.payTo = tagVal(ev.tags, 'pay_to') || state.payTo;
+      const answers = tagVal(ev.tags, 'for');
+      if (answers) state.answered.push(answers);
+      if (!state.invoiceAsk || state.invoiceAsk.id === answers || !answers) state.invoiceAsk = null;
       state.state = ORDER_STATES.PAYMENT_REQUESTED;
       state.timeline.push({ action, by: actor, at: ev.created_at });
       return true;
     }
     case 'payment_verified': {
-      // ONLY seller can verify payment (after checking seller's own wallet)
-      if (!isSeller || (state.state !== ORDER_STATES.PAYMENT_REQUESTED && state.state !== ORDER_STATES.ACCEPTED)) return false;
+      // ONLY seller can verify payment (after checking seller's own wallet). Money that lands after a cancel still counts.
+      if (!isSeller || ![ORDER_STATES.PAYMENT_REQUESTED, ORDER_STATES.ACCEPTED, ORDER_STATES.CANCELLED].includes(state.state)) return false;
       state.paidVerified = true;
       state.paidMethod = tagVal(ev.tags, 'paid_method') || 'lightning';
       state.paidManual = tagVal(ev.tags, 'paid_by') === 'seller_manual';
@@ -524,7 +543,7 @@ function applyTransition(state, { ev, actor, isSeller, isBuyer, action, stockLed
       if (!isSeller || state.state !== ORDER_STATES.PAID) return false;
       const tracking = (tagVal(ev.tags, 'tracking') || '').trim();
       const carrier = (tagVal(ev.tags, 'carrier') || '').trim();
-      if (state.delivery === 'shipping' && !validateText(tracking, LIMITS.trackingMax, true)) return false;
+      if (!validateText(tracking, LIMITS.trackingMax, false)) return false;
       state.tracking = tracking;
       state.carrier = carrier;
       state.state = ORDER_STATES.HANDED_OFF;
@@ -541,13 +560,13 @@ function applyTransition(state, { ev, actor, isSeller, isBuyer, action, stockLed
       return true;
     }
     case 'cancel': {
-      if (state.state !== ORDER_STATES.REQUESTED && !(state.state === ORDER_STATES.ACCEPTED && !state.paymentRequest)) {
-        return false;
-      }
-      if (state.state === ORDER_STATES.ACCEPTED && stockLedger) {
+      if (![ORDER_STATES.REQUESTED, ORDER_STATES.ACCEPTED, ORDER_STATES.PAYMENT_REQUESTED].includes(state.state)) return false;
+      if (state.state !== ORDER_STATES.REQUESTED && stockLedger) {
         stockLedger.release(state.listingCoord, state.id);
       }
       state.state = ORDER_STATES.CANCELLED;
+      state.cancelledBy = actor;
+      state.cancelReason = tagVal(ev.tags, 'reason') || '';
       state.shippingAddress = null;
       state.addressErased = true;
       state.timeline.push({ action, by: actor, at: ev.created_at });

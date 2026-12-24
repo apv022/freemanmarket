@@ -384,7 +384,7 @@ export class IdentityManager {
     const eph = await this.store.get('buyer_ephemeral_v2');
     if (eph && typeof eph === 'object') {
       for (const [sellerPk, rec] of Object.entries(eph)) {
-        if (isHex64(sellerPk) && rec?.skHex) {
+        if (isHex64(sellerPk.split(':')[0]) && rec?.skHex) {
           this.buyerEphemeralBySeller.set(sellerPk, rec);
         }
       }
@@ -496,6 +496,24 @@ export class IdentityManager {
       await this.persistBuyerEphemeral();
     }
     return { signer: createLocalSigner(hexToBytes(rec.skHex)), ephemeral: true };
+  }
+
+  /** The buyer's key for one order, whoever is signed in by now. */
+  buyerRecordByPubkey(pubkey) { return [...this.buyerEphemeralBySeller.values()].find((r) => r?.pubkey === pubkey) || null; }
+
+  buyerSignerFor(pubkey) {
+    const rec = this.buyerRecordByPubkey(pubkey);
+    return rec ? createLocalSigner(hexToBytes(rec.skHex)) : this.signerFor(pubkey);
+  }
+
+  /** From a private order link. A key already here for the same seller keeps its place; this one goes beside it. */
+  async keepBuyerKey(sellerPubkey, skHex) {
+    const pubkey = getPublicKey(hexToBytes(skHex));
+    if (this.buyerRecordByPubkey(pubkey)) return pubkey;
+    const slot = this.buyerEphemeralBySeller.has(sellerPubkey) ? `${sellerPubkey}:${pubkey.slice(0, 8)}` : sellerPubkey;
+    this.buyerEphemeralBySeller.set(slot, { skHex, pubkey, createdAt: Math.floor(Date.now() / 1000) });
+    await this.persistBuyerEphemeral();
+    return pubkey;
   }
 
   /**

@@ -124,7 +124,7 @@ export function buildListingEventTemplate(input, { draft = false, nowSec = Math.
   if (input.expiresAt && Number(input.expiresAt) > nowSec) {
     tags.push(['expiration', String(Math.floor(Number(input.expiresAt)))]);
   }
-  if (input.shippingCost && delivery === 'shipping') {
+  if (input.shippingCost && delivery === 'shipping' && parseDecimalToUnits(String(input.shippingCost), curInfo.decimals) > 0n) {
     const shipUnits = parseDecimalToUnits(String(input.shippingCost), curInfo.decimals);
     tags.push(['shipping', 'Added Cost', formatUnitsToDecimal(shipUnits, curInfo.decimals, curInfo.decimals > 2), currency]);
   } else if (delivery === 'pickup') {
@@ -362,7 +362,9 @@ export function buildListingEditTemplate(l, input) {
   const shown = new Set(getAllTags(made.tags, 'image').map((r) => r[0]));
   const urlOf = (row) => row[1].slice(4);
   if (newPhotos) made.tags = made.tags.flatMap((row) => (row[0] === 'imeta' ? (!notes.has(urlOf(row)) ? [row] : shown.has(urlOf(row)) ? [] : [notes.get(urlOf(row))]) : row[0] === 'image' && notes.has(row[1]) ? [row, notes.get(row[1])] : [row]));
-  const sameDelivery = l.delivery === input.delivery;
+  // An untouched way of getting it keeps its tag exactly, which another app may have written. A changed cost doesn't.
+  const cost = input.shippingCost === undefined ? l.shippingCostUnits : parseDecimalToUnits(String(input.shippingCost || '0'), CURRENCIES[made.tags.find((x) => x[0] === 'price')[2]].decimals);
+  const sameDelivery = l.delivery === input.delivery && (l.delivery !== 'shipping' || (cost === l.shippingCostUnits && String(input.currency || l.currency).toUpperCase() === l.currency));
   const topics = getAllTags(l.raw.tags, 't').map((row) => String(row[0]));
   const topicTags = [...new Set([input.category, ...topics.filter((x) => x.trim().toLowerCase() !== l.category)])].map((x) => ['t', x]);
   const tags = [

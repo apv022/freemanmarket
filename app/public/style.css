@@ -557,6 +557,27 @@ button.practice { background: #ffc400; color: #000; border: 2px dashed #000; }
   font-size: 0.84rem; text-align: center; padding: 4px 8px;
 }
 
+/* One order */
+.order-head { display: flex; align-items: center; gap: 14px; }
+.order-head h1 { font-size: 1.35rem; margin: 0 0 2px; overflow-wrap: anywhere; }
+.order-head h1 a { color: inherit; text-decoration-color: var(--line); }
+.order-head p { margin: 0; }
+.order-head .sale-photo { width: 62px; height: 62px; border-radius: 14px; }
+.order-say h2 { margin: 16px 0 4px; font-size: 1.5rem; letter-spacing: -0.02em; }
+.order-say p { margin: 0; }
+.order-say .note { margin-top: 12px; overflow-wrap: anywhere; }
+.steps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+.steps li { border-top: 4px solid var(--line); padding-top: 7px; font-size: 0.76rem; color: var(--muted); }
+.steps li.done { border-color: var(--ok-bg); color: var(--ink); font-weight: 650; }
+.steps li[aria-current] { border-color: var(--ink); color: var(--ink); font-weight: 650; }
+.keep-lines { white-space: pre-line; overflow-wrap: anywhere; }
+button.link { align-self: flex-start; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #d3222a; margin-right: 8px; }
+.count { margin-left: auto; min-width: 22px; padding: 2px 7px; border-radius: 99px; background: #d3222a; color: #fff; font-size: 0.76rem; font-weight: 700; text-align: center; }
+.more.has-news { position: relative; }
+.more.has-news::after { content: ''; position: absolute; top: 2px; right: 2px; width: 11px; height: 11px; border-radius: 50%; background: #d3222a; border: 2px solid var(--bg, #fff); }
+.news-bar:not(.hidden) { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; font-weight: 650; }
+
 /* Readiness check rows */
 .check-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
 .check-list li {

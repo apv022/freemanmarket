@@ -106,7 +106,8 @@ try {
     await go(buyer, '#/');
     await buyer.locator(id('listing-card'), { hasText: 'Oak Book' }).first().click();
     assert(await buyer.locator(id('item-title')).textContent() === EVIL, 'title');
-    await buyer.click(id('pay-btn'));
+    await buyer.click(id('ask-seller-btn'));
+    await buyer.click(id('ask-send'));
     await buyer.waitForSelector(id('order-detail'));
     await go(seller, '#/orders');
     await seller.locator('a', { hasText: 'Oak Book' }).first().click();
@@ -114,9 +115,8 @@ try {
     await buyer.fill(id('shipping-address-input'), 'Fictional Buyer, 100 Test Way, Surrey BC');
     await buyer.click(id('send-address-btn'));
     await seller.waitForSelector(id('shipping-address-box'));
-    await seller.click(id('request-payment-btn'));
     await seller.waitForSelector(id('seller-manual-paid-btn'));
-    await buyer.locator('a[href^="lightning:"]').waitFor();
+    await buyer.waitForSelector(id('order-pay'));
     await seller.click(id('seller-manual-paid-btn'));
     await seller.locator(id('paid-next')).click().catch(() => {});
     await go(seller, '#/orders');
@@ -125,7 +125,9 @@ try {
     await seller.click(id('handoff-btn'));
     await seller.click(id('erase-address-btn'));
     await seller.locator(id('shipping-address-box')).waitFor({ state: 'detached' });
+    await buyer.click(id('paid-done'));
     await buyer.click(id('confirm-received-btn'));
+    await buyer.click(id('note-fold'));
     await buyer.fill(id('buyer-note-input'), 'Arrived cleanly.');
     await buyer.click(id('submit-note-btn'));
     assert(!hacked.length, `script ran: ${hacked}`);
