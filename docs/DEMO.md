@@ -58,5 +58,6 @@ None of this can be proved on a test machine. Pixel, one borrowed iPhone with a 
 7. **Bad signal.** Pixel in airplane mode while they pay, then off again.
 8. **The room.** Dim light, arm's length, their camera. Does the code scan first time? Can you hear the sound?
 9. **Sell something yourself** on the iPhone, start to finish.
+10. **One online order.** List something small with shipping. On the iPhone, open it, tap **Ask to buy**, say yes on the Pixel, then close the app on the Pixel. Pay on the iPhone. Open the Pixel again. Does the order say Paid by itself, or does it ask you to look in Cake Wallet?
 
 If step 1 says it can't confirm by itself, the demo still works, but you check Cake Wallet for each sale. Tell whoever is working on this before the day.

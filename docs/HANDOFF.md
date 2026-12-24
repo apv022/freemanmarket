@@ -8,7 +8,7 @@ For whoever picks this up next, person or agent. Read this, then [TASKS.md](../T
 
 The demo: APV sells a pen on January 3. A stranger's iPhone scans the Pixel's screen, pays from any Lightning wallet, both phones say Paid. [DEMO.md](DEMO.md) is what APV follows on the day.
 
-Work happens on `demo/...` branches, where the two-phone checks run. It reaches `master` only on APV's own yes, asked for each time, because Vercel publishes every push to `master`. **It is online** since December 23, 2026 at `https://freeman.solarae.io`; its `BUILD_HASH.json` matched a local build of `6d4aa56`. Hosting steps are in [DEPLOY.md](DEPLOY.md).
+Work happens on `demo/...` branches, where the two-phone checks run. It reaches `master` only on APV's own yes, asked for each time, because Vercel publishes every push to `master`. **It is online** since December 23, 2026 at `https://freeman.solarae.io`; after each yes its `BUILD_HASH.json` is compared with a local build. `master` is `28fd2eb` (accounts, several pictures, videos), checked live December 24 UTC. Hosting steps are in [DEPLOY.md](DEPLOY.md).
 
 Front page, APV's choice of December 23: Freeman Market listings first under "For sale", every other NIP-99 shop below under "More from Nostr", nothing hidden. A Freeman Market listing is one with the ordinary NIP-99 topic tag `["t", "freemanmarket"]`, which the app has always added. The tag only sorts the page. Any app can add it, and it says nothing about trust. The feed asks relays for that tag by name, because other shops' newest 150 would push ours out (`splitByMarket` in `src/domain/listing.js`, `startFeedSubscription` in `src/ui/app-state.js`, `src/ui/views/browse.js`).
 
