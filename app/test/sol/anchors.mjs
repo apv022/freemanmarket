@@ -51,6 +51,7 @@ async function step(name, fn) {
   try { await fn(); results.push(true); console.log(`ok   ${name} (${Date.now() - t0} ms)`); } catch (err) {
     results.push(false);
     console.log(`FAIL ${name}: ${err.message.split('\n').slice(0, 4).join(' ')}`);
+    for (const [who, p] of pages) console.log(`     ${who}: ${await p.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 260)).catch(() => 'closed')}`);
     for (const [who, p] of pages) await p.screenshot({ path: path.join(out, `fail-${results.length}-${who}.png`) }).catch(() => {});
   }
 }
@@ -340,6 +341,10 @@ try {
     await web.goto(`${site.url}?relays=${encodeURIComponent(open.url)}#p/${link}`); // the same code, on whichever copy is at hand
     await web.waitForSelector(id('pay-btn'));
     await shot(web, '18-stranger-pays-phone');
+    // A code somebody else already paid must not turn green here. With a wallet that can't be asked, the page first looks
+    // for a paid note for a moment, and nobody pays faster than that. more.mjs waits the same way.
+    await ann.locator('[data-state=opened]').waitFor();
+    await web.waitForTimeout(700);
     const invoice = (await web.locator(id('pay-btn')).getAttribute('href')).replace('lightning:', '');
     await fetch(`${wallet.baseUrl}/api/nwc/pay`, { method: 'POST', body: JSON.stringify({ paymentHash: decodeBolt11(invoice).paymentHash }) });
     await Promise.all([ann, web].map((p) => p.locator(`#paid-overlay:not(.hidden) ${id('paid-title')}`).waitFor({ timeout: 30000 })));
