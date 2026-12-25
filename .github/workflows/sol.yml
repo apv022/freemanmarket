@@ -47,7 +47,7 @@ jobs:
           set -eu
           sol/build.sh 0.1.0
           export SOL_BIN="$RUNNER_TEMP/solbin" SOL_BUNDLE="$PWD/build/freemanmarket-linux-amd64"
-          sudo -E env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" unshare -n sh -c 'ip link set lo up && cd app/test/sol && node anchors.mjs /tmp/sol-shots'
+          sudo env "PATH=$PATH" "SOL_BIN=$SOL_BIN" "SOL_BUNDLE=$SOL_BUNDLE" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" unshare -n sh -c 'ip link set lo up && cd app/test/sol && node anchors.mjs /tmp/sol-shots'
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: sol-pictures, path: /tmp/sol-shots, if-no-files-found: ignore, retention-days: 14 }

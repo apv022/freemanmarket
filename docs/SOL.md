@@ -67,7 +67,7 @@ Use one copy at a time for selling: two copies count stock separately.
 cd sol && go test -race ./...                    # the Anchor's program
 sol/build.sh 0.1.0                               # after building app/
 export SOL_BIN=... SOL_BUNDLE=$PWD/build/freemanmarket-linux-amd64
-sudo -E unshare -n sh -c 'ip link set lo up; cd app/test/sol && node anchors.mjs shots'  # no internet at all
+sudo env SOL_BIN=$SOL_BIN SOL_BUNDLE=$SOL_BUNDLE unshare -n sh -c 'ip link set lo up; cd app/test/sol && node anchors.mjs shots'  # no internet at all
 SOL_BIN=... KEEP_GOMODCACHE=$(go env GOMODCACHE) app/test/sol/install.sh
 ```
 
