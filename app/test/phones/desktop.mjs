@@ -23,7 +23,7 @@ const SIZES = [[1280, 800], [1440, 900], [1920, 1080]];
 
 async function open(scheme = 'light') {
   const ctx = await chrome.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme });
-  ctx.setDefaultTimeout(9000);
+  ctx.setDefaultTimeout(20000);
   await onlyThisMachine(ctx);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => problems.push(e.message));

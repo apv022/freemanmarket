@@ -233,7 +233,8 @@ export class Till {
       if (c.fails === 3) this.d.onChange?.('till');
     } finally {
       c.busy = false;
-      c.next = this.now() + this.every(sale) * (c.fails ? Math.min(6, c.fails) : 1);
+      c.next = c.again ? 0 : this.now() + this.every(sale) * (c.fails ? Math.min(6, c.fails) : 1);
+      c.again = false;
     }
   }
 
@@ -272,7 +273,10 @@ export class Till {
   hint(paymentHash) {
     const sale = this.sales.get(String(paymentHash || '').toLowerCase());
     if (sale?.state !== SALE.WAITING) return;
-    this.checks.set(sale.id, { ...(this.checks.get(sale.id) || { busy: false, fails: 0 }), next: 0 });
+    const c = this.checks.get(sale.id) || { next: 0, busy: false, fails: 0 };
+    this.checks.set(sale.id, c); // the same record a check in flight will close, never a copy: a copy would stay busy for good
+    c.next = 0;
+    c.again = c.busy; // that check may have asked a moment before the money came
     this.tick();
   }
 

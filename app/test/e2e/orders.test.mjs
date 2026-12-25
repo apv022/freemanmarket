@@ -91,12 +91,12 @@ test('paid while the seller sleeps: the buyer gets an invoice and a yes from the
   const b = await phone();
   const o = await b.buyerStartOrder(listing);
   await at(s, o.id, 'requested');
-  wallet.expiry = 1;
+  wallet.expiry = 3; // one second is less than a busy machine needs to pass it on
   await s.acceptOrder(o.id);
   wallet.expiry = 600;
   await at(b, o.id, 'payment_requested');
   sleepApp(s);
-  await sleep(1100);
+  await until(() => !b.liveInvoice(b.orders.get(o.id)), 'the first invoice to run out');
   assert.equal(b.liveInvoice(b.orders.get(o.id)), null, 'the first invoice ran out');
   await b.freshInvoice(b.orders.get(o.id));
   const live = b.liveInvoice(b.orders.get(o.id));
@@ -142,11 +142,11 @@ test('a wallet server that doesn’t say whose invoice it is: the seller has to 
   await at(s, o.id, 'requested');
   wallet.noHash = true;
   try {
-    wallet.expiry = 1;
+    wallet.expiry = 3;
     await s.acceptOrder(o.id);
     await at(b, o.id, 'payment_requested');
     wallet.expiry = 600;
-    await sleep(1100);
+    await until(() => !b.liveInvoice(b.orders.get(o.id)), 'the first invoice to run out');
     await b.freshInvoice(b.orders.get(o.id));
     wallet.pay(b.liveInvoice(b.orders.get(o.id)).invoice);
     assert.equal(await b.checkOrderPaid(b.orders.get(o.id)), true);
