@@ -1,7 +1,7 @@
 // Network, Relays, Blossom, Esplora, Spam/Moderation controls, and Static Build Integrity view.
 import { el, clear, showToast } from '../dom.js';
 import { t } from '../../i18n/en.js';
-import { normalizeRelayUrl } from '../../core/relays.js';
+import { host, PUBLIC_COPY } from '../../core/host.js';
 import { decodePubkeyInput } from '../../core/crypto.js';
 import { isSafeHttpUrl } from '../../domain/rules.js';
 
@@ -18,46 +18,28 @@ export function renderSettingsView(container, app) {
     clear(container);
     container.appendChild(el('h1', {}, t('settings.title')));
 
-    // Relays
-    const relayIn = el('input', { type: 'url', placeholder: 'wss://your-relay.example', dataset: { testid: 'add-relay-input' } });
-    const statuses = app.pool.getStatus();
-    const relayList = el('ul', { class: 'check-list' }, ...statuses.map((r) =>
-      el('li', {},
-        el('div', {}, el('code', {}, r.url), el('div', { class: 'small muted' }, r.state === 'open' ? `Connected (${r.latencyMs ?? 0}ms)` : (r.lastError || r.state))),
-        el('button', {
-          type: 'button', class: 'small danger',
-          onClick: async () => {
-            app.settings.relays = app.settings.relays.filter((x) => x !== r.url);
-            await app.persistSettings();
-            render();
-          },
-        }, 'Remove')
-      )
-    ));
+    const card = (title, body, href, label, testid) => el('section', { class: 'panel stack' }, el('h2', {}, title), el('p', { class: 'muted' }, body), el('a', { class: 'btn', href, dataset: { testid } }, label));
+    const relaysPanel = card(t('market.manage'), t('settings.marketsBody'), '#/relays', t('market.manage'), 'open-relays');
+    const movePanel = card(t('settings.moveTitle'), t('settings.moveBody'), '#/move', t('settings.moveGo'), 'open-move');
 
-    const relaysPanel = el('section', { class: 'panel stack' },
-      el('h2', {}, t('settings.relaysTitle')),
-      el('p', { class: 'note' }, t('settings.relaysDisclosure')),
-      relayList,
-      el('div', { class: 'row' },
-        relayIn,
-        el('button', {
-          type: 'button', class: 'primary', dataset: { testid: 'add-relay-btn' },
-          onClick: async () => {
-            const norm = normalizeRelayUrl(relayIn.value);
-            if (!norm) { showToast('Enter a valid wss:// relay URL.', true); return; }
-            if (!app.settings.relays.includes(norm)) {
-              app.settings.relays.push(norm);
-              await app.persistSettings();
-              app.startFeedSubscription();
-              app.restartDmSubscription();
-            }
-            relayIn.value = '';
-            render();
-          },
-        }, 'Add relay')
-      )
-    );
+    // A link from another copy of the app opens here, with your own accounts and relays.
+    const linkIn = el('input', { type: 'text', inputmode: 'url', autocapitalize: 'none', autocomplete: 'off', required: true, placeholder: 'https://…/#item/naddr1…', 'aria-label': t('settings.openTitle'), dataset: { testid: 'open-link' } });
+    const openPanel = el('form', { class: 'panel stack', onSubmit: (e) => {
+      e.preventDefault();
+      const hash = /#\/?(p|item|signed|shop|keep)\/\S+$/.exec(linkIn.value.trim())?.[0] || (/^(naddr1\w+)$/.test(linkIn.value.trim()) ? `#item/${linkIn.value.trim()}` : /^(npub1|nprofile1)\w+$/.test(linkIn.value.trim()) ? `#/shop/${linkIn.value.trim()}` : '');
+      if (!hash) { showToast(t('settings.openBad'), true); return; }
+      location.hash = hash;
+    } }, el('h2', {}, t('settings.openTitle')), el('p', { class: 'muted' }, t('settings.openBody')), linkIn, el('button', { type: 'submit', dataset: { testid: 'open-link-go' } }, t('settings.openGo')));
+
+    const baseIn = el('input', { type: 'url', placeholder: PUBLIC_COPY, value: app.settings.linkBase || '', dataset: { testid: 'link-base' } });
+    const linkPanel = host.sol ? el('form', { class: 'panel stack', onSubmit: async (e) => {
+      e.preventDefault();
+      const raw = baseIn.value.trim();
+      if (raw && !/^https:\/\/[^\s#?]+$/.test(raw)) { showToast(t('settings.openBad'), true); return; }
+      app.settings.linkBase = raw && !raw.endsWith('/') ? `${raw}/` : raw;
+      await app.persistSettings();
+      showToast(t('mine.saved'));
+    } }, el('h2', {}, t('settings.linkTitle')), el('p', { class: 'muted' }, t('settings.linkBody')), el('label', {}, t('settings.linkLabel'), baseIn), el('button', { type: 'submit' }, t('common.save'))) : null;
 
     // Blossom & Esplora
     const blossomIn = el('textarea', { value: (app.settings.blossomServers || []).join('\n') });
@@ -120,7 +102,7 @@ export function renderSettingsView(container, app) {
       el('p', { class: 'small muted' }, 'License: AGPL-3.0-only. Static files—anyone can copy and host.')
     );
 
-    container.append(relaysPanel, infraPanel, spamPanel, integrityPanel);
+    container.append(...[relaysPanel, movePanel, linkPanel, openPanel, infraPanel, spamPanel, integrityPanel].filter(Boolean));
   }
 
   render();

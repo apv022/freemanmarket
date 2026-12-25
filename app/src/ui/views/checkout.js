@@ -13,6 +13,7 @@ import { createLocalSigner } from '../../domain/identity.js';
 import { checkLud21Verify } from '../../pay/lightning.js';
 import { formatSats, formatCentsToFiat } from '../../core/money.js';
 import { isSafeImageUrl } from '../../domain/rules.js';
+import { mediaSrc } from '../../core/host.js';
 import { KIND_LISTING } from '../../domain/listing.js';
 import { priceText, clockTime } from '../price.js';
 
@@ -239,8 +240,8 @@ export function renderCheckoutView(container, app, payload) {
     probe.referrerPolicy = 'no-referrer';
     probe.onload = () => { if (!gone) { thumb.src = probe.src; thumb.classList.add('real'); } };
     const next = [...(img.fallbacks || [])];
-    probe.onerror = () => { if (next.length) probe.src = next.shift(); };
-    probe.src = img.url;
+    probe.onerror = () => { if (next.length) probe.src = mediaSrc(next.shift()); };
+    probe.src = mediaSrc(img.url);
   }
 
   setTimeout(async () => {

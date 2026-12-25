@@ -1,4 +1,5 @@
 // Ported Freeman Market safety rules, input bounds, coarse location enforcement, and URL allowlists.
+import { isSolMedia } from '../core/host.js';
 
 export const CATEGORIES = [
   'office', 'electronics', 'computers', 'phones', 'furniture', 'home',
@@ -89,13 +90,16 @@ export function isSafeHttpUrl(raw) {
   }
 }
 
+/** A picture or video: on the web, or kept on somebody's Sol (which only opens inside Sol). */
+export const isSafeMediaUrl = (raw) => isSafeHttpUrl(raw) || isSolMedia(raw);
+
 export function isSafeImageUrl(raw) {
   if (typeof raw !== 'string') return false;
   const s = raw.trim();
   if (s.startsWith('data:image/jpeg;base64,') || s.startsWith('data:image/webp;base64,') || s.startsWith('data:image/png;base64,')) {
     return s.length <= 24 * 1024; // Only tiny local/rehearsal thumbnails allowed inline
   }
-  return isSafeHttpUrl(s);
+  return isSafeMediaUrl(s);
 }
 
 /** An address that names a video file, wherever an app put it. */

@@ -3,6 +3,7 @@
 // NIP-42 AUTH, and client-side flood/rate limits.
 import { verifyEvent, validateEvent, randomHex, generateSecretKey, finalizeEvent } from './crypto.js';
 import { logInfo, logWarn } from './log.js';
+import { host, SOL_RELAY } from './host.js';
 
 export const DEFAULT_RELAYS = [
   'wss://relay.damus.io',
@@ -17,12 +18,16 @@ const MAX_BULK_QUEUE = 1500;
 const CONNECT_TIMEOUT_MS = 6000;
 const MAX_FUTURE_SKEW_SEC = 15 * 60; // Reject events dated >15 min in the future
 
+/** An Anchor can reach a relay in the same house without a certificate. A website can't. */
+const onHomeNetwork = (h) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)[\d.]+$/.test(h) || h.endsWith('.local') || h.endsWith('.ts.net');
+
 export function normalizeRelayUrl(raw) {
   if (typeof raw !== 'string') return null;
   const s = raw.trim();
+  if (s === SOL_RELAY) return host.sol ? s : null; // the Sol market answers like a relay, and only inside Sol
   try {
     const u = new URL(s);
-    const isLocal = u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]';
+    const isLocal = u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]' || (host.sol && onHomeNetwork(u.hostname));
     if (u.protocol !== 'wss:' && !(u.protocol === 'ws:' && isLocal)) return null;
     if (u.username || u.password) return null;
     return u.toString().replace(/\/$/, '');
@@ -30,6 +35,10 @@ export function normalizeRelayUrl(raw) {
     return null;
   }
 }
+
+/** A listing kept on Sol says so in itself, along with NIP-70's "-", which asks relays not to take it from anybody else. */
+export const SOL_ONLY_TAGS = [['-'], ['spec', 'market', 'sol']];
+export const isSolOnly = (ev) => (ev?.tags || []).some((x) => x[0] === 'spec' && x[1] === 'market' && x[2] === 'sol');
 
 export function isEventExpired(ev, nowSec = Math.floor(Date.now() / 1000)) {
   if (!ev || !Array.isArray(ev.tags)) return false;
@@ -353,7 +362,7 @@ class RelayConnection {
     if (this.state === 'open') this.sendRaw(['CLOSE', subId]);
   }
 
-  publish(event, timeoutMs = 4500) {
+  publish(event, timeoutMs = 4500, extra = null) {
     return new Promise((resolve) => {
       const finish = (res) => resolve(res);
       const attemptSend = () => {
@@ -362,7 +371,7 @@ class RelayConnection {
           finish({ relay: this.url, ok: false, message: 'timeout' });
         }, timeoutMs);
         this.pendingPublish.set(event.id, { resolve: finish, timer });
-        if (!this.sendRaw(['EVENT', event])) {
+        if (!this.sendRaw(extra && this.url === SOL_RELAY ? ['EVENT', event, extra] : ['EVENT', event])) {
           clearTimeout(timer);
           this.pendingPublish.delete(event.id);
           finish({ relay: this.url, ok: false, message: 'send failed' });
@@ -412,6 +421,7 @@ export class RelayPool {
     this.bulk = [];
     this.bulkFirst = [];
     this.store = new VerifiedEventStore();
+    this.seen = new Map(); // listing event id -> the relays that have it
     this.conns = new Map();
     this.statusListeners = new Set();
     this.authSigner = null;
@@ -420,6 +430,7 @@ export class RelayPool {
 
   deliver(raw, sub, relayUrl) {
     const res = this.store.accept(raw);
+    if (res.ok || (res.reason === 'duplicate' && res.event?.sig === raw.sig)) this.sawOn(res.event, relayUrl);
     // A second subscription may ask for an event we already hold; it still needs to hear about it.
     const usable = res.ok || (res.reason === 'duplicate' && res.event);
     if (usable && sub?.onEvent) sub.onEvent(res.event, relayUrl);
@@ -446,6 +457,13 @@ export class RelayPool {
     this.bulkTimer = setTimeout(drain, 0);
   }
 
+  /** Which relays hold a listing decides which market it shows in, and where a change to it goes. */
+  sawOn(ev, relayUrl) {
+    if (!relayUrl || (ev?.kind !== 30402 && ev?.kind !== 30403)) return;
+    if (!this.seen.has(ev.id)) this.seen.set(ev.id, new Set());
+    this.seen.get(ev.id).add(relayUrl);
+  }
+
   setAuthSigner(fn) {
     this.authSigner = fn;
   }
@@ -462,6 +480,11 @@ export class RelayPool {
     }
   }
 
+  statusOf(url) {
+    const c = this.conns.get(normalizeRelayUrl(url));
+    return c ? { url: c.url, state: c.state, latencyMs: c.latencyMs, lastError: c.lastError } : { url, state: 'closed', latencyMs: null, lastError: '' };
+  }
+
   getStatus() {
     return this.main.map((u) => this.conns.get(u)).filter(Boolean).map((c) => ({
       url: c.url,
@@ -472,7 +495,7 @@ export class RelayPool {
   }
 
   getRelays() {
-    return [...this.main]; // not the wallet's relay, nor one a link asked for: those are used by name only
+    return [...this.defaults.read]; // not the wallet's relay, nor one a link asked for: those are used by name only
   }
 
   ensureRelay(rawUrl) {
@@ -485,8 +508,11 @@ export class RelayPool {
     return this.conns.get(url);
   }
 
-  setRelays(urls) {
-    const normalized = [...new Set((urls || []).map(normalizeRelayUrl).filter(Boolean))];
+  /** `urls` is every relay in use. `read` and `write` are the ones meant when a call names none. */
+  setRelays(urls, { read = urls, write = urls } = {}) {
+    const clean = (list) => [...new Set((list || []).map(normalizeRelayUrl).filter(Boolean))];
+    const normalized = clean(urls);
+    this.defaults = { read: clean(read), write: clean(write) };
     const before = this.main || [];
     this.main = normalized;
     for (const url of before) {
@@ -511,12 +537,12 @@ export class RelayPool {
     }
   }
 
-  async publish(event, targetRelays = null, timeoutMs = 4500, { waitForAll = false } = {}) {
+  /** An empty list means nobody. Only leaving the relays out means the usual ones. */
+  async publish(event, targetRelays = null, timeoutMs = 4500, { waitForAll = false, remember = true, extra = null } = {}) {
     if (!verifyEvent(event)) throw new Error('Refusing to publish unsigned or invalid event');
-    this.store.accept(event);
-    const urls = targetRelays && targetRelays.length
-      ? [...new Set(targetRelays.map(normalizeRelayUrl).filter(Boolean))]
-      : this.getRelays();
+    let urls = targetRelays ? [...new Set(targetRelays.map(normalizeRelayUrl).filter(Boolean))] : this.defaults.write;
+    if (isSolOnly(event)) urls = urls.filter((u) => u === SOL_RELAY); // whoever asks, and whatever list they pass
+    if (remember) this.store.accept(event);
     const conns = urls.map((u) => this.ensureRelay(u)).filter(Boolean);
     // One dead relay must not hold up a sale: answer as soon as one relay has the event, and let the
     // others finish behind it. `settled` resolves with the full result for callers who want it.
@@ -525,7 +551,7 @@ export class RelayPool {
       const accepted = results.filter((r) => r.ok).length;
       return { ok: accepted > 0, accepted, total: conns.length, results: [...results] };
     };
-    const jobs = conns.map((c) => c.publish(event, timeoutMs).then((r) => { results.push(r); return r; }));
+    const jobs = conns.map((c) => c.publish(event, timeoutMs, extra).then((r) => { results.push(r); if (r.ok) this.sawOn(event, r.relay); return r; }));
     const settled = Promise.all(jobs).then(summary);
     const first = new Promise((resolve) => { for (const j of jobs) j.then((r) => { if (r.ok) resolve(); }); });
     if (waitForAll) return settled;
@@ -536,10 +562,9 @@ export class RelayPool {
   subscribe(filters, { relays = null, onEvent = null, onEose = null, bulk = false } = {}) {
     const subId = `fm_${randomHex(6)}`;
     const filterList = Array.isArray(filters) ? filters : [filters];
-    const urls = relays && relays.length
-      ? [...new Set(relays.map(normalizeRelayUrl).filter(Boolean))]
-      : this.getRelays();
+    const urls = relays ? [...new Set(relays.map(normalizeRelayUrl).filter(Boolean))] : this.getRelays();
     const conns = urls.map((u) => this.ensureRelay(u)).filter(Boolean);
+    if (!conns.length && onEose) setTimeout(() => onEose('', true), 0);
     const seenSub = new Set();
     let eoseCount = 0;
     const wrappedEvent = (ev, relayUrl) => {

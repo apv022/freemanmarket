@@ -8,6 +8,8 @@ import { listingPrice } from '../price.js';
 import { encodeListingNaddr } from '../../domain/listing.js';
 import { isSafeImageUrl } from '../../domain/rules.js';
 import { CURRENCIES } from '../../core/money.js';
+import { mediaSrc } from '../../core/host.js';
+import { whereLine } from '../places.js';
 
 const MANY = 6; // up to here every button is in view. Past it, rows fold up and there's a search box
 const PAGE = 40;
@@ -75,11 +77,11 @@ export function renderListingsView(container, app) {
   }
 
   function row(l, fold) {
-    const here = `#item/${encodeListingNaddr(l, app.settings.relays)}`;
+    const here = `#item/${encodeListingNaddr(l, app.markets.hints(l))}`;
     const url = l.images.find((i) => isSafeImageUrl(i.url))?.url;
     const thumb = el('span', { class: 'thumb' });
     if (url) {
-      const img = el('img', { src: url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+      const img = el('img', { src: mediaSrc(url), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
       img.addEventListener('error', () => img.remove());
       thumb.append(img);
     }
@@ -91,7 +93,7 @@ export function renderListingsView(container, app) {
       el('a', { class: 'mine-head', href: here }, thumb,
         el('span', { class: 'mine-text' },
           el('strong', {}, l.title),
-          el('span', {}, listingPrice(l))),
+          el('span', {}, listingPrice(l)), whereLine(app, l)),
         el('span', { class: sold ? 'pill sold' : 'pill', dataset: { testid: 'my-listing-state' } }, label)),
       fold ? el('button', { type: 'button', class: 'fold', 'aria-expanded': String(opened === l.coord), dataset: { testid: 'manage-listing' }, onClick: () => { opened = opened === l.coord ? '' : l.coord; asking = ''; draw(); } }, t('mine.manage')) : null,
       fold && opened !== l.coord ? null : asking === l.coord
@@ -147,14 +149,14 @@ export function renderListingsView(container, app) {
       el('input', { type: 'search', placeholder: t('mine.search'), 'aria-label': t('mine.search'), value: query, dataset: { testid: 'mine-search' }, onInput: (e) => { query = e.target.value; shown = PAGE; draw(); } }),
       el('div', { class: 'segmented', role: 'group', 'aria-label': t('mine.show') }, ...[['all', 'mine.all'], ['active', 'mine.forSale'], ['gone', 'mine.gone']].map(([v, key]) => el('button', { type: 'button', 'aria-pressed': String(which === v), dataset: { testid: `mine-${v}` }, onClick: () => { which = v; shown = PAGE; draw(); } }, t(key))))] : null));
     more.show(hits.length - page.length, () => (hits.length > page.length ? el('button', { type: 'button', onClick: () => { shown += PAGE; draw(); } }, t('shop.showMore', { n: hits.length - page.length })) : null));
-    line.show([state, mine.length], () => (state === 'looking' ? el('p', { class: 'muted small' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t('mine.looking'))
+    line.show([state, mine.length], () => (state === 'looking' ? el('p', { class: 'muted small' }, el('span', { class: 'pulse', 'aria-hidden': 'true' }), t(app.markets.usesNostr() ? 'mine.looking' : 'mine.lookingHere'))
       : state === 'missed' ? el('p', { class: 'muted small' }, t('mine.missed')) : null));
-    list.show([who, asking, opened, fold, state === 'looking', page.length ? 0 : [active?.name, others().map((x) => [x.rec.id, x.rec.name, x.n])], page.map((l) => [l.id, change.get(l.coord)?.by || 0])], () => (page.length ? page.map((l) => row(l, fold))
+    list.show([who, asking, opened, fold, state === 'looking', page.length ? 0 : [active?.name, others().map((x) => [x.rec.id, x.rec.name, x.n])], page.map((l) => [l.id, change.get(l.coord)?.by || 0, app.markets.places(l).map((id) => [id, app.markets.isThere(l, id)])])], () => (page.length ? page.map((l) => row(l, fold))
       : mine.length ? el('p', { class: 'muted' }, t('mine.noneHere'))
       : state === 'looking' ? null : nothing()));
   }
 
-  const unsub = app.subscribeChange((why) => { if (['listing', 'identity', 'profile'].includes(why)) draw(); });
+  const unsub = app.subscribeChange((why) => { if (['listing', 'identity', 'profile', 'placed'].includes(why)) draw(); });
   if (app.myPubkeys().length) look(); else draw();
   return () => { gone = true; unsub(); for (const coord of [...change.keys()]) send(coord); };
 }

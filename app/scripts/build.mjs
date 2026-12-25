@@ -65,6 +65,21 @@ const result = await esbuild.build({
   },
 });
 
+// Pages that load on demand share code with app.js, which splits that code off. A browser would only find out about those
+// pieces after reading app.js, so index.html names them and they come together with it.
+const outputs = Object.fromEntries(Object.entries(result.metafile.outputs).map(([f, o]) => [path.relative(dist, path.resolve(f)).split(path.sep).join('/'), o]));
+const firstScripts = new Set();
+(function follow(file) {
+  if (firstScripts.has(file)) return;
+  firstScripts.add(file);
+  for (const i of outputs[file].imports) if (i.kind === 'import-statement') follow(path.relative(dist, path.resolve(i.path)).split(path.sep).join('/'));
+})('app.js');
+const indexPath = path.join(dist, 'index.html');
+const appTag = '<script type="module" src="./app.js"></script>';
+const indexHtml = fs.readFileSync(indexPath, 'utf8');
+if (!indexHtml.includes(appTag)) throw new Error('index.html no longer loads app.js the way this build expects');
+fs.writeFileSync(indexPath, indexHtml.replace('</head>', `${[...firstScripts].filter((f) => f !== 'app.js').sort().map((f) => `  <link rel="modulepreload" href="./${f}">\n`).join('')}</head>`), 'utf8');
+
 // The backup worker is its own file, so it never adds a request to a buyer's first load.
 await esbuild.build({
   entryPoints: [path.join(root, 'src', 'backup-worker.js')], outdir: dist, bundle: true, format: 'iife', minify: true,
@@ -104,8 +119,8 @@ manifest['sw.js'] = {
 const finalTreeLines = Object.keys(manifest).sort().map(k => `${manifest[k].sha256}  ${k}\n`).join('');
 const finalBuildHash = sha256(Buffer.from(finalTreeLines, 'utf8'));
 
-// 5. Check first-load budget (index.html + style.css + app.js + hand-icon.png, excluding lazy chunks/)
-const firstLoadFiles = ['index.html', 'style.css', 'app.js', 'assets/hand-icon.png'];
+// 5. Check first-load budget (index.html + style.css + app.js and what it always imports + hand-icon.png, excluding pages that load on demand)
+const firstLoadFiles = ['index.html', 'style.css', ...firstScripts, 'assets/hand-icon.png'];
 let firstLoadRaw = 0;
 let firstLoadGzip = 0;
 for (const f of firstLoadFiles) {
@@ -131,7 +146,7 @@ console.log(`Built Freeman Market PWA -> app/dist`);
 console.log(`Build hash: ${finalBuildHash}`);
 console.log(`First load: ${(firstLoadRaw / 1024).toFixed(1)} KB raw / ${(firstLoadGzip / 1024).toFixed(1)} KB gzipped (budget: ${(MAX_FIRST_LOAD_GZIP_BYTES / 1024).toFixed(0)} KB gzip)`);
 for (const [k, v] of Object.entries(manifest)) {
-  if (k.startsWith('chunks/')) {
+  if (k.startsWith('chunks/') && !firstScripts.has(k)) {
     console.log(`Lazy chunk: ${k} (${(v.bytes / 1024).toFixed(1)} KB raw / ${(v.gzipBytes / 1024).toFixed(1)} KB gzip)`);
   }
 }

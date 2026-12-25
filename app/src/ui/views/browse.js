@@ -1,12 +1,14 @@
 // Browse, search, filter by category/area/"near me", WoT vs All (includes newcomers),
 // saved items, and streaming multi-relay updates.
-import { el, clear } from '../dom.js';
+import { el, clear, slot } from '../dom.js';
 import { listingCard, shopCard } from '../card.js';
 import { t } from '../../i18n/en.js';
 import { CATEGORIES, titled } from '../../domain/rules.js';
 import { splitByMarket } from '../../domain/listing.js';
 import { dropdown } from '../select.js';
 import { filterListingsForFeed } from '../../domain/trust.js';
+import { marketSwitch } from '../places.js';
+import { NOSTR, SOL } from '../../domain/markets.js';
 
 const EACH = 4; // places one seller gets on the front page
 
@@ -28,7 +30,8 @@ export function renderBrowseView(container, app) {
   };
 
   function filteredListings() {
-    const base = [...app.listings.values()].filter((l) => l.status !== 'paused' && l.visibility !== 'hidden');
+    const market = app.markets.current;
+    const base = [...app.listings.values()].filter((l) => l.status !== 'paused' && l.visibility !== 'hidden' && app.markets.shows(l, market));
     let list = filterListingsForFeed(base, {
       mutedPubkeys: app.mutedPubkeys,
       modListBlockedPubkeys: app.modListBlocked,
@@ -79,21 +82,27 @@ export function renderBrowseView(container, app) {
 
   /** Freeman Market first, then the rest of Nostr under its own heading. Same filters for both. */
   function render() {
-    const { ours, others } = splitByMarket(filteredListings());
+    const market = app.markets.current;
+    const found = splitByMarket(filteredListings());
+    // Only the open market has strangers in it to put further down.
+    const { ours, others } = market === NOSTR ? found : { ours: [...found.ours, ...found.others], others: [] };
+    switcher.show([app.markets.list(), market, app.settings.relayInfo], () => marketSwitch(app));
     const narrowed = Boolean(query.trim() || areaQuery.trim() || category || scope !== 'all');
     grid.replaceChildren(...cards(ours, narrowed));
     if (!ours.length && !(narrowed && others.length)) {
       const looking = !narrowed && !settled();
       grid.append(el('div', { class: 'panel stack grid-full', dataset: { testid: 'browse-empty' } },
-        el('p', { role: 'status' }, t(narrowed ? 'browse.noMatch' : looking ? 'browse.looking' : 'browse.empty')),
+        el('p', { role: 'status' }, t(narrowed ? 'browse.noMatch' : looking ? 'browse.looking' : market === SOL ? 'market.solEmpty' : market === NOSTR ? 'browse.empty' : 'market.groupEmpty')),
         narrowed || looking ? null : el('div', { class: 'actions' },
-          el('a', { class: 'btn primary', href: '#/sell' }, t('browse.sellPrompt')))));
+          el('a', { class: 'btn primary', href: '#/sell' }, t('browse.sellPrompt')),
+          market === NOSTR ? null : el('button', { type: 'button', dataset: { testid: 'see-nostr' }, onClick: () => app.lookAt(NOSTR) }, t('market.seeNostr')))));
     }
     more.classList.toggle('hidden', !others.length);
     moreGrid.replaceChildren(...cards(others, narrowed));
   }
 
   clear(container);
+  const switcher = slot();
   const grid = el('div', { class: 'grid', dataset: { testid: 'browse-grid' } });
   const moreGrid = el('div', { class: 'grid' });
   const more = el('section', { class: 'hidden', dataset: { testid: 'browse-more' } },
@@ -132,13 +141,14 @@ export function renderBrowseView(container, app) {
         el('p', {}, t('browse.heroBody')),
         el('a', { class: 'btn big', href: '#/inperson', dataset: { testid: 'hero-sell' } }, t('browse.heroSell')))) : null,
     visitor ? el('h2', {}, t('browse.title')) : el('h1', {}, t('browse.title')),
-    searchInput, filters, grid, more,
+    switcher, searchInput, filters, grid, more,
   ].filter(Boolean));
 
   render();
 
   const unsub = app.subscribeChange((reason) => {
     if (destroyed) return;
+    if (reason === 'market' || reason === 'settings') { render(); return; }
     if (reason === 'listing' || reason === 'profile' || reason === 'eose' || reason === 'muted' || reason === 'saved' || reason === 'identity') {
       if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = null; if (!destroyed) render(); }, 250);
     }

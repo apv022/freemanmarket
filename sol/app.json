@@ -1,0 +1,12 @@
+{
+  "id": "freemanmarket",
+  "name": "Freeman Market",
+  "version": "0.0.0",
+  "description": "Buy and sell with people you know on Sol, or with anyone on Nostr. Paid wallet to wallet in Bitcoin or Monero.",
+  "exec": "freemanmarket",
+  "ui": "/",
+  "icon": "icon.png",
+  "paired_ui": true,
+  "runs_on": ["any"],
+  "scopes": ["feeds", "blobs", "people", "dial"]
+}

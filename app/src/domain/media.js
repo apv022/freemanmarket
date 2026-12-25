@@ -2,6 +2,7 @@
 // multi-host Blossom (BUD-02 + BUD-11 kind:24242 auth) upload with SHA-256 verification.
 import { sha256Hex } from '../core/crypto.js';
 import { isSafeHttpUrl } from './rules.js';
+import { host } from '../core/host.js';
 
 // Tried in this order. Two copies of a photo are kept, so one server going away doesn't lose it.
 export const DEFAULT_BLOSSOM_SERVERS = [
@@ -86,10 +87,11 @@ export async function buildBlossomUploadAuth(signer, sha256, hosts = [], nowSec 
 function putWithProgress(url, { headers, body, signal }, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open('PUT', url);
-    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+    const to = host.outgoing('PUT', url, headers);
+    x.open(to.method, to.url);
+    for (const [k, v] of Object.entries(to.headers)) x.setRequestHeader(k, v);
     x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
-    x.onload = () => resolve({ ok: x.status >= 200 && x.status < 300, status: x.status, json: async () => JSON.parse(x.responseText) });
+    x.onload = () => { const status = host.status(x); resolve({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(x.responseText) }); };
     x.onerror = () => reject(new Error('upload failed'));
     x.onabort = () => reject(new Error('stopped'));
     if (signal?.aborted) { reject(new Error('stopped')); return; }

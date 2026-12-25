@@ -1,6 +1,7 @@
 // A seller's shop: everything one account has for sale, on one page with one link. There is nothing to set up.
 // Two things or two hundred, it is the same listings, asked for by the seller's key.
-import { el, clear, slot, trustedSvg, copyText } from '../dom.js';
+import { el, clear, slot, trustedSvg, copyText, showToast } from '../dom.js';
+import { host } from '../../core/host.js';
 import { t } from '../../i18n/en.js';
 import { renderQrSvg } from '../../core/qr.js';
 import { nip19, isHex64 } from '../../core/crypto.js';
@@ -41,8 +42,11 @@ export function renderShopView(container, app, param) {
   const more = slot({ class: 'shop-more' });
   container.append(head, tools, line, grid, more);
 
-  const url = () => `${location.href.split('#')[0].split('?')[0]}${app.shopHash(pubkey)}`;
+  const url = () => `${app.linkBase()}${app.shopHash(pubkey)}`;
+  /** On Sol alone, there is nothing a link could open. */
+  const isOpen = () => !host.sol || app.shopListings(pubkey).some((l) => app.markets.isOpen(l));
   async function share() {
+    if (!isOpen()) { showToast(t('places.onlySol'), true); return; }
     const name = sellerName(app, pubkey) || t('shop.title');
     if (navigator.share) { try { await navigator.share({ title: name, url: url() }); return; } catch (err) { if (err?.name === 'AbortError') return; } }
     await copyText(url());
@@ -70,7 +74,7 @@ export function renderShopView(container, app, param) {
       p?.about ? el('p', { class: 'body-text' }, p.about) : null,
       el('div', { class: 'pair' },
         el('button', { type: 'button', dataset: { testid: 'shop-share' }, onClick: share }, t('shop.share')),
-        el('button', { type: 'button', 'aria-pressed': String(qr), dataset: { testid: 'shop-qr' }, onClick: () => { qr = !qr; draw(); } }, t(qr ? 'shop.hideCode' : 'shop.code')),
+        el('button', { type: 'button', 'aria-pressed': String(qr), dataset: { testid: 'shop-qr' }, onClick: () => { if (!isOpen()) { showToast(t('places.onlySol'), true); return; } qr = !qr; draw(); } }, t(qr ? 'shop.hideCode' : 'shop.code')),
         own ? el('a', { class: 'btn', href: '#/listings' }, t('mine.title')) : el('button', { type: 'button', onClick: () => app.toggleFollowSeller(pubkey) }, t(app.myFollows.has(pubkey) ? 'browse.followingSeller' : 'browse.followSeller'))),
       qr ? el('div', { class: 'stack' }, el('div', { class: 'qr-box' }, trustedSvg(renderQrSvg(url()))), el('p', { class: 'small muted center' }, t('shop.codeNote'))) : null));
 

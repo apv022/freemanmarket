@@ -5,10 +5,11 @@ import { decodeBolt11 } from '../core/bolt11.js';
 import { checkLud21Verify, requestLud16Invoice } from '../pay/lightning.js';
 import { formatSats } from '../core/money.js';
 import { listingPrice } from './price.js';
+import { host } from '../core/host.js';
 
 export async function runReadiness(app, item) {
   const rows = await Promise.all([
-    wallet(app, item), relays(app), price(app, item), offline(),
+    wallet(app, item), relays(app), price(app, item), offline(), page(app),
   ]);
   const flat = rows.flat();
   if (app.rehearsalMode) flat.unshift({ name: t('practice.tag'), state: 'bad', text: t('check.practice') });
@@ -41,7 +42,7 @@ async function wallet(app, item) {
 }
 
 async function relays(app) {
-  const res = await Promise.all(app.settings.relays.map((r) => app.pool.roundTrip(r)));
+  const res = await Promise.all(app.markets.writable('nostr').map((r) => app.pool.roundTrip(r)));
   const n = res.filter((r) => r.ok).length;
   return { name: t('check.relays'), state: n ? (n > 1 ? 'ok' : 'warn') : 'warn', text: n ? t('check.relaysOk', { n, all: res.length }) : t('check.relaysNone') };
 }
@@ -52,6 +53,14 @@ async function price(app, item) {
   try {
     return { name, state: 'ok', text: t('check.priceFiat', { fiat: listingPrice(item), sats: formatSats(await app.resolveSatsAmount(item)) }) };
   } catch { return { name, state: 'bad', text: t('check.priceBad') }; }
+}
+
+/** Codes made on an Anchor open on a public copy. If that is down, the wallet code still works by itself. */
+async function page(app) {
+  if (!host.sol) return [];
+  let ok = false;
+  try { ok = (await fetch(`${app.linkBase()}BUILD_HASH.json`, { signal: AbortSignal.timeout(6000) })).ok; } catch { /* down */ }
+  return { name: t('check.page'), state: ok ? 'ok' : 'warn', text: t(ok ? 'check.pageOk' : 'check.pageNo', { at: new URL(app.linkBase()).host }) };
 }
 
 async function offline() {

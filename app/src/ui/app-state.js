@@ -4,6 +4,8 @@
 // multi-source FX quotes, and iOS resume reconnection.
 import { createStore, requestPersistentStorage, migrateSnapshot } from '../core/storage.js';
 import { RelayPool, DEFAULT_RELAYS, normalizeRelayUrl } from '../core/relays.js';
+import { host, linkBase, SOL_RELAY } from '../core/host.js';
+import { Markets, NOSTR, SOL } from '../domain/markets.js';
 import { wrapNip17, unwrapNip17, isHex64, nip19 } from '../core/crypto.js';
 import { fetchMultiSourceRate } from '../core/fx.js';
 import {
@@ -71,7 +73,10 @@ export class FreemanApp {
     this.soundEnabled = true;
 
     this.settings = {
-      relays: [...DEFAULT_RELAYS],
+      relays: [...DEFAULT_RELAYS], // the open Nostr market
+      relayInfo: {},               // relay -> { name, read, write }, for those the owner has touched
+      markets: [],                 // the owner's own groups: { id, name, relays }
+      linkBase: '',                // inside Sol: the public copy that links and codes point at
       blossomServers: [...DEFAULT_BLOSSOM_SERVERS],
       esploraUrl: DEFAULT_ESPLORA_SERVERS.mainnet[0].url,
       esploraNetwork: 'mainnet',
@@ -82,6 +87,7 @@ export class FreemanApp {
     };
 
     this.belongings = new Belongings(this.store); // each account's wallet, follows, hides and saved items
+    this.markets = new Markets(this); // which relays belong together, and where each listing went
 
     this.pool = new RelayPool({ relays: this.settings.relays });
     this.nwcClients = new Map(); // connection link -> client
@@ -130,10 +136,10 @@ export class FreemanApp {
         return { kind, nwc, lud16 };
       },
       resolveSats: (l) => this.resolveSatsAmount(l),
-      relays: () => this.settings.relays,
+      relays: () => this.markets.writable(NOSTR),
       sellerName: (l) => this.identity.recordFor(l.pubkey)?.name || '',
       deliver: (ev) => this.deliver(ev),
-      onChange: () => this.notify('till'),
+      onChange: () => { this.refreshInbox(); this.notify('till'); },
       onPaid: (sale) => this.handleSalePaid(sale),
     });
   }
@@ -184,7 +190,7 @@ export class FreemanApp {
     if (typeof window !== 'undefined') {
       const qs = new URLSearchParams(window.location.search);
       const qRelays = qs.get('relays');
-      const local = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+      const local = !host.sol && ['127.0.0.1', 'localhost'].includes(window.location.hostname);
       if (qRelays && local) { // tests only: on a real site a link must not choose someone's relays
         const list = qRelays.split(',').map(normalizeRelayUrl).filter(Boolean);
         if (list.length) this.settings.relays = list;
@@ -192,9 +198,10 @@ export class FreemanApp {
       if (qs.get('rehearsal') === '1') this.rehearsalMode = true;
     }
 
-    this.pool.setRelays(this.settings.relays);
+    this.useRelays();
     this.identity.pool = this.pool;
     await this.identity.load();
+    await this.markets.load();
     this.takenDown = (await this.store.get('taken_down_v1')) || {};
     this.orderPay = (await this.store.get('order_pay_v1')) || {};
     this.ordersSeen = (await this.store.get('orders_seen_v1')) || {};
@@ -209,6 +216,8 @@ export class FreemanApp {
         }
       }
     }
+
+    await this.markets.adoptOld([...this.listings.values()].filter((l) => this.isMine(l)));
 
     // Before accounts were kept apart, one wallet served them all: it stays with every account that was selling.
     const selling = this.myPubkeys().filter((k) => [...this.listings.values()].some((l) => l.pubkey === k));
@@ -247,6 +256,7 @@ export class FreemanApp {
     const waiting = await this.store.get('outbox_v1');
     if (Array.isArray(waiting)) this.outbox = waiting;
     await Promise.all([this.till.load(), this.inbox.load()]);
+    this.tellOwn();
     this.clearShelf();
     if (!light) this.startNetwork();
     this.notify('init');
@@ -264,6 +274,7 @@ export class FreemanApp {
     this.networkStarted = true;
     this.restartDmSubscription();
     this.flushOutbox();
+    this.sendMissing();
     this.watchChainOrders();
     this.catchUpOrders();
     if (this.identity.identities.length) requestPersistentStorage();
@@ -275,16 +286,42 @@ export class FreemanApp {
     client.onPaymentReceived((n) => this.till.hint(n?.payment_hash));
   }
 
-  /** Send a signed event. If no relay takes it now, keep it and try again until one does. */
-  async deliver(event, relays = null) {
+  tellOwn() { host.own([...this.markets.relays(), this.settings.esploraUrl, ...Object.values(this.belongings.wallets).map((w) => w.xmrHelperUrl)]); }
+
+  /** Tell the relay pool, and inside Sol the Anchor, which addresses are the owner's own. */
+  useRelays() {
+    const all = [...new Set(this.markets.list().flatMap((m) => m.relays))];
+    this.tellOwn();
+    this.pool.setRelays(all, { read: this.markets.readable(NOSTR), write: this.markets.writable(NOSTR) });
+  }
+
+  /**
+   * Send a signed event. If no relay takes it now, keep it and try again until one does. An empty list of relays is
+   * nobody, and never "the usual ones". `place` says which market a listing is being put in.
+   */
+  async deliver(event, relays = null, { place = null, extra = null, remember = true } = {}) {
+    if (relays && !relays.length) return { ok: true, nobody: true };
     let ok = false;
-    try { ok = (await this.pool.publish(event, relays)).ok; } catch (err) { logWarn('send', err?.message || 'not sent'); }
+    try { ok = (await this.pool.publish(event, relays, undefined, { extra, remember })).ok; } catch (err) { logWarn('send', err?.message || 'not sent'); }
+    const same = (o) => o.event.id === event.id && o.place?.market === place?.market && String(o.relays) === String(relays);
     if (!ok) {
-      this.outbox = [...this.outbox.filter((o) => o.event.id !== event.id), { event, relays, at: Date.now() }].slice(-200);
+      this.outbox = [...this.outbox.filter((o) => !same(o)), { event, relays, at: Date.now(), ...(place ? { place } : {}), ...(extra ? { extra } : {}), ...(remember ? {} : { remember }) }].slice(-200);
       await this.store.set('outbox_v1', this.outbox);
       this.scheduleOutbox();
-    }
+    } else if (place) await this.markets.arrived(place.coord, place.market, event.id);
     return { ok };
+  }
+
+  /** A listing that never reached one of its markets, because the phone was closed or the relay was away for days. */
+  sendMissing() {
+    for (const l of this.listings.values()) {
+      const p = this.markets.placed[l.coord];
+      if (!p || !this.isMine(l)) continue;
+      for (const { id, relays } of this.markets.routes(l)) {
+        if (this.markets.isThere(l, id) || this.outbox.some((o) => o.event.id === l.id && o.place?.market === id)) continue;
+        this.deliver(l.raw, relays, { place: { coord: l.coord, market: id } });
+      }
+    }
   }
 
   scheduleOutbox(ms = 4000) {
@@ -297,13 +334,18 @@ export class FreemanApp {
     if (this.flushing || !this.outbox.length) return;
     this.flushing = true;
     try {
+      const away = new Set(); // relays that didn't answer this time: what waits for them stays in order, and holds up nothing else
       for (const item of [...this.outbox]) {
+        const to = String(item.relays || '');
         let done = Date.now() - item.at > 3 * 86400e3; // give up after three days
-        if (!done) {
-          try { done = (await this.pool.publish(item.event, item.relays)).ok; } catch { done = true; }
+        if (!done && !away.has(to)) {
+          try {
+            done = (await this.pool.publish(item.event, item.relays, undefined, { extra: item.extra || null, remember: item.remember !== false })).ok;
+            if (done && item.place) await this.markets.arrived(item.place.coord, item.place.market, item.event.id);
+          } catch { done = true; }
         }
-        if (!done) break; // still no signal; keep the order
-        this.outbox = this.outbox.filter((o) => o.event.id !== item.event.id);
+        if (!done) { away.add(to); continue; }
+        this.outbox = this.outbox.filter((o) => o !== item);
       }
       await this.store.set('outbox_v1', this.outbox);
     } finally {
@@ -314,12 +356,14 @@ export class FreemanApp {
 
   async persistSettings() {
     await this.store.set('settings_v2', this.settings);
-    this.pool.setRelays(this.settings.relays);
+    this.useRelays();
+    this.refreshInbox();
     this.notify('settings');
   }
 
   async persistWallets() {
     await this.belongings.saveWallets();
+    this.tellOwn();
     this.notify('wallets');
   }
 
@@ -341,10 +385,11 @@ export class FreemanApp {
     // Your own listings first, then Freeman Market's, so a busy feed can't push them out of the phone.
     const mine = new Set(this.identity.identities.map((i) => i.pubkey));
     const rank = (l) => (mine.has(l.pubkey) ? 2 : l.categories.includes(MARKET_TAG) ? 1 : 0);
-    const raw = [...this.listings.values()]
+    const kept = [...this.listings.values()]
       .sort((a, b) => rank(b) - rank(a) || b.createdAt - a.createdAt)
-      .filter((l, i) => rank(l) === 2 || i < 120).map((l) => l.raw); // all of your own, or a big shop's stock would be forgotten
-    await this.store.set('cached_listings_v2', raw);
+      .filter((l, i) => rank(l) === 2 || i < 120); // all of your own, or a big shop's stock would be forgotten
+    await this.store.set('cached_listings_v2', kept.map((l) => l.raw));
+    await this.store.set('seen_v1', Object.fromEntries(kept.map((l) => [l.id, [...this.markets.seenOn(l)]]).filter(([, urls]) => urls.length)));
   }
 
   /**
@@ -365,6 +410,8 @@ export class FreemanApp {
   startFeedSubscription() {
     if (this.activeFeedSub) this.activeFeedSub.close();
     this.feedSettled = false;
+    const market = this.markets.current; // looking only: nothing of yours is sent
+    const here = new Set();
     this.activeFeedSub = this.pool.subscribe(
       [
         // Asked for by name, or other shops' newest 150 would crowd them out.
@@ -374,11 +421,38 @@ export class FreemanApp {
       ],
       {
         bulk: (ev) => Array.isArray(ev.tags) && ev.tags.some((x) => x?.[0] === 't' && x[1] === MARKET_TAG), // ours first
-        onEvent: (ev) => this.ingestEvent(ev),
-        onEose: (_url, all) => { if (all) this.feedSettled = true; this.notify('eose'); },
+        relays: this.markets.readable(market),
+        onEvent: (ev) => { if (ev.kind === KIND_LISTING) here.add(ev.id); this.ingestEvent(ev); },
+        onEose: (url, all) => {
+          if (url === SOL_RELAY) this.dropUnshared(here);
+          if (all) this.feedSettled = true;
+          this.notify('eose');
+        },
       }
     );
   }
+
+  /** Somebody on Sol who stopped showing you their things: the Anchor no longer has them, so neither does this page. */
+  dropUnshared(here) {
+    for (const l of [...this.listings.values()]) {
+      const seen = this.markets.seenOn(l);
+      if (this.isMine(l) || here.has(l.id) || seen.size !== 1 || !seen.has(SOL_RELAY)) continue;
+      this.listings.delete(l.coord);
+      this.cacheListingsSoon();
+    }
+  }
+
+  /** Look at another market. It changes what you see and nothing else. */
+  async lookAt(id) {
+    if (id === this.markets.current) return;
+    await this.markets.look(id);
+    this.startFeedSubscription();
+    this.refreshInbox();
+    this.notify('market');
+  }
+
+  /** Listen in the right places after something changed which markets are in use. */
+  refreshInbox() { if (this.networkStarted && this.inboxAt !== String(this.markets.inbox())) this.restartDmSubscription(); }
 
   /**
    * Subscribe to NIP-17 gift wraps (`kind:1059`) for BOTH the active identity AND all
@@ -393,6 +467,7 @@ export class FreemanApp {
       if (rec?.pubkey) pubkeys.push(rec.pubkey);
     }
     const unique = [...new Set(pubkeys.filter(isHex64))];
+    this.inboxAt = String(this.markets.inbox());
     if (!unique.length) return;
     // Your own shop, in case it was set up on another phone.
     if (mine.length) this.fetchMyListings({ wide: false }).catch(() => {});
@@ -400,7 +475,8 @@ export class FreemanApp {
     this.activeDmSub = this.pool.subscribe(
       [{ kinds: [1059], '#p': unique }],
       {
-        onEvent: (ev) => this.handleIncomingGiftWrap(ev),
+        relays: this.markets.inbox(),
+        onEvent: (ev, url) => this.handleIncomingGiftWrap(ev, url),
       }
     );
   }
@@ -416,6 +492,7 @@ export class FreemanApp {
     // Ask the wallet first. It needs no relay.
     this.till.wake().catch(() => {});
     this.clearShelf();
+    if (away > 4000) host.wake();
     this.pool.reconnectAll({ force: away > 4000 });
     this.inbox.resume();
     this.flushOutbox();
@@ -505,7 +582,9 @@ export class FreemanApp {
 
   async fetchListingByCoord({ kind = KIND_LISTING, pubkey, d, relays = [], facts = true }) {
     const coord = `${kind}:${pubkey}:${d}`;
-    const targetRelays = [...new Set([...(relays || []), ...this.settings.relays])];
+    // Inside Sol, a page that names no relays isn't a reason to go asking the open ones.
+    const open = !host.sol || relays?.length || this.markets.usesNostr();
+    const targetRelays = [...new Set([...(relays || []), ...(open ? this.markets.readable(NOSTR) : []), ...(host.sol ? this.markets.inbox() : [])])];
     // Add any hint relays temporarily so a brand-new phone finds the seller's listing immediately
     for (const r of relays || []) this.pool.ensureRelay(r);
 
@@ -530,7 +609,7 @@ export class FreemanApp {
     for (const ev of events) this.ingestEvent(ev);
   }
 
-  async handleIncomingGiftWrap(wrapEvent) {
+  async handleIncomingGiftWrap(wrapEvent, url = '') {
     const pTag = (wrapEvent.tags || []).find((t) => t[0] === 'p')?.[1];
     if (!isHex64(pTag)) return;
 
@@ -542,7 +621,7 @@ export class FreemanApp {
     if (!signer || !signer.canSign) return;
 
     if (signer.type === SIGNER_TYPES.NIP46 || signer.type === SIGNER_TYPES.NIP07) {
-      this.inbox.take(wrapEvent, pTag, () => unwrapNip17(wrapEvent, signer), ({ rumor }) => this.readRumor(rumor, pTag));
+      this.inbox.take(wrapEvent, pTag, () => unwrapNip17(wrapEvent, signer), ({ rumor }) => this.readRumor(rumor, pTag, url));
       return;
     }
     let unwrapped;
@@ -551,10 +630,10 @@ export class FreemanApp {
     } catch {
       return;
     }
-    await this.readRumor(unwrapped.rumor, pTag);
+    await this.readRumor(unwrapped.rumor, pTag, url);
   }
 
-  async readRumor(rumor, pTag) {
+  async readRumor(rumor, pTag, url = '') {
     if ((rumor.tags || []).some((t) => t[0] === 'sale')) { this.till.onBuyerNote(rumor); return; }
     const orderId = (rumor.tags || []).find((t) => t[0] === 'order')?.[1]
       || (rumor.tags || []).find((t) => t[0] === 'subject')?.[1];
@@ -563,6 +642,7 @@ export class FreemanApp {
     const known = this.orderEvents.get(orderId)?.has(rumor.id);
     await this.recordOrderRumor(orderId, rumor);
     if (known) return;
+    if (url) await this.markets.route(orderId, this.markets.cameFrom(url, this.listings.get(this.orders.get(orderId)?.listingCoord))); // answer the way it came
 
     // Auto-respond in Sell-in-Person mode when a buyer taps Pay on the active listing!
     const order = this.orders.get(orderId);
@@ -738,12 +818,14 @@ export class FreemanApp {
   /** A private way back to one order, for a buyer with no account: the key made for this seller, inside the link. */
   orderLink(order) {
     const rec = this.identity.buyerRecordByPubkey(order.buyerPubkey);
-    if (!rec) return null;
+    if (!rec || !this.markets.routeOf(order.id, this.listings.get(order.listingCoord)).includes(NOSTR)) return null; // the link opens on a website, which can only reach the open relays
     const bytes = new TextEncoder().encode(JSON.stringify([1, order.sellerPubkey, rec.skHex, order.id]));
     let bin = '';
     for (const b of bytes) bin += String.fromCharCode(b);
-    return `${location.href.split('#')[0].split('?')[0]}#/keep/${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+    return `${this.linkBase()}#/keep/${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
   }
+
+  linkBase() { return linkBase(this.settings); }
 
   async openOrderLink(code) {
     const [v, seller, skHex, orderId] = JSON.parse(atob(code.replace(/-/g, '+').replace(/_/g, '/')));
@@ -799,16 +881,24 @@ export class FreemanApp {
     // Two phones, two clocks. Never dated before what it answers, or it would be sorted ahead of it and refused.
     const last = Math.max(0, ...[...(this.orderEvents.get(orderId)?.values() || [])].map((e) => e.created_at));
     if (rumorTemplate.created_at <= last) rumorTemplate = { ...rumorTemplate, created_at: last + 1 };
-    const peerRelays = this.dmRelaysByPubkey.get(recipientPubkey) || this.settings.relays;
-    const targetRelays = [...new Set([...peerRelays, ...this.settings.relays])];
+    const about = rumorTemplate.tags.find((x) => x[0] === 'item')?.[1] || this.orders.get(orderId)?.listingCoord;
+    const ids = this.markets.routeOf(orderId, this.listings.get(about));
+    await this.markets.route(orderId, ids);
+    const link = ids.includes(SOL) ? await this.markets.solLink(signer, myPubkey) : null; // so they can answer
 
     const { wrap: peerWrap, rumor } = await wrapNip17(rumorTemplate, signer, recipientPubkey);
     const { wrap: selfWrap } = await wrapNip17(rumor, signer, myPubkey);
 
     await this.recordOrderRumor(orderId, rumor);
     if (signer.type === SIGNER_TYPES.NIP46 || signer.type === SIGNER_TYPES.NIP07) await this.inbox.know(selfWrap, myPubkey); // our own words, no need to ask to read them
-    this.deliver(selfWrap, this.settings.relays);
-    const peerRes = await this.deliver(peerWrap, targetRelays);
+    const sent = ids.map((id) => {
+      const relays = this.markets.writable(id);
+      this.deliver(selfWrap, relays, id === SOL ? { extra: { self: true } } : {});
+      if (id === SOL) return this.deliver(peerWrap, relays, { extra: { bind: link } });
+      return this.deliver(peerWrap, id === NOSTR ? [...new Set([...(this.dmRelaysByPubkey.get(recipientPubkey) || relays), ...relays])] : relays);
+    });
+    const peerRes = { ok: (await Promise.all(sent)).some((x) => x.ok && !x.nobody) };
+    this.refreshInbox();
     return { rumor, publishResult: peerRes };
   }
 
@@ -826,24 +916,58 @@ export class FreemanApp {
     });
     const ev = await signer.signEvent({ kind: 0, tags: [], content });
     this.ingestEvent(ev);
-    const res = await this.deliver(ev);
-
-    // Publish NIP-65 (kind:10002) and NIP-17 DM inbox relays (kind:10050)
-    const rList = await signer.signEvent({
-      kind: 10002,
-      tags: this.settings.relays.map((r) => ['r', r]),
-      content: '',
-    });
-    const dmList = await signer.signEvent({
-      kind: 10050,
-      tags: this.settings.relays.slice(0, 3).map((r) => ['relay', r]),
-      content: '',
-    });
-    this.deliver(rList);
-    this.deliver(dmList);
     const rec = this.identity.getActiveRecord();
+    const res = await this.tellProfile(rec.pubkey, ev);
     if (rec) await this.identity.updateProfileMeta(rec.id, { name, about, picture, lud16 });
     return res;
+  }
+
+  /** A name and picture go to the markets this account sells in. On a website that always includes Nostr. */
+  async tellProfile(pubkey, ev) {
+    const k = (this.markets.known[pubkey] ||= {});
+    k.p = ev;
+    const ids = this.markets.profilePlaces(pubkey);
+    k.m = Object.fromEntries(ids.map((id) => [id, ev.id]));
+    await this.markets.saveKnown();
+    const sent = ids.map((id) => this.deliver(ev, this.markets.writable(id)));
+    if (ids.includes(NOSTR)) this.tellRelays(pubkey).catch((err) => logWarn('profile', err?.message || 'not sent'));
+    const all = await Promise.all(sent);
+    return { ok: all.every((x) => x.ok) };
+  }
+
+  /** NIP-65 (kind:10002) and NIP-17 (kind:10050): where other apps find this account and its inbox. */
+  async tellRelays(pubkey) {
+    const rec = this.identity.recordFor(pubkey);
+    const signer = this.identity.signerFor(pubkey);
+    if (!signer?.canSign || rec?.isExistingPublicProfile) return; // theirs already says so, and isn't ours to replace
+    const tag = (u) => { const { read, write } = this.markets.info(u); return read && write ? ['r', u] : ['r', u, read ? 'read' : 'write']; };
+    this.deliver(await signer.signEvent({ kind: 10002, tags: this.settings.relays.filter((u) => this.markets.info(u).read || this.markets.info(u).write).map(tag), content: '' }));
+    this.deliver(await signer.signEvent({ kind: 10050, tags: this.markets.readable(NOSTR).slice(0, 3).map((u) => ['relay', u]), content: '' }));
+  }
+
+  /** The first thing an account lists in a market brings its name along, and on Sol the note that says whose key it is. */
+  introduce(pubkey, id) {
+    const key = `${pubkey}:${id}`;
+    this.introducing ||= new Map();
+    if (!this.introducing.has(key)) this.introducing.set(key, this.introduceTo(pubkey, id).finally(() => this.introducing.delete(key)));
+    return this.introducing.get(key);
+  }
+
+  async introduceTo(pubkey, id) {
+    const signer = this.identity.signerFor(pubkey);
+    if (!signer?.canSign || (id === NOSTR && !host.sol)) return;
+    const k = (this.markets.known[pubkey] ||= {});
+    if (id === SOL) {
+      const link = await this.markets.solLink(signer, pubkey);
+      if (k.linked !== link.id && (await this.deliver(link, [SOL_RELAY])).ok) { k.linked = link.id; await this.markets.saveKnown(); }
+    }
+    const rec = this.identity.recordFor(pubkey);
+    if (!k.p) k.p = this.pool.store.getAddressable(0, pubkey) || (rec.isExistingPublicProfile ? null : await signer.signEvent({ kind: 0, tags: [], content: JSON.stringify({ name: rec.name, display_name: rec.name, ...(rec.picture ? { picture: rec.picture } : {}) }) }));
+    if (!k.p || k.m?.[id] === k.p.id) return;
+    k.m = { ...k.m, [id]: k.p.id };
+    await this.markets.saveKnown();
+    this.deliver(k.p, this.markets.writable(id));
+    if (id === NOSTR) await this.tellRelays(pubkey);
   }
 
   /** A new seller: a key made on this phone, then straight on. Telling the relays happens behind their back. */
@@ -860,15 +984,29 @@ export class FreemanApp {
 
   setCounterItem(coord) { this.belongings.setCounter(coord); }
 
-  async publishListing(input, { draft = false } = {}) {
+  /** `places` are the markets it goes to, and it goes nowhere else. None at all keeps it on this device. */
+  async publishListing(input, { draft = false, places = this.markets.usual() } = {}) {
     const signer = this.identity.getActiveSigner(this.pool);
     if (!signer || !signer.canSign) throw new Error('Create a seller account or sign in first.');
-    const tmpl = buildListingEventTemplate(input, { draft });
+    const ids = places.filter((id) => this.markets.has(id));
+    const tmpl = this.markets.mark(buildListingEventTemplate(input, { draft }), ids);
     const signed = await signer.signEvent(tmpl);
+    const listing = parseListingEvent(signed);
+    await this.markets.place(listing.coord, ids); // written down before anything leaves
     this.pool.store.accept(signed);
     this.ingestEvent(signed);
-    const sent = this.deliver(signed); // keeps trying; the counter works without waiting for it
-    return { event: signed, listing: parseListingEvent(signed), sent };
+    const sent = this.sendListing(listing, signed); // keeps trying; the counter works without waiting for it
+    this.refreshInbox();
+    return { event: signed, listing, sent };
+  }
+
+  /** To each of its markets on its own, so one that is away doesn't pass for the other having it. */
+  async sendListing(l, ev, routes = this.markets.routes(l)) {
+    const each = await Promise.all(routes.map(async ({ id, relays }) => {
+      this.introduce(l.pubkey, id).catch((err) => logWarn('profile', err?.message || 'not sent'));
+      return { id, ...(await this.deliver(ev, relays, { place: { coord: l.coord, market: id } })) };
+    }));
+    return { ok: each.every((x) => x.ok), each };
   }
 
   // --- Your own listings ---
@@ -890,13 +1028,16 @@ export class FreemanApp {
 
   /** Short, so the code scans across a table. Relays are only named when they aren't the ones every copy starts with. */
   shopHash(pubkey) {
-    const relays = this.settings.relays.filter((r) => !DEFAULT_RELAYS.includes(r)).slice(0, 2);
+    const own = this.shopListings(pubkey);
+    const relays = (own.length ? [...new Set(own.flatMap((l) => this.markets.hints(l)))] : this.markets.writable(NOSTR)).filter((r) => !DEFAULT_RELAYS.includes(r)).slice(0, 2);
     return `#/shop/${relays.length ? nip19.nprofileEncode({ pubkey, relays }) : nip19.npubEncode(pubkey)}`;
   }
 
   /** True once somebody answered, so an empty shop can be told apart from no signal. */
   async fetchShop(pubkey, hints = []) {
-    const relays = [...new Set([...this.settings.relays, ...hints])];
+    const about = this.shopListings(pubkey);
+    const near = about.length ? about.flatMap((l) => this.markets.readFor(l)) : host.sol && !hints.length ? this.markets.inbox() : [...this.markets.readable(NOSTR), ...(host.sol ? this.markets.inbox() : [])];
+    const relays = [...new Set([...near, ...hints])];
     const got = await this.pool.queryOnce([{ kinds: [KIND_LISTING, 5], authors: [pubkey], limit: 300 }, { kinds: [0, 10050], authors: [pubkey], limit: 4 }], { relays, timeoutMs: 6000 });
     got.forEach((ev) => this.ingestEvent(ev));
     return got.length > 0 || this.pool.getStatus().some((r) => r.state === 'open');
@@ -911,35 +1052,47 @@ export class FreemanApp {
     if (!authors.length) return 0;
     const ask = [{ kinds: [KIND_LISTING, KIND_LISTING_DRAFT, 5], authors, limit: 300 }];
     const near = [...ask, { kinds: [0, 10002], authors, limit: 20 }];
-    const got = await this.pool.queryOnce(near, { timeoutMs: 6000 });
+    const got = await this.pool.queryOnce(near, { relays: this.markets.inbox(), timeoutMs: 6000 });
     got.forEach((ev) => this.ingestEvent(ev));
-    if (wide) {
+    if (wide && this.markets.usesNostr()) {
       const more = got.filter((e) => e.kind === 10002)
         .flatMap((e) => e.tags.filter((x) => x[0] === 'r' && x[2] !== 'read').map((x) => normalizeRelayUrl(x[1])))
-        .filter((u) => u && !this.settings.relays.includes(u));
+        .filter((u) => u && !this.markets.relays().includes(u));
       const urls = [...new Set(more)].slice(0, 6);
       if (urls.length) (await this.pool.queryOnce(ask, { relays: urls, timeoutMs: 6000 })).forEach((ev) => { this.homes.set(ev.pubkey, urls); this.ingestEvent(ev); });
     }
     return this.myListings().length;
   }
 
-  /** Sign a new version of one of your listings and put it out everywhere the old one was. */
-  async replaceListing(l, template) {
+  /** Sign a new version of one of your listings and put it out where the old one was. */
+  async replaceListing(l, template, routes = this.markets.routes(l)) {
     const signer = this.identity.signerFor(l.pubkey);
     if (!signer?.canSign) throw new Error('This listing belongs to an account that isn’t on this phone.');
     const signed = await signer.signEvent(template);
     this.pool.store.accept(signed);
     this.ingestEvent(signed);
     await this.persistCachedListings(); // now, not in a moment: the browser may be about to close
-    return { listing: this.listings.get(l.coord), sent: this.deliver(signed, this.relaysFor(l)) };
+    this.refreshInbox();
+    return { listing: this.listings.get(l.coord), sent: this.sendListing(l, signed, routes) };
   }
 
-  relaysFor(l) {
-    const extra = this.homes.get(l.pubkey);
-    return extra ? [...new Set([...this.settings.relays, ...extra])] : null;
+  /** `places`, when given, is where it should be from now on. A market it leaves is asked to delete it. */
+  async editListing(l, input, { places = null } = {}) {
+    const before = this.markets.places(l);
+    const ids = places ? places.filter((id) => this.markets.has(id)) : before;
+    const left = before.filter((id) => !ids.includes(id));
+    const template = this.markets.mark(buildListingEditTemplate(l, input), ids);
+    if (left.length) {
+      const signer = this.identity.signerFor(l.pubkey);
+      if (!signer?.canSign) throw new Error('This listing belongs to an account that isn’t on this phone.');
+      const stays = new Set(this.markets.routes(l, ids).flatMap((x) => x.relays)); // a relay in both markets still has it
+      const gone = await signer.signEvent(buildDeleteListingTemplate(l, 'No longer listed here', template.created_at));
+      template.created_at += 1;
+      for (const { relays } of this.markets.routes(l, left)) this.deliver(gone, relays.filter((u) => !stays.has(u)), { remember: false }); // it isn't gone for us
+    }
+    if (places) await this.markets.place(l.coord, ids);
+    return this.replaceListing(l, template, this.markets.routes(l, ids));
   }
-
-  async editListing(l, input) { return this.replaceListing(l, buildListingEditTemplate(l, input)); }
   async setListingStock(l, n) { return this.replaceListing(l, buildStockTemplate(l, n)); }
 
   /**
@@ -958,8 +1111,11 @@ export class FreemanApp {
     await this.store.set('taken_down_v1', this.takenDown);
     this.listings.delete(l.coord);
     await this.persistCachedListings();
+    const routes = this.markets.routes(l);
+    await this.markets.forget(l.coord);
     this.notify('listing');
-    return this.deliver(signed, this.relaysFor(l));
+    const all = await Promise.all(routes.map(({ relays }) => this.deliver(signed, relays)));
+    return { ok: all.every((x) => x.ok) };
   }
 
   // --- The accounts on this phone ---
@@ -969,6 +1125,8 @@ export class FreemanApp {
     const rec = this.identity.recordFor(ev.pubkey);
     if (!rec) return;
     this.ownMeta.set(ev.pubkey, meta);
+    const k = (this.markets.known[ev.pubkey] ||= {});
+    if (!k.p || k.p.created_at < ev.created_at) { k.p = ev; this.markets.saveKnown().catch(() => {}); }
     if ((rec.profileAt || 0) > ev.created_at) return; // an old copy from a slow relay
     const p = this.profiles.get(ev.pubkey);
     if ((!p.name || p.name === rec.name) && p.picture === (rec.picture || '')) return;
@@ -986,7 +1144,7 @@ export class FreemanApp {
   async saveProfile(rec, { name, picture }) {
     const signer = this.identity.signerFor(rec.pubkey);
     if (!signer?.canSign) throw new Error('This account isn’t on this phone.');
-    const evs = await this.pool.queryOnce([{ kinds: [0], authors: [rec.pubkey], limit: 3 }], { timeoutMs: 3000, enough: (e) => e.length > 0 }).catch(() => []);
+    const evs = await this.pool.queryOnce([{ kinds: [0], authors: [rec.pubkey], limit: 3 }], { relays: this.markets.inbox(), timeoutMs: 3000, enough: (e) => e.length > 0 }).catch(() => []);
     evs.forEach((ev) => this.ingestEvent(ev));
     const meta = { ...(this.ownMeta.get(rec.pubkey) || {}), name, display_name: name };
     if (picture !== undefined) { if (picture) meta.picture = picture; else delete meta.picture; }
@@ -995,7 +1153,7 @@ export class FreemanApp {
     await this.identity.updateProfileMeta(rec.id, { name, picture: meta.picture || '', profileAt: at });
     this.ingestEvent(signed);
     this.notify('identity');
-    return this.deliver(signed);
+    return this.tellProfile(rec.pubkey, signed);
   }
 
   /** What would be left hanging if this account came off the phone. */
@@ -1019,6 +1177,8 @@ export class FreemanApp {
         this.orders.delete(o.id);
         this.orderEvents.delete(o.id);
       }
+      delete this.markets.known[rec.pubkey];
+      this.markets.saveKnown().catch(() => {});
       this.homes.delete(rec.pubkey);
       this.ownMeta.delete(rec.pubkey);
     }
@@ -1366,7 +1526,6 @@ export class FreemanApp {
   async buyerStartOrder(listing, { quantity = 1, inPerson = false, note = '' } = {}) {
     const by = this.activeKey;
     const { signer, ephemeral } = await this.identity.getOrCreateBuyerSignerForSeller(listing.pubkey);
-    this.restartDmSubscription();
     if (!inPerson) requestPersistentStorage();
     const info = CURRENCIES[listing.currency];
     const shipping = listing.delivery === 'shipping' && listing.shippingCostUnits > 0n && info ? listing.shippingCostUnits : 0n;
@@ -1384,6 +1543,8 @@ export class FreemanApp {
       inPerson,
     });
     const orderId = rumor.tags.find((t) => t[0] === 'order')[1];
+    await this.markets.route(orderId, this.markets.seenIn(listing).slice(0, 1)); // through the market they found it in
+    this.restartDmSubscription();
     if (ephemeral && by) { this.orderBy = { ...this.orderBy, [orderId]: by }; await this.store.set('order_by_v1', this.orderBy); }
     await this.sendOrderRumor(orderId, rumor, signer, listing.pubkey);
     // The words go as an ordinary private message (NIP-17), so a seller sees them in any Nostr app that reads those.
@@ -1478,12 +1639,15 @@ export class FreemanApp {
       note,
     });
     const signed = await signer.signEvent(tmpl);
-    const res = await this.pool.publish(signed);
+    const res = await this.pool.publish(signed, this.noteRelays(this.listings.get(order.listingCoord), order.id));
     this.ingestEvent(signed);
     order.reviewed = true;
     this.notify(`order:${order.id}`);
     return res;
   }
+
+  /** Notes and reports are public, so they stay in the market they are about. On Sol there is nobody to show one to. */
+  noteRelays(l, orderId = '') { return (orderId ? this.markets.routeOf(orderId, l) : this.markets.seenIn(l)).filter((id) => id !== SOL).flatMap((id) => this.markets.writable(id)); }
 
   async reportListing(listing, reportType, reason) {
     const { signer } = await this.identity.getOrCreateBuyerSignerForSeller(listing.pubkey);
@@ -1494,7 +1658,7 @@ export class FreemanApp {
       reason,
     });
     const signed = await signer.signEvent(tmpl);
-    const res = await this.pool.publish(signed);
+    const res = await this.pool.publish(signed, this.noteRelays(listing));
     this.ingestEvent(signed);
     return res;
   }

@@ -5,7 +5,8 @@ import { el, clear, showToast } from './dom.js';
 import { t } from '../i18n/en.js';
 import { stripExifAndResize, uploadToBlossom } from '../domain/media.js';
 import { cleanVideo } from '../domain/video.js';
-import { LIMITS, isSafeImageUrl, isSafeHttpUrl } from '../domain/rules.js';
+import { LIMITS, isSafeImageUrl, isSafeMediaUrl } from '../domain/rules.js';
+import { host, isSolMedia, mediaSrc } from '../core/host.js';
 
 const UPLOAD_MS = 8000;
 const AT_ONCE = 2;
@@ -20,10 +21,17 @@ async function embedded(file) {
   return null;
 }
 
-/** On an image server, or null if none took it in time. */
-async function hosted(file, app, signer, size) {
-  if (!signer?.canSign) return null;
+/** Kept by the Anchor, for whoever the listing is shown to on Sol. */
+async function onAnchor(clean) {
+  const { url } = await host.ask('blob', { method: 'POST', body: clean.bytes });
+  return { url, sha256: clean.sha256, dimensions: clean.dimensions || '', fallbacks: [] };
+}
+
+/** On an image server, or null if none took it in time. With `to` "sol" it stays on the Anchor, with "" it isn't sent at all. */
+async function hosted(file, app, signer, size, to = 'web') {
+  if (!to || !signer?.canSign) return null;
   const clean = await stripExifAndResize(file, size);
+  if (to === 'sol') return onAnchor(clean).catch(() => null);
   try {
     const up = await uploadToBlossom(clean, signer, app.settings.blossomServers, { timeoutMs: UPLOAD_MS });
     return up && !up.localFallback ? up : null;
@@ -55,16 +63,20 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 
 /** One small square-ish picture for an account. */
 export async function profilePicture(file, app, signer) {
-  return (await hosted(file, app, signer, { maxDim: 400 })) || embedded(file);
+  // Inside Sol a face isn't put on a public server until the account is out on Nostr. A small copy travels in the profile.
+  const out = !host.sol || app.markets.profilePlaces(await signer.getPublicKey()).some((id) => id !== 'sol');
+  return (await hosted(file, app, signer, { maxDim: 400 }, out ? 'web' : '')) || embedded(file);
 }
 
 /**
  * @param {object} current  what the listing already has: { images, videos }
  * @param {boolean} videos  whether videos can be added here
+ * @param {function} to  where photos may go: "web" (image servers), "sol" (this Anchor) or "" (nowhere, a small copy
+ *   travels in the listing). It can change while the seller fills in the form, and nothing goes out for a place they unticked
  * @returns {{ node, waiting, media() }}  media() is { images, videos } in order, or {} if nothing was touched.
  *   `waiting` goes next to the button that saves: it shows only while a video holds that up, with a way past it.
  */
-export function photoPicker(app, { current = {}, videos = false, signer = () => app.identity.getActiveSigner(app.pool) } = {}) {
+export function photoPicker(app, { current = {}, videos = false, to = () => 'web', signer = () => app.identity.getActiveSigner(app.pool) } = {}) {
   const posters = new Set((current.videos || []).map((v) => v.poster).filter(Boolean)); // a video's own picture isn't one more photo
   const shots = [
     ...(current.images || []).filter((i) => isSafeImageUrl(i.url) && !posters.has(i.url)).slice(0, LIMITS.maxPhotos).map((had) => ({ had, src: had.url })),
@@ -74,33 +86,66 @@ export function photoPicker(app, { current = {}, videos = false, signer = () => 
   const videosIn = () => shots.filter((s) => s.video);
   let touched = false;
   let busy = 0;
-  let down = false; // no server took the last one, so don't make the seller wait for each of the others too
+  let down = null; // where the last one wasn't taken, so the seller doesn't wait for each of the others too
 
   function next() {
     while (busy < AT_ONCE) {
       const s = shots.find((x) => x.file && !x.video && !x.job);
       if (!s) return;
       busy += 1;
-      s.job = (down ? Promise.resolve(null) : hosted(s.file, app, signer()).catch(() => null)).then((up) => { s.up = up; down = !up; busy -= 1; s.done?.(); next(); return up; });
+      const where = to();
+      s.where = where;
+      const job = (down === where ? Promise.resolve(null) : hosted(s.file, app, signer(), undefined, where).catch(() => null)).then((up) => {
+        busy -= 1;
+        if (s.job === job) { s.up = up; if (where) down = up ? null : where; s.done?.(); }
+        next();
+        return up;
+      });
+      s.job = job;
     }
   }
   const settled = (s) => (s.had || s.up !== undefined ? null : new Promise((ok) => { s.done = ok; }));
 
+  /** They changed where it is listed after a photo went up: send it again to where it belongs now. */
+  async function refit() {
+    const where = to();
+    for (const s of shots) {
+      if (s.had && isSolMedia(s.had.url) && where !== 'sol') { // people outside Sol couldn't open this one
+        const blob = await fetch(mediaSrc(s.had.url)).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+        if (!blob) continue;
+        touched = true;
+        if (s.video) { s.clean = { bytes: blob, mime: blob.type, dimensions: s.had.dimensions, sha256: s.had.sha256 }; s.frame = isSolMedia(s.had.poster) ? await fetch(mediaSrc(s.had.poster)).then((r) => r.blob()).catch(() => null) : null; s.ready = Promise.resolve(); }
+        s.file = blob;
+        s.had = null;
+      }
+      if (s.file && s.job && s.where !== where) { s.stop?.(); s.job = null; s.up = undefined; s.where = undefined; }
+    }
+  }
+
   /** Cleaned on the phone, then sent on its own with a count that moves. s.up ends up as the video, or null. */
   function sendVideo(s) {
     if (s.job || s.had || s.clean === undefined || !signer()?.canSign) return s.job;
+    const where = to();
+    s.where = where;
     const stop = new AbortController();
     s.stop = () => stop.abort();
     let stall;
     const alive = () => { clearTimeout(stall); stall = setTimeout(() => stop.abort(), VIDEO_STALL_MS); };
     alive();
-    s.job = (async () => {
+    const job = (async () => {
+      if (!where) return null;
+      if (where === 'sol') {
+        const up = await onAnchor({ ...s.clean, dimensions: s.clean.dimensions });
+        const pic = s.frame ? await hosted(s.frame, app, signer(), undefined, where) : null;
+        return { ...up, mime: s.clean.mime, poster: pic?.url || '' };
+      }
       const [up, pic] = await Promise.all([
         uploadToBlossom(s.clean, signer(), app.settings.blossomServers, { copies: 1, signal: stop.signal, onProgress: (x) => { alive(); s.part = x; progress(s); } }),
         s.frame ? hosted(s.frame, app, signer()).catch(() => null) : null,
       ]);
       return up.localFallback ? null : { ...up, mime: s.clean.mime, poster: pic?.url || '' };
-    })().catch(() => null).then((up) => { clearTimeout(stall); s.up = up; s.part = up ? 1 : null; progress(s); return up; });
+    })().catch(() => null).then((up) => { clearTimeout(stall); if (s.job === job) { s.up = up; s.part = up ? 1 : null; progress(s); } return up; });
+    s.job = job;
     return s.job;
   }
 
@@ -178,7 +223,7 @@ export function photoPicker(app, { current = {}, videos = false, signer = () => 
       const img = s.src || !s.video ? el('img', { alt: t(s.video ? 'photos.videoNth' : 'photos.nth', { n }), referrerpolicy: 'no-referrer' }) : null;
       if (img) {
         img.onerror = () => { if (s.had || s.video) return; shots.splice(shots.indexOf(s), 1); showToast(t('sell.badPhoto'), true); draw(); };
-        img.src = s.src;
+        img.src = mediaSrc(s.src);
       }
       if (s.video) {
         s.tag = el('span', { class: 'photo-tag video', dataset: { testid: 'video-tag' } }, count(s));
@@ -218,6 +263,7 @@ export function photoPicker(app, { current = {}, videos = false, signer = () => 
     node,
     waiting,
     async media() {
+      await refit();
       if (!touched && !videosIn().some((s) => !s.had)) return {};
       next();
       await Promise.all([...photosIn().map(settled), finishVideos()]);
@@ -233,7 +279,7 @@ export function photoPicker(app, { current = {}, videos = false, signer = () => 
       const late = videosIn().filter((s) => !s.had && !s.up && !s.skipped).length;
       if (lost || late) showToast([lost ? t('photos.lost', { n: lost }) : '', late ? t('photos.videoLost') : ''].filter(Boolean).join(' '), true);
       // Other shops show photos only, so with no photo at all the video's own picture stands in.
-      if (!images.length && isSafeHttpUrl(clips[0]?.poster)) images.push({ url: clips[0].poster });
+      if (!images.length && isSafeMediaUrl(clips[0]?.poster)) images.push({ url: clips[0].poster });
       return { images, videos: clips };
     },
   };
@@ -241,14 +287,14 @@ export function photoPicker(app, { current = {}, videos = false, signer = () => 
 
 /** One video, which loads nothing until it's tapped. If this phone can't play it, it says so and gives the link. */
 function player(v, label) {
-  const video = el('video', { controls: true, playsinline: true, preload: isSafeHttpUrl(v.poster) ? 'none' : 'metadata', poster: isSafeHttpUrl(v.poster) ? v.poster : null, 'aria-label': label, dataset: { testid: 'item-video' } });
+  const video = el('video', { controls: true, playsinline: true, preload: isSafeMediaUrl(v.poster) ? 'none' : 'metadata', poster: isSafeMediaUrl(v.poster) ? mediaSrc(v.poster) : null, 'aria-label': label, dataset: { testid: 'item-video' } });
   const box = el('div', { class: 'gallery-video' }, video);
   const left = [v.url, ...v.fallbacks];
   video.addEventListener('error', () => {
-    if (left.length) { video.src = left.shift(); return; }
-    box.replaceChildren(el('div', { class: 'note', dataset: { testid: 'video-cannot' } }, el('p', {}, t('photos.cannotPlay')), el('a', { class: 'btn small', href: v.url, target: '_blank', rel: 'noopener noreferrer' }, t('photos.openVideo'))));
+    if (left.length) { video.src = mediaSrc(left.shift()); return; }
+    box.replaceChildren(el('div', { class: 'note', dataset: { testid: 'video-cannot' } }, el('p', {}, t('photos.cannotPlay')), el('a', { class: 'btn small', href: isSolMedia(v.url) ? mediaSrc(v.url) : v.url, target: '_blank', rel: 'noopener noreferrer' }, t('photos.openVideo'))));
   });
-  video.src = left.shift();
+  video.src = mediaSrc(left.shift());
   return box;
 }
 
@@ -261,8 +307,8 @@ export function gallery(l) {
   const picture = (urls, alt, cls = '') => {
     const left = [...urls];
     const img = el('img', { class: cls, alt, referrerpolicy: 'no-referrer' });
-    img.addEventListener('error', () => { if (left.length) img.src = left.shift(); else img.classList.add('gone'); });
-    img.src = left.shift();
+    img.addEventListener('error', () => { if (left.length) img.src = mediaSrc(left.shift()); else img.classList.add('gone'); });
+    img.src = mediaSrc(left.shift());
     return img;
   };
   if (sets.length === 1 && !clips.length) return picture(sets[0], l.title, 'hero');
@@ -274,7 +320,7 @@ export function gallery(l) {
   const thumb = (label, i, cls, face) => el('button', { type: 'button', class: `gallery-thumb ${cls}`, 'aria-label': label, dataset: { testid: 'gallery-thumb' }, onClick: () => strip.scrollTo({ left: i * strip.clientWidth, behavior: 'smooth' }) }, face);
   const small = [
     ...sets.map((u, i) => thumb(t('photos.nth', { n: i + 1 }), i, '', picture(u, ''))),
-    ...clips.map((v, i) => thumb(clipName(i), sets.length + i, 'video', isSafeHttpUrl(v.poster) ? picture([v.poster], '') : null)),
+    ...clips.map((v, i) => thumb(clipName(i), sets.length + i, 'video', isSafeMediaUrl(v.poster) ? picture([v.poster], '') : null)),
   ];
   const mark = () => {
     const at = Math.round(strip.scrollLeft / (strip.clientWidth || 1));

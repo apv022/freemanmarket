@@ -11,3 +11,6 @@ __pycache__/
 
 /app/test/phones/node_modules/
 /app/test/phones/shots/
+/build/
+/sol/web/*
+!/sol/web/.keep

@@ -6,6 +6,7 @@ import { t } from '../../i18n/en.js';
 import { priceText, clockTime } from '../price.js';
 import { ORDER_STATES as S } from '../../domain/order.js';
 import { isSafeImageUrl } from '../../domain/rules.js';
+import { mediaSrc } from '../../core/host.js';
 import { MARKET_TAG, encodeListingNaddr } from '../../domain/listing.js';
 import { invoiceQr, renderQrSvg } from '../../core/qr.js';
 import { elsewhere, whose } from '../switch.js';
@@ -240,7 +241,7 @@ function orderPage(container, app, orderId) {
     if ((o.state === S.HANDED_OFF || (o.state === S.PAID && o.delivery !== 'shipping')) && !seller) {
       return el('button', { type: 'button', class: 'primary big', dataset: { testid: 'confirm-received-btn' }, onClick: job(() => send('confirm_received')) }, t('orders.confirmReceived'));
     }
-    if (o.state === S.COMPLETED && !seller && !o.reviewed) {
+    if (o.state === S.COMPLETED && !seller && !o.reviewed && app.noteRelays(app.listings.get(o.listingCoord), o.id).length) {
       const good = keep(el('textarea', { placeholder: t('orders.notePh'), maxlength: '500', dataset: { testid: 'buyer-note-input' } }));
       return el('details', { class: 'disclosure' }, el('summary', { dataset: { testid: 'note-fold' } }, t('orders.leaveNote')), el('label', {}, t('orders.noteLabel'), good), el('p', { class: 'small muted' }, t('orders.notePublic')),
         el('button', { type: 'button', class: 'primary', dataset: { testid: 'submit-note-btn' }, onClick: job(async () => { await app.submitBuyerNote(o, { positive: true, note: good.value }); showToast(t('orders.noteSent')); }) }, t('orders.noteSend')));
@@ -271,8 +272,8 @@ function orderPage(container, app, orderId) {
     const owner = app.identity.recordFor(app.orderOwner(o));
     other.show([owner?.name, app.activeKey], () => (owner && owner.pubkey !== app.activeKey ? elsewhere(app, [{ rec: owner }], (name) => t('orders.otherAccount', { name })) : null));
     head.show([o.listingTitle, money(o), o.shippingStr, pic, seller, Boolean(l), them(o)], () => [
-      pic ? el('img', { class: 'sale-photo real', src: pic, alt: '', referrerpolicy: 'no-referrer' }) : null,
-      el('div', {}, el('h1', {}, l ? el('a', { href: `#item/${encodeListingNaddr(l, app.settings.relays)}` }, o.listingTitle) : o.listingTitle),
+      pic ? el('img', { class: 'sale-photo real', src: mediaSrc(pic), alt: '', referrerpolicy: 'no-referrer' }) : null,
+      el('div', {}, el('h1', {}, l ? el('a', { href: `#item/${encodeListingNaddr(l, app.markets.hints(l))}` }, o.listingTitle) : o.listingTitle),
         el('p', { class: 'muted' }, [money(o), o.shippingStr ? t('orders.withShipping', { amount: priceText(o.shippingStr, o.currency) }) : '', seller ? '' : t('buy.from', { seller: them(o) })].filter(Boolean).join(' · ')))]);
     const [title, body] = status(o, seller);
     say.show([o.state, title, body, paidHere(o), o.tracking], () => [steps(o),
@@ -321,7 +322,7 @@ function orderPage(container, app, orderId) {
   function lookUp(o) {
     if (looked) return;
     looked = true;
-    if (!app.profiles.has(o.sellerPubkey)) app.fetchSellerFacts(o.sellerPubkey, app.settings.relays).catch(() => {});
+    if (!app.profiles.has(o.sellerPubkey)) app.fetchSellerFacts(o.sellerPubkey, l ? app.markets.readFor(l) : app.markets.inbox()).catch(() => {});
     if (app.listings.has(o.listingCoord)) return;
     const [kind, pubkey, ...d] = o.listingCoord.split(':');
     app.fetchListingByCoord({ kind: Number(kind), pubkey, d: d.join(':'), facts: false }).catch(() => {});

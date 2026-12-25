@@ -40,6 +40,39 @@ export const EN = {
     deleteWarning: 'Deletion on Nostr is a request, not a guarantee. Relays and other people may keep copies.',
     legalNotice: 'Using Nostr does not remove your legal responsibilities. Lawful goods only—exploitation, weapons, drugs, stolen goods, counterfeit items, and fraud are prohibited.',
   },
+  market: {
+    label: 'Market',
+    sol: 'Sol',
+    nostr: 'Nostr',
+    solNote: 'What people on Sol show you, and your own. None of it is public.',
+    nostrNote: 'The open market. Anyone can list here, and looking tells its relays only what you search for.',
+    groupNote: 'Only what’s on {relays}.',
+    solEmpty: 'Nobody shows you anything here yet. Ask someone you know on Sol to add you under Relays and markets.',
+    groupEmpty: 'Nothing on these relays yet.',
+    seeNostr: 'Look on Nostr',
+    manage: 'Relays and markets',
+  },
+  places: {
+    title: 'Where it goes',
+    sol: 'Only people you’ve picked on Sol.',
+    solNobody: 'Nobody is picked yet, so only your own devices.',
+    solOne: '1 person can see it.',
+    solMany: '{n} people can see it.',
+    pick: 'Choose people',
+    nostr: 'Public. Anyone can see it, in any Nostr app.',
+    group: 'Whoever can read {relays}.',
+    noWrite: 'None of its relays may be written to.',
+    noRelays: 'It has no relays yet.',
+    addGroup: 'Add your own relays',
+    none: 'Nothing is ticked, so it stays on this device. Its code still works at your counter.',
+    private: 'Nothing about it goes to Nostr.',
+    public: 'This makes it public.',
+    leaving: 'Saving asks {name} to delete it. Some copies may stay.',
+    on: 'On {places}',
+    waiting: '{name}, still sending',
+    here: 'On this device only',
+    onlySol: 'Only people on Sol can open this, so there is no public link to share.',
+  },
   browse: {
     title: 'For sale',
     filters: 'Filter',
@@ -231,6 +264,7 @@ export const EN = {
     elsewhere: 'Sold something from another phone or computer? It belongs to the account there.',
     bring: 'Bring that account here',
     looking: 'Checking Nostr for your other listings…',
+    lookingHere: 'Checking for your other listings…',
     missed: 'Some relays didn’t answer, so one could be missing.',
     signIn: 'Sign in to see what you’re selling.',
     add: 'Add an item',
@@ -286,6 +320,9 @@ export const EN = {
     practice: 'Just practise first',
   },
   check: {
+    page: 'The page buyers open',
+    pageOk: '{at} answers.',
+    pageNo: '{at} doesn’t answer. Show the wallet code instead, or pick another address in Settings.',
     wallet: 'Wallet',
     walletOk: 'Made a real {amount} invoice and can confirm payment by itself.',
     walletHand: 'Made an invoice, but can’t confirm payment. You’ll have to look in your wallet each time.',
@@ -419,6 +456,7 @@ export const EN = {
     nextNote: 'Area, shipping and category are kept from the last one.',
     copyNote: 'A copy of your other listing. Add photos, and change what’s different.',
     rules: 'Listings are public. Lawful goods only.',
+    rulesPrivate: 'Lawful goods only.',
     warnOk: 'Keep using this name',
     publicIdentityWarn: 'You’re signed in with a Nostr name people already know. Selling with it ties your sales to that name for good. A separate shop name keeps them apart.',
     backupPromptTitle: 'Save your account',
@@ -641,6 +679,17 @@ export const EN = {
   },
   settings: {
     title: 'Network and privacy',
+    marketsBody: 'Your relays, groups of them, and who sees what you sell.',
+    moveTitle: 'Move or back up everything',
+    moveBody: 'Accounts, orders, wallets, relays and settings in one locked file. Open it in any copy of Freeman Market.',
+    moveGo: 'Back up or restore',
+    linkTitle: 'The address in your links and codes',
+    linkBody: 'Buyers open your codes on a public copy of Freeman Market, because this one only opens inside your Sol. Any copy works.',
+    linkLabel: 'Address',
+    openTitle: 'Open a link here',
+    openBody: 'Paste any Freeman Market link to open it in this copy.',
+    openGo: 'Open',
+    openBad: 'That isn’t a Freeman Market link.',
     relaysTitle: 'Nostr relays',
     relaysDisclosure: 'Each relay you connect to sees your IP address, the filters you search, and public events you publish. Use multiple relays so no single relay can censor or break a sale.',
     blossomTitle: 'Image servers (Blossom)',
@@ -652,6 +701,9 @@ export const EN = {
     buildTitle: 'Static integrity & self-hosting',
   },
 };
+
+/** Pages that load on demand bring their own words. */
+export function addCopy(more) { Object.assign(EN, more); }
 
 export function t(path, vars = {}) {
   const parts = path.split('.');

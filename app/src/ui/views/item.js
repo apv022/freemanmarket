@@ -14,6 +14,7 @@ import { buildBip21Uri } from '../../pay/bitcoin.js';
 import { listingPrice, priceText } from '../price.js';
 import { gallery } from '../photo.js';
 import { listingCard } from '../card.js';
+import { host } from '../../core/host.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const OPEN = [ORDER_STATES.REQUESTED, ORDER_STATES.ACCEPTED, ORDER_STATES.PAYMENT_REQUESTED, ORDER_STATES.PAID];
@@ -72,7 +73,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     page.show('item', () => [photo, facts, buy, trust, rest]);
     draw();
     app.fetchShop(listing.pubkey).catch(() => {});
-    if (!app.profiles.has(listing.pubkey)) app.fetchSellerFacts(listing.pubkey, app.settings.relays).catch(() => {});
+    if (!app.profiles.has(listing.pubkey)) app.fetchSellerFacts(listing.pubkey, app.markets.readFor(listing)).catch(() => {});
     if (listing.currency === 'SATS') app.fiatFor(listing.priceUnits).then((f) => { if (f && f.cents > 0n) { fiat = formatCentsToFiat(f.cents, f.currency); draw(); } }).catch(() => {});
   }
 
@@ -219,13 +220,14 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
       el('p', { class: 'small muted' }, f.caveat),
       el('div', { class: 'actions' },
         el('button', { type: 'button', class: 'small', onClick: () => app.toggleFollowSeller(l.pubkey) }, app.myFollows.has(l.pubkey) ? t('browse.followingSeller') : t('browse.followSeller')),
-        el('button', { type: 'button', class: 'small', onClick: () => copyText(buildSignedListingFallbackUrl(location.href, l.raw, app.settings.relays)) }, t('item.signedLink')),
-        el('button', { type: 'button', class: 'small', onClick: tap(async () => { await app.reportListing(l, 'other', 'Reported via Freeman Market'); showToast(t('item.reported')); }) }, t('item.reportItem')),
+        app.markets.isOpen(l) || !host.sol ? el('button', { type: 'button', class: 'small', onClick: () => copyText(buildSignedListingFallbackUrl(app.linkBase(), l.raw, app.markets.hints(l))) }, t('item.signedLink')) : null,
+        app.noteRelays(l).length ? el('button', { type: 'button', class: 'small', onClick: tap(async () => { await app.reportListing(l, 'other', 'Reported via Freeman Market'); showToast(t('item.reported')); }) }, t('item.reportItem')) : null,
         el('button', { type: 'button', class: 'small', onClick: tap(async () => { await app.mutePubkey(l.pubkey); location.hash = '#/'; }) }, t('item.muteSeller'))));
   }
 
   async function share() {
-    const url = buildListingShareUrl(location.href, listing, app.settings.relays);
+    if (!app.markets.isOpen(listing)) { showToast(t(host.sol ? 'places.onlySol' : 'places.here'), true); return; } // a link nobody else could open
+    const url = buildListingShareUrl(app.linkBase(), listing, app.markets.hints(listing));
     if (navigator.share) {
       try { await navigator.share({ title: listing.title, url }); return; } catch (err) { if (err?.name === 'AbortError') return; }
     }

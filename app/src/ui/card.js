@@ -5,6 +5,7 @@ import { isSafeImageUrl } from '../domain/rules.js';
 import { encodeListingNaddr } from '../domain/listing.js';
 import { listingPrice } from './price.js';
 import { avatar } from './avatar.js';
+import { mediaSrc } from '../core/host.js';
 
 export const sellerName = (app, pubkey) => app.profiles.get(pubkey)?.name || app.identity.recordFor(pubkey)?.name || '';
 
@@ -13,11 +14,11 @@ export function listingCard(app, l, { inShop = false } = {}) {
   const cover = el('div', { class: 'cover' });
   const none = () => el('span', { class: 'small' }, t('browse.noPhoto'));
   if (l.images.length && isSafeImageUrl(l.images[0].url)) {
-    const img = el('img', { src: l.images[0].url, alt: l.title, loading: 'lazy', referrerpolicy: 'no-referrer' });
+    const img = el('img', { src: mediaSrc(l.images[0].url), alt: l.title, loading: 'lazy', referrerpolicy: 'no-referrer' });
     img.addEventListener('error', () => img.replaceWith(none()));
     cover.append(img);
   } else cover.append(none());
-  return el('a', { class: 'card', href: `#item/${encodeListingNaddr(l, app.settings.relays)}`, dataset: { testid: 'listing-card' } },
+  return el('a', { class: 'card', href: `#item/${encodeListingNaddr(l, app.markets.hints(l))}`, dataset: { testid: 'listing-card' } },
     cover,
     el('div', { class: 'body' },
       el('div', { class: 'price' }, listingPrice(l)),

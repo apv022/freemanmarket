@@ -134,7 +134,7 @@ export function renderInPersonView(container, app) {
               el('button', { type: 'button', class: 'primary', dataset: { testid: 'restock-btn' }, onClick: act(() => app.takeFromStock(l.coord, 10)) }, t('counter.restock')));
           }
           if (!s) return el('div', { class: 'code-empty' }, el('span', { class: 'pulse big', 'aria-hidden': 'true' }));
-          const link = checkoutUrl(location.href, s.payload);
+          const link = checkoutUrl(app.linkBase(), s.payload);
           return el('div', { class: s.rehearsal ? 'code practice' : 'code', dataset: { testid: 'inperson-qr-stage', mode: wallet ? 'wallet' : 'camera', link: s.payload, invoice: s.invoice } },
             trustedSvg(wallet ? invoiceQr(s.invoice, `${l.title}, ${formatSats(s.sats)}`) : checkoutQr(link, `${l.title}, ${formatSats(s.sats)}`)),
             s.rehearsal ? el('span', { class: 'code-tag' }, t('practice.qr')) : null);
@@ -195,7 +195,7 @@ export function renderInPersonView(container, app) {
           el('div', { class: 'stack' },
             el('a', { class: 'btn', href: '#/sell' }, t('counter.add')),
             el('button', { type: 'button', onClick: act(() => app.takeFromStock(selected().coord, 10)) }, t('counter.restock')),
-            el('button', { type: 'button', disabled: !sale(), dataset: { testid: 'copy-share-url' }, onClick: () => copyText(checkoutUrl(location.href, sale().payload)) }, t('counter.copy')),
+            el('button', { type: 'button', disabled: !sale(), dataset: { testid: 'copy-share-url' }, onClick: () => copyText(checkoutUrl(app.linkBase(), sale().payload)) }, t('counter.copy')),
             el('button', { type: 'button', dataset: { testid: 'rehearsal-toggle-btn' }, onClick: () => practise(!app.rehearsalMode) }, app.rehearsalMode ? t('practice.stop') : t('practice.start'))),
           el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: app.soundEnabled, onChange: (e) => { app.soundEnabled = e.target.checked; } }), t('counter.sound'))),
       ]),

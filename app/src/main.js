@@ -1,4 +1,5 @@
 // Freeman Market entry point: routes, the Paid screen for the seller, resume hooks, offline shell.
+import { onSol } from './core/host.js';
 import { FreemanApp } from './ui/app-state.js';
 import { stopWaitingForSigner } from './domain/identity.js';
 import { mountShell } from './ui/shell.js';
@@ -17,6 +18,9 @@ import { renderOrdersView, renderKeepView, orderLabel } from './ui/views/orders.
 import { renderWalletsView } from './ui/views/wallets.js';
 import { renderIdentityView } from './ui/views/identity.js';
 import { renderSettingsView } from './ui/views/settings.js';
+
+// Inside Sol, everything below reaches the network through the Anchor. It has to be in place before anything connects.
+if (onSol) await import('./core/solnet.js').then((x) => x.startSolNet());
 
 const shell = mountShell();
 const app = new FreemanApp();
@@ -43,7 +47,20 @@ const ROUTES = {
   wallets: ['wallets', () => renderWalletsView(main, app)],
   identity: ['identity', (x) => renderIdentityView(main, app, x)],
   settings: ['settings', () => renderSettingsView(main, app)],
+  relays: ['settings', later(() => import('./ui/views/relays.js'), (x) => x.renderRelaysView(main, app))],
+  move: ['settings', later(() => import('./ui/views/move.js'), (x) => x.renderMoveView(main, app))],
 };
+
+/** Pages few people open come when they are asked for. They are part of the offline copy all the same. */
+function later(load, draw) {
+  return () => {
+    let gone = false;
+    let end = null;
+    main.replaceChildren();
+    load().then((x) => { if (!gone) end = draw(x); }, () => { if (!gone) main.textContent = t('common.failed'); });
+    return () => { gone = true; end?.(); };
+  };
+}
 
 function route() {
   const [head, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
@@ -123,7 +140,7 @@ function wireLifecycle() {
 }
 
 function wireOfflineShell() {
-  if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && !LOCAL)) return;
+  if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && !LOCAL && !onSol)) return;
   let reloading = false;
   const had = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {

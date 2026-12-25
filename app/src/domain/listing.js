@@ -12,7 +12,7 @@ import {
   checkCoarseLocation,
   clampCoarseGeohash,
   isSafeImageUrl,
-  isSafeHttpUrl,
+  isSafeMediaUrl,
   looksLikeVideo,
 } from './rules.js';
 import { isEventExpired, normalizeRelayUrl } from '../core/relays.js';
@@ -146,12 +146,12 @@ export function buildListingEventTemplate(input, { draft = false, nowSec = Math.
 
   // Videos go in `imeta` only (NIP-92). Other shops draw every `image` tag as a picture, so one there would show up broken.
   for (const v of Array.isArray(input.videos) ? input.videos.slice(0, LIMITS.maxVideos) : []) {
-    if (!isSafeHttpUrl(v?.url)) continue;
+    if (!isSafeMediaUrl(v?.url)) continue;
     tags.push(['imeta', `url ${v.url}`, `m ${/^video\/[a-z0-9.+-]+$/.test(v.mime || '') ? v.mime : 'video/mp4'}`,
       ...(isHex64(v.sha256) ? [`x ${v.sha256}`] : []),
       ...(/^\d+x\d+$/.test(v.dimensions || '') ? [`dim ${v.dimensions}`] : []),
-      ...(isSafeHttpUrl(v.poster) ? [`image ${v.poster}`] : []),
-      ...(v.fallbacks || []).filter(isSafeHttpUrl).map((f) => `fallback ${f}`)]);
+      ...(isSafeMediaUrl(v.poster) ? [`image ${v.poster}`] : []),
+      ...(v.fallbacks || []).filter(isSafeMediaUrl).map((f) => `fallback ${f}`)]);
   }
 
   if (Array.isArray(input.tags)) {
@@ -254,16 +254,16 @@ export function parseListingEvent(ev, { nowSec = Math.floor(Date.now() / 1000) }
       else if (k === 'fallback' && isSafeImageUrl(v)) entry.fallbacks.push(v);
       else if (k === 'm' && v.startsWith('video/')) entry.mime = v;
       else if (k === 'dim') entry.dimensions = v;
-      else if (k === 'image' && isSafeHttpUrl(v)) entry.poster = v;
+      else if (k === 'image' && isSafeMediaUrl(v)) entry.poster = v;
     }
     if (entry.url) imetaByUrl.set(entry.url, entry);
   }
   const isVideo = (url) => (imetaByUrl.get(url)?.mime ? true : looksLikeVideo(url));
   const pictures = getAllTags(ev.tags, 'image').filter((r) => isSafeImageUrl(r[0]));
   const videos = [...new Set([...imetaByUrl.keys(), ...pictures.map((r) => r[0])])]
-    .filter((url) => isSafeHttpUrl(url) && isVideo(url))
+    .filter((url) => isSafeMediaUrl(url) && isVideo(url))
     .slice(0, LIMITS.maxVideos)
-    .map((url) => { const m = imetaByUrl.get(url) || {}; return { url, mime: m.mime || '', dimensions: m.dimensions || '', sha256: m.sha256 || '', poster: m.poster || '', fallbacks: (m.fallbacks || []).filter(isSafeHttpUrl) }; });
+    .map((url) => { const m = imetaByUrl.get(url) || {}; return { url, mime: m.mime || '', dimensions: m.dimensions || '', sha256: m.sha256 || '', poster: m.poster || '', fallbacks: (m.fallbacks || []).filter(isSafeMediaUrl) }; });
   const images = pictures
     .filter((r) => !isVideo(r[0]))
     .map((r, i) => {

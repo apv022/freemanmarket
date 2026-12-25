@@ -2,6 +2,7 @@
 // pattern is made here, so nobody has to be asked for one and two accounts never look the same.
 import { el, trustedSvg } from './dom.js';
 import { isSafeImageUrl } from '../domain/rules.js';
+import { mediaSrc } from '../core/host.js';
 
 function pattern(pubkey) {
   const key = /^[0-9a-f]{64}$/.test(pubkey) ? pubkey : '0'.repeat(64);
@@ -25,7 +26,7 @@ export function avatar(app, { pubkey = '', picture = '' }, size = '') {
   if (isSafeImageUrl(url)) {
     const img = el('img', { alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' });
     img.addEventListener('error', () => img.remove());
-    img.src = url;
+    img.src = mediaSrc(url);
     node.append(img);
   }
   return node;

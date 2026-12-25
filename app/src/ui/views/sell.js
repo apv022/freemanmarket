@@ -12,6 +12,8 @@ import { areaField, rememberArea } from '../area.js';
 import { avatar } from '../avatar.js';
 import { accountPicker } from '../account.js';
 import { busy } from './inperson.js';
+import { placesField } from '../places.js';
+import { NOSTR, SOL } from '../../domain/markets.js';
 
 /**
  * `param` is for a seller with more than one thing. "copy/<listing>" fills in everything but the photos. "next/<listing>"
@@ -43,7 +45,7 @@ export function renderEditView(container, app, coord) {
       container.append(el('h1', {}, t('mine.editTitle')), el('p', { class: 'note warn' }, t('mine.notYours')), el('a', { class: 'btn', href: '#/listings' }, t('mine.title')));
       return;
     }
-    container.append(listingForm(app, { editing: l, onSaved: () => { showToast(t('mine.saved')); location.hash = l.pubkey === app.activeKey ? '#/listings' : `#item/${encodeListingNaddr(l, app.settings.relays)}`; } }));
+    container.append(listingForm(app, { editing: l, onSaved: () => { showToast(t('mine.saved')); location.hash = l.pubkey === app.activeKey ? '#/listings' : `#item/${encodeListingNaddr(l, app.markets.hints(l))}`; } }));
   })().catch((err) => { if (!gone) { clear(container); container.append(el('p', { class: 'note warn' }, err.message)); } });
   return () => { gone = true; };
 }
@@ -53,7 +55,12 @@ function listingForm(app, { editing: was = null, from = null, copy = false, onSa
   const same = was || (copy ? from : null); // what it is
   const input = (testid, attrs) => el('input', { type: 'text', dataset: { testid }, ...attrs });
   const sellable = !base || Boolean(CURRENCIES[base.currency]);
-  const photo = photoPicker(app, { videos: true, ...(was ? { current: was, signer: () => app.identity.signerFor(was.pubkey) } : {}) });
+  // Where it goes. A copy of something starts where the first one was; anything new starts where that's least public.
+  const had = base ? app.markets.places(base).filter((id) => app.markets.has(id)) : null;
+  const rules = slot();
+  const places = placesField(app, { value: had || app.markets.usual(), was: was ? had : null, onChange: (ids) => rules.show(ids.includes(NOSTR), () => el('p', { class: 'small muted' }, t(ids.includes(NOSTR) ? 'sell.rules' : 'sell.rulesPrivate'))) });
+  const photosTo = () => { const ids = places.value; return ids.some((id) => id !== SOL) ? 'web' : ids.length ? 'sol' : ''; };
+  const photo = photoPicker(app, { videos: true, to: photosTo, ...(was ? { current: was, signer: () => app.identity.signerFor(was.pubkey) } : {}) });
   const title = input('sell-title', { required: true, maxlength: '120', placeholder: t('sell.titlePlaceholder'), value: same?.title || '' });
   const price = input('sell-price', { required: true, inputmode: 'decimal', placeholder: '500', value: same && sellable ? same.priceRaw : '' });
   const currency = dropdown({ label: t('sell.currencyLabel'), testid: 'sell-currency', value: sellable ? base?.currency : undefined, options: Object.keys(CURRENCIES).map((c) => [c, c === 'SATS' ? 'sats' : c]) });
@@ -100,8 +107,8 @@ function listingForm(app, { editing: was = null, from = null, copy = false, onSa
         accepts: coins.filter((c) => c.box.checked).map((c) => c.id), ...(await photo.media()),
       };
       if (!sameArea) rememberArea(app, where).catch(() => {});
-      if (was) { onSaved((await app.editListing(app.listings.get(was.coord) || was, { ...fields, status: was.status === 'paused' ? 'paused' : undefined })).listing); return; }
-      const res = await app.publishListing(fields);
+      if (was) { onSaved((await app.editListing(app.listings.get(was.coord) || was, { ...fields, status: was.status === 'paused' ? 'paused' : undefined }, { places: places.value })).listing); return; }
+      const res = await app.publishListing(fields, { places: places.value });
       app.setCounterItem(res.listing.coord);
       onSaved(res.listing);
     }),
@@ -124,9 +131,10 @@ function listingForm(app, { editing: was = null, from = null, copy = false, onSa
     category,
     el('label', {}, t('sell.descriptionLabel'), about),
     el('div', {}, ...coins.map((c) => el('label', { class: 'inline' }, c.box, c.label)))),
+  places.node,
   photo.waiting,
   el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'publish-listing-btn' } }, t(was ? 'mine.save' : 'sell.publishBtn')),
-  was ? el('a', { class: 'btn', href: '#/listings' }, t('common.cancel')) : el('p', { class: 'small muted' }, t('sell.rules')));
+  was ? el('a', { class: 'btn', href: '#/listings' }, t('common.cancel')) : rules);
 }
 
 /** With more than one account on the phone, say whose name goes on it. */
@@ -142,7 +150,7 @@ function showLive(container, app, l) {
       el('h1', {}, t('sell.published')),
       el('p', {}, `${l.title}, ${listingPrice(l)}`),
       el('a', { class: 'btn primary big', href: '#/inperson', dataset: { testid: 'go-counter' } }, app.hasLightning() ? t('sell.showCode') : t('sell.nextWallet')),
-      el('a', { class: 'btn', href: `#item/${encodeListingNaddr(l, app.settings.relays)}` }, t('sell.seePage')),
+      el('a', { class: 'btn', href: `#item/${encodeListingNaddr(l, app.markets.hints(l))}` }, t('sell.seePage')),
       el('a', { class: 'btn', href: `#/sell/next/${encodeURIComponent(l.coord)}`, dataset: { testid: 'add-next' } }, t('sell.next'))),
     rec && !rec.backedUp && rec.type === 'local' ? el('div', { class: 'panel', dataset: { testid: 'backup-prompt' } },
       el('h2', {}, t('sell.backupPromptTitle')), el('p', { class: 'muted' }, t('sell.backupPromptBody')),
