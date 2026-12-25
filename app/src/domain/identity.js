@@ -59,6 +59,13 @@ export function createLocalSigner(skBytes) {
 }
 
 // --- NIP-07 Browser Extension signer (window.nostr) ---
+// SolCrypt gives its refusals a code. What it calls "not an order" won't change, and what nobody could answer is worth
+// asking again. Any other no is a no until the page is opened again.
+function noFromExtension(err) {
+  if (/^SIGNER_LOST/.test(err?.message) || ['away', 'busy', 'expired', 'unavailable'].includes(err?.code)) return new Error(`SIGNER_LOST: ${String(err.message).replace(/^SIGNER_LOST: /, '')}`);
+  return Object.assign(new Error(err?.message || 'Your browser signer said no.'), { signer: err?.code === 'not_an_order' ? 'not an order' : 'no' });
+}
+
 export function createNip07Signer(expectedPubkey = null) {
   const ext = () => (typeof globalThis !== 'undefined' ? globalThis.window?.nostr : null);
   return {
@@ -105,8 +112,8 @@ export function createNip07Signer(expectedPubkey = null) {
     },
     async nip44Decrypt(senderPubkey, ciphertext) {
       const n = ext();
-      if (!n?.nip44?.decrypt) throw new Error('Your NIP-07 extension does not support NIP-44 decryption.');
-      return n.nip44.decrypt(senderPubkey, ciphertext);
+      if (!n?.nip44?.decrypt) throw noFromExtension(new Error('Your NIP-07 extension does not support NIP-44 decryption.'));
+      try { return await n.nip44.decrypt(senderPubkey, ciphertext); } catch (err) { throw noFromExtension(err); }
     },
   };
 }

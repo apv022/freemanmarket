@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Inbox } from '../../src/domain/inbox.js';
 import { createStore } from '../../src/core/storage.js';
-import { Nip46Signer, watchApprovals, stopWaitingForSigner } from '../../src/domain/identity.js';
+import { Nip46Signer, createNip07Signer, watchApprovals, stopWaitingForSigner } from '../../src/domain/identity.js';
 import { generateSecretKey, getPublicKey, finalizeEvent, nip44Encrypt, nip44Decrypt, bytesToHex } from '../../src/core/crypto.js';
 
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
@@ -86,4 +86,18 @@ test('nobody answering stops the questions until they are back, and none is lost
   box.resume();
   await tick(120);
   assert.equal(read.length, 12);
+});
+
+test('a browser signer’s no counts like a signer app’s: only "not an order" is for good', async () => {
+  let code;
+  globalThis.window = { nostr: { nip44: { decrypt: async () => { throw Object.assign(new Error('words'), code && { code }); } } } };
+  try {
+    const said = async (c) => { code = c; try { await createNip07Signer().nip44Decrypt('ab'.repeat(32), 'x'); return 'read'; } catch (e) { return e.signer || e.message; } };
+    assert.equal(await said('not_an_order'), 'not an order');
+    assert.equal(await said('denied'), 'no');
+    assert.equal(await said(undefined), 'no'); // other extensions
+    for (const c of ['away', 'busy', 'expired', 'unavailable']) assert.equal(await said(c), 'SIGNER_LOST: words');
+    window.nostr = {};
+    assert.equal(await said(), 'no');
+  } finally { delete globalThis.window; }
 });

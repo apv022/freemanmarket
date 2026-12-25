@@ -541,7 +541,7 @@ export class FreemanApp {
     }
     if (!signer || !signer.canSign) return;
 
-    if (signer.type === SIGNER_TYPES.NIP46) {
+    if (signer.type === SIGNER_TYPES.NIP46 || signer.type === SIGNER_TYPES.NIP07) {
       this.inbox.take(wrapEvent, pTag, () => unwrapNip17(wrapEvent, signer), ({ rumor }) => this.readRumor(rumor, pTag));
       return;
     }
@@ -806,7 +806,7 @@ export class FreemanApp {
     const { wrap: selfWrap } = await wrapNip17(rumor, signer, myPubkey);
 
     await this.recordOrderRumor(orderId, rumor);
-    if (signer.type === SIGNER_TYPES.NIP46) await this.inbox.know(selfWrap, myPubkey); // our own words, no need to ask to read them
+    if (signer.type === SIGNER_TYPES.NIP46 || signer.type === SIGNER_TYPES.NIP07) await this.inbox.know(selfWrap, myPubkey); // our own words, no need to ask to read them
     this.deliver(selfWrap, this.settings.relays);
     const peerRes = await this.deliver(peerWrap, targetRelays);
     return { rumor, publishResult: peerRes };

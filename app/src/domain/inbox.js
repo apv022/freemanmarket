@@ -1,4 +1,4 @@
-// Private messages for an account whose key is in a signer app. The app asks a person before it opens each one, so
+// Private messages for an account whose key is in a signer app or a browser's signer. It asks a person before it opens each one, so
 // here each is asked about once, a few at a time, and what was read (or can't be) is remembered across reloads.
 import { logWarn } from '../core/log.js';
 
