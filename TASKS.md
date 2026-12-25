@@ -59,6 +59,7 @@
 - [x] Plebeian Market's relay is one of the usual ones, for lists nobody changed. Tested on its own relay program.
 - [ ] One look at Relays, Test all on a real phone: Plebeian Market should say it takes and returns messages.
 - [x] A wallet connection's "money came" arriving while the wallet was already being asked left that sale unwatched for good (`Till.hint`). Found by the two-Anchor test on GitHub, December 25. `test/unit/till.test.mjs`.
-- [ ] First release of the Sol app: Actions, Release the Sol app. Needs APV's yes.
+- [x] First release of the Sol app, v0.1.0, December 25, 2026, on APV's word ("Publish it"). Installed from the public release with `install.sh` into a fresh Sol, and the two-Anchor run passes on the published program.
 - [ ] Sol's own updater: APV makes the channel key and Sol pins its fingerprint. Steps in docs/SOL.md.
+- [ ] Run install.sh on APV's homelab.
 - [ ] Open the Anchor's copy from the Sol app on the Pixel, at home and away.

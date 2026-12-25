@@ -4,7 +4,7 @@ The same app that runs at `freeman.solarae.io`, served by a small program on a c
 
 ## Install and update
 
-On the computer that runs Sol (Linux or macOS), once a release exists:
+On the computer that runs Sol (Linux or macOS). The first release is v0.1.0, December 25, 2026:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/apv022/freemanmarket/master/install.sh && sh install.sh
