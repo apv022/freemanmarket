@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startRegtest } from './regtest.mjs';
@@ -51,7 +52,17 @@ export async function serveSite(dist, base = '/') {
   return Object.assign(self, { url: `http://127.0.0.1:${port}${base}`, stop: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) });
 }
 
+/** With FM_MARKET_RELAY=path the relay is Plebeian Market's own program (deploy-simple/relay in PlebeianApp/market). */
 export async function startRelay(port = 0) {
+  if (process.env.FM_MARKET_RELAY) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-market-relay-'));
+    const spare = http.createServer();
+    const at = port || await listen(spare);
+    spare.close();
+    const proc = spawn(process.env.FM_MARKET_RELAY, [], { env: { RELAY_LISTEN_ADDR: `127.0.0.1:${at}`, RELAY_PUBLIC_URL: `ws://127.0.0.1:${at}`, RELAY_DATA_DIR: dir, RELAY_RAW_DB_DIR: `${dir}/raw`, RELAY_SEARCH_INDEX_DIR: `${dir}/search` }, stdio: 'ignore' });
+    for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${at}/healthz`).catch(() => null))?.ok; i++) await new Promise((r) => { setTimeout(r, 50); });
+    return { port: at, url: `ws://127.0.0.1:${at}`, http: `http://127.0.0.1:${at}`, kill: () => new Promise((r) => { proc.once('exit', () => { fs.rmSync(dir, { recursive: true, force: true }); r(); }); proc.kill('SIGKILL'); }) };
+  }
   const proc = spawn(process.execPath, [path.join(here, '../relays/relay-node.mjs')], { env: { ...process.env, RELAY_PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
   const info = await new Promise((resolve, reject) => {
     proc.stdout.once('data', (d) => resolve(JSON.parse(String(d).split('\n')[0])));

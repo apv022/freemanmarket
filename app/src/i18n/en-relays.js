@@ -66,7 +66,7 @@ addCopy({
     yes: 'Remove',
     unsorted: 'Not in any market',
     publicWarn: 'This one is in Nostr too, so a listing in {name} can be seen by anyone reading that relay.',
-    usual: 'Put the usual four back',
+    usual: 'Put the usual relays back',
     seesYou: 'Each relay sees your IP address, what you search for there, and what you send it.',
     seesAnchor: 'Each relay sees your Anchor’s IP address, what you search for there, and what you send it.',
     saved: 'Saved.',

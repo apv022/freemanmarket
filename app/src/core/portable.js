@@ -6,7 +6,7 @@ import { host } from './host.js';
 import { lockKey, openBackup } from './backup.js';
 import { SIGNER_TYPES, createLocalSigner } from '../domain/identity.js';
 import { emptyWallet } from '../domain/belongings.js';
-import { normalizeRelayUrl, DEFAULT_RELAYS } from './relays.js';
+import { normalizeRelayUrl, withUsualRelays, DEFAULT_RELAYS } from './relays.js';
 
 export const VERSION = 1;
 const MAX_FILE = 24 * 1024 * 1024;
@@ -127,7 +127,7 @@ export async function bringIn(app, d, { settings = true } = {}) {
   await app.store.set('account_counter_v1', belongings.counter);
 
   if (settings && d.settings) {
-    const s = plainObject(d.settings);
+    const s = withUsualRelays(plainObject(d.settings));
     const urls = (list) => (Array.isArray(list) ? list : []).map(normalizeRelayUrl).filter(Boolean);
     const mine = app.settings;
     const groups = (Array.isArray(s.markets) ? s.markets : []).map((g) => ({ id: String(g.id), name: String(g.name || '').slice(0, 40), relays: urls(g.relays) })).filter((g) => /^g[0-9a-f]{8}$/.test(g.id) && g.name);

@@ -10,7 +10,23 @@ export const DEFAULT_RELAYS = [
   'wss://nos.lol',
   'wss://relay.primal.net',
   'wss://relay.snort.social',
+  'wss://relay.plebeian.market', // Plebeian Market's own, so shoppers there see what is listed here (APV, December 25, 2026)
 ];
+/** What people call one, where its address says less. Anyone can rename it. */
+export const RELAY_NAMES = { 'wss://relay.plebeian.market': 'Plebeian Market' };
+
+/** Goes up when DEFAULT_RELAYS changes. Kept with the settings, so a relay somebody took out is never put back. */
+export const RELAY_SET = 2;
+const SETS = { 1: DEFAULT_RELAYS.slice(0, 4) };
+/** Saved settings, with the relays that became usual since. Only for a list its owner never touched. */
+export function withUsualRelays(saved) {
+  const from = saved.relaySet || 1;
+  if (from >= RELAY_SET || !Array.isArray(saved.relays)) return { ...saved, relaySet: RELAY_SET };
+  const old = SETS[from];
+  const known = [...Object.keys(saved.relayInfo || {}), ...(saved.markets || []).flatMap((g) => g.relays || [])];
+  const touched = String(saved.relays) !== String(old) || DEFAULT_RELAYS.some((u) => (old.includes(u) ? saved.relayInfo?.[u] : known.includes(u)));
+  return { ...saved, relays: touched ? saved.relays : [...DEFAULT_RELAYS], relaySet: RELAY_SET };
+}
 
 const MAX_EVENT_BYTES = 128 * 1024;
 const MAX_EVENTS_PER_SEC_PER_RELAY = 300;

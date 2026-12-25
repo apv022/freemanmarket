@@ -3,7 +3,7 @@
 // (receive-only NWC + LUD-16/21 + Plan C Rehearsal), Bitcoin watch-only, lazy Monero,
 // multi-source FX quotes, and iOS resume reconnection.
 import { createStore, requestPersistentStorage, migrateSnapshot } from '../core/storage.js';
-import { RelayPool, DEFAULT_RELAYS, normalizeRelayUrl } from '../core/relays.js';
+import { RelayPool, DEFAULT_RELAYS, RELAY_SET, normalizeRelayUrl, withUsualRelays } from '../core/relays.js';
 import { host, linkBase, SOL_RELAY } from '../core/host.js';
 import { Markets, NOSTR, SOL } from '../domain/markets.js';
 import { wrapNip17, unwrapNip17, isHex64, nip19 } from '../core/crypto.js';
@@ -74,6 +74,7 @@ export class FreemanApp {
 
     this.settings = {
       relays: [...DEFAULT_RELAYS], // the open Nostr market
+      relaySet: RELAY_SET,         // which usual relays this list started from
       relayInfo: {},               // relay -> { name, read, write }, for those the owner has touched
       markets: [],                 // the owner's own groups: { id, name, relays }
       linkBase: '',                // inside Sol: the public copy that links and codes point at
@@ -182,7 +183,8 @@ export class FreemanApp {
     // Allow isolated E2E tests to inject local relay/FX/Blossom/Esplora endpoints via query param or localStorage
     const rawSettings = await this.store.get('settings_v2');
     if (rawSettings) {
-      this.settings = { ...this.settings, ...rawSettings };
+      this.settings = { ...this.settings, ...withUsualRelays(rawSettings) };
+      if (rawSettings.relaySet !== RELAY_SET) await this.store.set('settings_v2', this.settings);
       if (String(rawSettings.blossomServers) === String(OLD_BLOSSOM_SERVERS)) this.settings.blossomServers = [...DEFAULT_BLOSSOM_SERVERS]; // never changed by hand
     }
 

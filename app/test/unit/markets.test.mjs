@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FreemanApp } from '../../src/ui/app-state.js';
-import { RelayPool, SOL_ONLY_TAGS, isSolOnly } from '../../src/core/relays.js';
+import { RelayPool, SOL_ONLY_TAGS, isSolOnly, DEFAULT_RELAYS, withUsualRelays } from '../../src/core/relays.js';
 import { NOSTR } from '../../src/domain/markets.js';
 import { generateSecretKey, finalizeEvent } from '../../src/core/crypto.js';
 import { gather, lockFile, openFile, summary, bringIn } from '../../src/core/portable.js';
@@ -129,4 +129,42 @@ test('a backup that lies about whose key it holds is not taken', async () => {
   const other = new FreemanApp();
   await other.init({ light: true });
   assert.equal((await bringIn(other, data)).accounts, 0);
+});
+
+test('a new usual relay joins only a list nobody touched, and stays out once taken out', async () => {
+  const four = DEFAULT_RELAYS.slice(0, 4);
+  const plebeian = 'wss://relay.plebeian.market';
+  assert.deepEqual(DEFAULT_RELAYS, [...four, plebeian]);
+  const after = (saved) => withUsualRelays({ relays: [...four], ...saved });
+  assert.deepEqual(after({}).relays, DEFAULT_RELAYS);
+  assert.deepEqual(after({ markets: [{ id: 'g1', relays: [CLUB] }], relayInfo: { [CLUB]: { name: 'Club' } } }).relays, DEFAULT_RELAYS, 'an own group leaves the open list as it was');
+  for (const [why, saved] of Object.entries({
+    'one taken out': { relays: four.slice(1) },
+    'one added': { relays: [...four, OPEN] },
+    'another order': { relays: [...four].reverse() },
+    'none at all': { relays: [] },
+    'one made read only': { relayInfo: { [four[0]]: { read: true, write: false } } },
+    'already added to a group of their own': { markets: [{ id: 'g1', relays: [plebeian] }] },
+  })) assert.deepEqual(after(saved).relays, saved.relays || four, why);
+
+  const app = new FreemanApp();
+  await app.init({ light: true });
+  assert.deepEqual(app.settings.relays, DEFAULT_RELAYS);
+  assert.equal(app.markets.info(plebeian).name, 'Plebeian Market');
+  await app.markets.removeRelay(plebeian);
+  assert.deepEqual(app.settings.relays, four);
+  assert.deepEqual(withUsualRelays(app.settings).relays, four, 'taken out by hand, so the next start leaves it out');
+  await app.markets.setRelay(plebeian, { name: '' });
+  assert.equal(app.markets.info(plebeian).name, '', 'and the name is theirs to change');
+});
+
+test('a listing for a group never goes to the usual relays', async () => {
+  const { app, club } = await seller();
+  app.settings.relays = [...DEFAULT_RELAYS];
+  const made = await app.publishListing(item('Club pen'), { places: [club] });
+  await made.sent;
+  assert.deepEqual(reached(app, made.listing.id), [norm(CLUB)]);
+  const open = await app.publishListing(item('Open pen'), { places: [NOSTR] });
+  await open.sent;
+  assert.deepEqual(reached(app, open.listing.id).sort(), [...DEFAULT_RELAYS].sort());
 });

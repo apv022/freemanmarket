@@ -2,7 +2,7 @@
 // seen only by the people its owner picks. A seller can add their own groups. Each listing remembers which markets it
 // was put in, and everything about it afterwards (a new price, one sold, a buyer's order) goes to those and no others.
 // Looking around in a market never lists anything there.
-import { normalizeRelayUrl, isSolOnly, SOL_ONLY_TAGS } from '../core/relays.js';
+import { normalizeRelayUrl, RELAY_NAMES, isSolOnly, SOL_ONLY_TAGS } from '../core/relays.js';
 import { host, isSolMedia, SOL_RELAY } from '../core/host.js';
 import { randomHex } from '../core/crypto.js';
 
@@ -56,7 +56,7 @@ export class Markets {
 
   get(id) { return this.list().find((m) => m.id === id) || null; }
   has(id) { return Boolean(this.get(id)); }
-  info(url) { return { name: '', read: true, write: true, ...(this.settings.relayInfo?.[url] || {}) }; }
+  info(url) { return { name: RELAY_NAMES[url] || '', read: true, write: true, ...(this.settings.relayInfo?.[url] || {}) }; }
   /** Every relay the owner has added, whether or not it is in a market. */
   relays() { return uniq([...this.settings.relays, ...this.groups.flatMap((g) => g.relays), ...Object.keys(this.settings.relayInfo || {})]); }
   readable(id) { return (this.get(id)?.relays || []).filter((u) => this.info(u).read); }

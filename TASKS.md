@@ -56,6 +56,8 @@
 - [x] Relay manager (name, test, group, read, write), a Sol / Nostr / own group switch, and a place for each listing. Looking never lists.
 - [x] One locked backup for accounts, orders, relays and settings, opened by any copy.
 - [x] Every page uses a computer's window: two columns, full-width lists, settings beside their words. Phones untouched. `app/test/phones/desktop.mjs`.
+- [x] Plebeian Market's relay is one of the usual ones, for lists nobody changed. Tested on its own relay program.
+- [ ] One look at Relays, Test all on a real phone: Plebeian Market should say it takes and returns messages.
 - [ ] First release of the Sol app: Actions, Release the Sol app. Needs APV's yes.
 - [ ] Sol's own updater: APV makes the channel key and Sol pins its fingerprint. Steps in docs/SOL.md.
 - [ ] Open the Anchor's copy from the Sol app on the Pixel, at home and away.

@@ -155,7 +155,7 @@ export function renderRelaysView(container, app) {
         if (!at) throw new Error(t(host.sol ? 'relays.addressBadSol' : 'relays.addressBad'));
         if (m.relays().includes(at)) { opened = at; throw new Error(t('relays.already')); }
         if (!ticks.picked.size) throw new Error(t('relays.needMarket'));
-        await m.setRelay(at, { name: name.value.trim() });
+        await m.setRelay(at, { name: name.value.trim() || m.info(at).name });
         await m.sortRelay(at, [...ticks.picked]);
         adding = !adding;
         test(at);
