@@ -1,5 +1,6 @@
 // Network, Relays, Blossom, Esplora, Spam/Moderation controls, and Static Build Integrity view.
 import { el, clear, showToast } from '../dom.js';
+import { col } from '../layout.js';
 import { t } from '../../i18n/en.js';
 import { host, PUBLIC_COPY } from '../../core/host.js';
 import { decodePubkeyInput } from '../../core/crypto.js';
@@ -18,38 +19,38 @@ export function renderSettingsView(container, app) {
     clear(container);
     container.appendChild(el('h1', {}, t('settings.title')));
 
-    const card = (title, body, href, label, testid) => el('section', { class: 'panel stack' }, el('h2', {}, title), el('p', { class: 'muted' }, body), el('a', { class: 'btn', href, dataset: { testid } }, label));
+    const card = (title, body, href, label, testid) => el('section', { class: 'panel stack setting' }, col('about', el('h2', {}, title), el('p', { class: 'muted' }, body)), col('', el('a', { class: 'btn', href, dataset: { testid } }, label)));
     const relaysPanel = card(t('market.manage'), t('settings.marketsBody'), '#/relays', t('market.manage'), 'open-relays');
     const movePanel = card(t('settings.moveTitle'), t('settings.moveBody'), '#/move', t('settings.moveGo'), 'open-move');
 
     // A link from another copy of the app opens here, with your own accounts and relays.
     const linkIn = el('input', { type: 'text', inputmode: 'url', autocapitalize: 'none', autocomplete: 'off', required: true, placeholder: 'https://…/#item/naddr1…', 'aria-label': t('settings.openTitle'), dataset: { testid: 'open-link' } });
-    const openPanel = el('form', { class: 'panel stack', onSubmit: (e) => {
+    const openPanel = el('form', { class: 'panel stack setting', onSubmit: (e) => {
       e.preventDefault();
       const hash = /#\/?(p|item|signed|shop|keep)\/\S+$/.exec(linkIn.value.trim())?.[0] || (/^(naddr1\w+)$/.test(linkIn.value.trim()) ? `#item/${linkIn.value.trim()}` : /^(npub1|nprofile1)\w+$/.test(linkIn.value.trim()) ? `#/shop/${linkIn.value.trim()}` : '');
       if (!hash) { showToast(t('settings.openBad'), true); return; }
       location.hash = hash;
-    } }, el('h2', {}, t('settings.openTitle')), el('p', { class: 'muted' }, t('settings.openBody')), linkIn, el('button', { type: 'submit', dataset: { testid: 'open-link-go' } }, t('settings.openGo')));
+    } }, col('about', el('h2', {}, t('settings.openTitle')), el('p', { class: 'muted' }, t('settings.openBody'))), col('', linkIn, el('button', { type: 'submit', dataset: { testid: 'open-link-go' } }, t('settings.openGo'))));
 
     const baseIn = el('input', { type: 'url', placeholder: PUBLIC_COPY, value: app.settings.linkBase || '', dataset: { testid: 'link-base' } });
-    const linkPanel = host.sol ? el('form', { class: 'panel stack', onSubmit: async (e) => {
+    const linkPanel = host.sol ? el('form', { class: 'panel stack setting', onSubmit: async (e) => {
       e.preventDefault();
       const raw = baseIn.value.trim();
       if (raw && !/^https:\/\/[^\s#?]+$/.test(raw)) { showToast(t('settings.openBad'), true); return; }
       app.settings.linkBase = raw && !raw.endsWith('/') ? `${raw}/` : raw;
       await app.persistSettings();
       showToast(t('mine.saved'));
-    } }, el('h2', {}, t('settings.linkTitle')), el('p', { class: 'muted' }, t('settings.linkBody')), el('label', {}, t('settings.linkLabel'), baseIn), el('button', { type: 'submit' }, t('common.save'))) : null;
+    } }, col('about', el('h2', {}, t('settings.linkTitle')), el('p', { class: 'muted' }, t('settings.linkBody'))), col('', el('label', {}, t('settings.linkLabel'), baseIn), el('button', { type: 'submit' }, t('common.save')))) : null;
 
     // Blossom & Esplora
     const blossomIn = el('textarea', { value: (app.settings.blossomServers || []).join('\n') });
     const esploraIn = el('input', { type: 'url', value: app.settings.esploraUrl || '' });
-    const infraPanel = el('section', { class: 'panel stack' },
-      el('h2', {}, t('settings.blossomTitle')),
-      el('label', {}, 'Blossom servers (one https:// URL per line)', blossomIn),
-      el('h2', {}, t('settings.esploraTitle')),
-      el('p', { class: 'small muted' }, t('settings.esploraDisclosure')),
-      el('label', {}, 'Esplora / Mempool API base URL', esploraIn),
+    const infraPanel = el('section', { class: 'panel stack setting' },
+      col('about', el('h2', {}, t('settings.blossomTitle'))),
+      col('', el('label', {}, 'Blossom servers (one https:// URL per line)', blossomIn)),
+      col('about', el('h2', {}, t('settings.esploraTitle')),
+        el('p', { class: 'small muted' }, t('settings.esploraDisclosure'))),
+      col('', el('label', {}, 'Esplora / Mempool API base URL', esploraIn),
       el('button', {
         type: 'button',
         onClick: async () => {
@@ -59,15 +60,15 @@ export function renderSettingsView(container, app) {
           await app.persistSettings();
           showToast('Servers saved.');
         },
-      }, t('common.save'))
+      }, t('common.save')))
     );
 
     // Spam & Moderation
     const powIn = el('input', { type: 'number', min: '0', max: '24', value: String(app.settings.minPowForStrangers || 0) });
     const modIn = el('input', { type: 'text', placeholder: 'npub1… of a community moderator' });
-    const spamPanel = el('section', { class: 'panel stack' },
-      el('h2', {}, t('settings.spamTitle')),
-      el('label', {}, t('settings.powLabel'), powIn),
+    const spamPanel = el('section', { class: 'panel stack setting' },
+      col('about', el('h2', {}, t('settings.spamTitle'))),
+      col('', el('label', {}, t('settings.powLabel'), powIn),
       el('button', {
         type: 'button',
         onClick: async () => {
@@ -89,17 +90,17 @@ export function renderSettingsView(container, app) {
           } catch (err) { showToast(err.message, true); }
         },
       }, 'Subscribe to list'),
-      el('p', { class: 'small muted' }, `Muted sellers: ${app.mutedPubkeys.size} · Subscribed moderation lists: ${app.settings.moderationLists.length}`)
+      el('p', { class: 'small muted' }, `Muted sellers: ${app.mutedPubkeys.size} · Subscribed moderation lists: ${app.settings.moderationLists.length}`))
     );
 
     // Static build integrity & self-hosting honesty
-    const integrityPanel = el('section', { class: 'panel stack' },
-      el('h2', {}, t('settings.buildTitle')),
-      el('p', { class: 'note warn' }, t('common.hostHonesty')),
+    const integrityPanel = el('section', { class: 'panel stack setting' },
+      col('about', el('h2', {}, t('settings.buildTitle'))),
+      col('', el('p', { class: 'note warn' }, t('common.hostHonesty')),
       buildMeta
         ? el('p', { class: 'small mono' }, `Build SHA-256: ${buildMeta.buildHash}`)
         : el('p', { class: 'small muted' }, 'Run npm run build to generate BUILD_HASH.json.'),
-      el('p', { class: 'small muted' }, 'License: AGPL-3.0-only. Static files—anyone can copy and host.')
+      el('p', { class: 'small muted' }, 'License: AGPL-3.0-only. Static files—anyone can copy and host.'))
     );
 
     container.append(...[relaysPanel, movePanel, linkPanel, openPanel, infraPanel, spamPanel, integrityPanel].filter(Boolean));

@@ -1,6 +1,7 @@
 // One listing, opened from Browse or a shared link. Buying here goes through the seller's phone by private
 // message, so it needs both of you online. At a counter, people scan the seller's code instead (checkout.js).
 import { el, clear, slot, trustedSvg, copyText, showToast, showPaid, hidePaid, formatCountdown } from '../dom.js';
+import { col } from '../layout.js';
 import { t } from '../../i18n/en.js';
 import { elsewhere } from '../switch.js';
 import { renderQrSvg, invoiceQr } from '../../core/qr.js';
@@ -32,11 +33,11 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
   let writing = false; // the ask form is open
 
   clear(container);
-  const page = slot();
-  const photo = slot();
+  const page = slot({ class: 'split item-page' });
+  const photo = slot({ class: 'item-photo' });
   const facts = slot();
   const buy = slot({ class: 'sale-action', dataset: { testid: 'payment-panel' } });
-  const trust = slot();
+  const trust = slot({ class: 'item-trust' });
   const rest = slot(); // what else they sell
   container.append(page);
 
@@ -70,7 +71,7 @@ export function renderItemView(container, app, param, { isSignedPayload = false 
     const open = app.myOrders().filter((o) => !app.isSellerOf(o) && o.listingCoord === listing.coord && OPEN.includes(o.state) && now() - o.createdAt < 86400).sort((a, b) => b.createdAt - a.createdAt)[0];
     orderId = open?.id || null;
     celebrated = open?.state === ORDER_STATES.PAID;
-    page.show('item', () => [photo, facts, buy, trust, rest]);
+    page.show('item', () => [photo, col('side item-side', facts, buy), trust, rest]);
     draw();
     app.fetchShop(listing.pubkey).catch(() => {});
     if (!app.profiles.has(listing.pubkey)) app.fetchSellerFacts(listing.pubkey, app.markets.readFor(listing)).catch(() => {});

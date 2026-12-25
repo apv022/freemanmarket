@@ -17,7 +17,7 @@ export function renderMoveView(container, app) {
   clear(container);
   const make = slot();
   const open = slot();
-  container.append(el('h1', {}, t('move.title')), el('p', { class: 'muted' }, t('move.lead')), make, open);
+  container.append(el('h1', {}, t('move.title')), el('p', { class: 'muted' }, t('move.lead')), el('div', { class: 'split even halves' }, make, open));
 
   const job = (busy, fn) => async (e) => {
     e.preventDefault();

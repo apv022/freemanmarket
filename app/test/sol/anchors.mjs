@@ -45,7 +45,18 @@ async function person(opts, home) {
   return p;
 }
 const go = async (p, hash) => { await p.evaluate((h) => { location.hash = h; }, hash); await p.waitForTimeout(150); };
-const shot = (p, name, full = false) => p.waitForTimeout(300).then(() => p.screenshot({ path: path.join(out, `${name}.png`), animations: 'disabled', fullPage: full }));
+/** A picture of a page. `full` makes the window as tall as the page first: a stretched picture of a short window leaves
+ *  whatever sticks to the window, like the sidebar, wherever the scroll had put it. */
+async function shot(p, name, full = false) {
+  const was = p.viewportSize();
+  if (full) {
+    const height = await p.evaluate(() => { scrollTo(0, 0); return document.documentElement.scrollHeight; });
+    if (height > was.height) await p.setViewportSize({ width: was.width, height });
+  }
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: path.join(out, `${name}.png`), animations: 'disabled' });
+  if (full) await p.setViewportSize(was);
+}
 async function step(name, fn) {
   const t0 = Date.now();
   try { await fn(); results.push(true); console.log(`ok   ${name} (${Date.now() - t0} ms)`); } catch (err) {

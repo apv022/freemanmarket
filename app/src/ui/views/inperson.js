@@ -3,6 +3,7 @@
 // The first-time setup (name, where the money goes, what you sell) happens here too, one question at a
 // time, so nobody has to find three different pages before their first sale.
 import { el, clear, slot, trustedSvg, copyText, showToast } from '../dom.js';
+import { col, art } from '../layout.js';
 import { t } from '../../i18n/en.js';
 import { checkoutQr, invoiceQr } from '../../core/qr.js';
 import { checkoutUrl } from '../../domain/checkout.js';
@@ -34,7 +35,7 @@ export function renderInPersonView(container, app) {
   keepAwake();
 
   clear(container);
-  const root = slot({ class: 'counter' });
+  const root = slot({ class: 'counter split even' });
   container.append(root);
 
   // ---- which screen ----
@@ -72,28 +73,27 @@ export function renderInPersonView(container, app) {
       el('div', { class: 'steps', 'aria-hidden': 'true' }, ...[1, 2, 3].map((n) => el('span', { class: n <= step ? 'on' : '' }))),
     ];
     if (step === 1) {
-      return el('div', { class: 'setup' },
-        el('img', { class: 'setup-art', src: './assets/hand.webp', alt: '', width: '600', height: '600' }),
-        el('h1', {}, t('setup.title')), el('p', { class: 'muted' }, t('setup.lead')), head,
-        accountPicker(app, { onDone: draw }));
+      return el('div', { class: 'setup split even' }, art(true),
+        col('', el('h1', {}, t('setup.title')), el('p', { class: 'muted' }, t('setup.lead')), head,
+          accountPicker(app, { onDone: draw })));
     }
-    if (step === 2) return el('div', { class: 'setup' }, head, lightningForm(app, draw),
+    if (step === 2) return el('div', { class: 'setup split even' }, art(), col('', head, lightningForm(app, draw),
       el('div', { class: 'actions' },
-        el('button', { type: 'button', dataset: { testid: 'setup-practice' }, onClick: () => practise(true) }, t('setup.practice'))));
+        el('button', { type: 'button', dataset: { testid: 'setup-practice' }, onClick: () => practise(true) }, t('setup.practice')))));
     const title = el('input', { type: 'text', required: true, maxlength: '80', value: 'Pen', 'aria-label': t('setup.item'), dataset: { testid: 'setup-title' } });
     const price = el('input', { type: 'text', inputmode: 'decimal', required: true, value: '500', 'aria-label': t('sell.priceLabel'), dataset: { testid: 'setup-price' } });
     const cur = dropdown({ label: t('sell.currencyLabel'), options: [['SATS', 'sats'], ['CAD', 'CAD'], ['USD', 'USD']] });
     const photo = photoPicker(app);
     return el('form', {
-      class: 'setup',
+      class: 'setup split even',
       onSubmit: busy(async () => {
         const { listing } = await app.publishListing({ title: title.value, price: price.value, currency: cur.value, quantity: 10, condition: 'new', category: 'other', delivery: 'pickup', accepts: ['lightning'], ...(await photo.media()) });
         app.setCounterItem(listing.coord);
         draw();
       }),
-    }, head, ...elsewhere(app, others(), (name, n) => t(n === 1 ? 'mine.otherOne' : 'mine.others', { name, n })), el('h1', {}, t('setup.item')), photo.node, el('label', {}, t('sell.titleLabel'), title),
+    }, art(), col('', head, ...elsewhere(app, others(), (name, n) => t(n === 1 ? 'mine.otherOne' : 'mine.others', { name, n })), el('h1', {}, t('setup.item')), photo.node, el('label', {}, t('sell.titleLabel'), title),
     el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), cur),
-    el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'setup-item-go' } }, t('setup.itemGo')));
+    el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'setup-item-go' } }, t('setup.itemGo'))));
   }
 
   // ---- counter ----
@@ -200,7 +200,7 @@ export function renderInPersonView(container, app) {
           el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: app.soundEnabled, onChange: (e) => { app.soundEnabled = e.target.checked; } }), t('counter.sound'))),
       ]),
     ];
-    return [bar, whose(app, 'counter.as'), head, code, mode, line, buttons, more, sales];
+    return [bar, whose(app, 'counter.as'), col('', head, code, mode), col('', line, buttons, more, sales)];
   }
 
   function practise(on) {

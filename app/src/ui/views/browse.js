@@ -143,7 +143,7 @@ export function renderBrowseView(container, app) {
         el('p', {}, t('browse.heroBody')),
         el('a', { class: 'btn big', href: '#/inperson', dataset: { testid: 'hero-sell' } }, t('browse.heroSell')))) : null,
     visitor ? el('h2', {}, t('browse.title')) : el('h1', {}, t('browse.title')),
-    visitor && host.sol ? null : switcher, searchInput, filters, grid, more,
+    visitor && host.sol ? null : switcher, el('div', { class: 'browse-tools' }, searchInput, filters), grid, more,
   ].filter(Boolean));
 
   render();

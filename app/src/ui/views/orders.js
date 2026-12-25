@@ -43,10 +43,10 @@ function orderList(container, app) {
     box.show([app.activeKey, app.identity.getActiveRecord()?.name, app.myPubkeys().length, others.map((x) => [x.rec.id, x.rec.name, x.n]), list.map((o) => [o.id, o.state, orderLabel(app, o), app.isUnread(o)]), bought.map(([h]) => h)], () => [
       whose(app, 'orders.as'), ...elsewhere(app, others, (name, n) => t(n === 1 ? 'orders.otherOne' : 'orders.others', { name, n })),
       list.some((o) => app.isSellerOf(o)) || app.myListings().length ? el('p', { class: 'small muted' }, t('orders.lookIn')) : null,
-      ...list.map((o) => el('a', { class: 'panel row between card-link', href: `#/order/${o.id}`, dataset: { testid: 'order-row' } },
+      list.length ? el('div', { class: 'stack rows' }, ...list.map((o) => el('a', { class: 'panel row between card-link', href: `#/order/${o.id}`, dataset: { testid: 'order-row' } },
         el('div', {}, el('strong', {}, app.isUnread(o) ? el('span', { class: 'dot', role: 'img', 'aria-label': t('orders.new') }) : null, o.listingTitle),
-          el('div', { class: 'small muted' }, `${t(app.isSellerOf(o) ? 'orders.selling' : 'orders.buying')} · ${priceText(o.amountStr, o.currency)} · ${when(o.updatedAt)}`)),
-        el('span', { class: PAID_STATES.includes(o.state) ? 'pill ok' : 'pill' }, orderLabel(app, o)))),
+          el('div', { class: 'small muted facts' }, ...[t(app.isSellerOf(o) ? 'orders.selling' : 'orders.buying'), priceText(o.amountStr, o.currency), when(o.updatedAt)].map((x) => el('span', {}, x)))),
+        el('span', { class: PAID_STATES.includes(o.state) ? 'pill ok' : 'pill' }, orderLabel(app, o))))) : null,
       bought.length ? el('section', { class: 'panel' }, el('h2', {}, t('orders.bought')),
         el('ul', { class: 'sales' }, ...bought.slice(0, 30).map(([, p]) => el('li', {},
           el('span', {}, p.title, el('span', { class: 'small muted' }, ` ${t('buy.from', { seller: p.seller || t('buy.someone') })}`)),
@@ -71,7 +71,7 @@ function orderPage(container, app, orderId) {
   const keep = (node) => { const k = node.dataset.testid; if (typed[k]) node.value = typed[k]; node.addEventListener('input', () => { typed[k] = node.value; }); return node; };
   const vetted = new Map(); // invoice -> '' if it asks for the right amount, or what's wrong with it
 
-  const other = slot(); // it belongs to another account on this phone
+  const other = slot({ class: 'order-other' }); // it belongs to another account on this phone
   const head = slot({ class: 'order-head' });
   const say = slot({ class: 'order-say', role: 'status', 'aria-live': 'polite' });
   const act = slot({ class: 'stack', dataset: { testid: 'order-actions' } });
@@ -266,7 +266,7 @@ function orderPage(container, app, orderId) {
       return;
     }
     const seller = app.isSellerOf(o);
-    page.show('order', () => el('div', { class: 'stack', dataset: { testid: 'order-detail' } }, other, el('section', { class: 'panel stack' }, head, say, place, act), talk, foot));
+    page.show('order', () => el('div', { class: 'stack order-page', dataset: { testid: 'order-detail' } }, other, el('section', { class: 'panel stack' }, head, say, place, act), talk, foot));
     const l = app.listings.get(o.listingCoord);
     const pic = l?.images.find((i) => isSafeImageUrl(i.url))?.url || '';
     const owner = app.identity.recordFor(app.orderOwner(o));

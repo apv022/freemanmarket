@@ -71,9 +71,10 @@ jobs:
           (timeout 200 node shop.mjs /tmp/screens/after > /tmp/shop.log 2>&1; echo $? > /tmp/shop.rc) &
           (timeout 200 node orders.mjs /tmp/screens/after > /tmp/orders.log 2>&1; echo $? > /tmp/orders.rc) &
           (timeout 200 node shops.mjs /tmp/screens/after > /tmp/shops.log 2>&1; echo $? > /tmp/shops.rc) &
+          (timeout 280 node desktop.mjs /tmp/screens/desktop > /tmp/desktop.log 2>&1; echo $? > /tmp/desktop.rc) &
           wait
-          cat /tmp/more.log /tmp/accounts.log /tmp/shop.log /tmp/orders.log /tmp/shops.log | tee -a /tmp/screens/phones.log
-          exit $((a + $(cat /tmp/more.rc) + $(cat /tmp/accounts.rc) + $(cat /tmp/shop.rc) + $(cat /tmp/orders.rc) + $(cat /tmp/shops.rc)))
+          cat /tmp/more.log /tmp/accounts.log /tmp/shop.log /tmp/orders.log /tmp/shops.log /tmp/desktop.log | tee -a /tmp/screens/phones.log
+          exit $((a + $(cat /tmp/more.rc) + $(cat /tmp/accounts.rc) + $(cat /tmp/shop.rc) + $(cat /tmp/orders.rc) + $(cat /tmp/shops.rc) + $(cat /tmp/desktop.rc)))
       - name: Keep the pictures
         if: always() && steps.phones.outcome != 'skipped'
         run: |

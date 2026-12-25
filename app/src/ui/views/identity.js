@@ -2,6 +2,7 @@
 // somewhere else keeps the name and picture it already has; one made here can set them. Signing in itself
 // lives in ../account.js, so every page asks the same question.
 import { el, clear, slot, copyText, showToast } from '../dom.js';
+import { col, art } from '../layout.js';
 import { t } from '../../i18n/en.js';
 import { SIGNER_TYPES } from '../../domain/identity.js';
 import { accountPicker } from '../account.js';
@@ -26,10 +27,10 @@ export function renderIdentityView(container, app, param = '') {
   };
 
   clear(container);
-  const lead = slot();
+  const lead = slot({ class: 'accounts-lead' });
   const list = slot({ class: 'stack accounts', dataset: { testid: 'accounts' } });
   const adder = slot();
-  container.append(el('h1', {}, t('identity.title')), lead, list, adder, lookPanel());
+  container.append(el('h1', {}, t('identity.title')), lead, el('div', { class: 'split' }, col('main', list), col('side', adder, lookPanel())));
 
   function card(rec) {
     const inUse = rec.id === app.identity.activeId;
@@ -116,7 +117,7 @@ export function renderIdentityView(container, app, param = '') {
     const all = app.identity.identities;
     const active = app.identity.getActiveRecord();
     lead.show(all.length > 0, () => el('p', { class: 'muted' }, all.length ? [t('identity.lead'), ' ', el('a', { href: '#/wallets' }, t('nav.wallets'))] : t('identity.browseNote')));
-    list.show([app.identity.activeId, opened, leaving, all.map((r) => [r.id, r.name, r.picture, r.backedUp, app.profiles.get(r.pubkey)?.picture]), [...backups]], () => all.map(card));
+    list.show([app.identity.activeId, opened, leaving, all.map((r) => [r.id, r.name, r.picture, r.backedUp, app.profiles.get(r.pubkey)?.picture]), [...backups]], () => (all.length ? all.map(card) : art()));
     const own = active && madeHere(active) && app.myPubkeys().length === 1;
     adder.show([!active, own, active?.id], () => {
       const picker = slot();

@@ -1,6 +1,7 @@
 // Relays and markets: add, name, test, group and limit the relays this app talks to, and inside Sol pick who sees what
 // you list there. Every change is saved as it is made.
 import { el, clear, slot, showToast } from '../dom.js';
+import { col } from '../layout.js';
 import '../../i18n/en-relays.js';
 import { t } from '../../i18n/en.js';
 import { host } from '../../core/host.js';
@@ -23,8 +24,8 @@ export function renderRelaysView(container, app) {
   const contacts = slot();
   const relays = slot({ class: 'ui-settings', dataset: { testid: 'relay-list' } });
   const adder = slot();
-  container.append(el('h1', {}, t('relays.title')), el('p', { class: 'muted' }, t('relays.lead')), contacts, markets, relays, adder,
-    el('p', { class: 'small muted' }, t(host.sol ? 'relays.seesAnchor' : 'relays.seesYou')));
+  container.append(el('h1', {}, t('relays.title')), el('p', { class: 'muted' }, t('relays.lead')), el('div', { class: 'split' }, col('main', contacts, markets, relays),
+    col('side', adder, el('p', { class: 'small muted' }, t(host.sol ? 'relays.seesAnchor' : 'relays.seesYou')))));
 
   const job = (fn) => async (e) => {
     const btn = e?.currentTarget;

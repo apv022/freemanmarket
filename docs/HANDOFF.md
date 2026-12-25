@@ -56,6 +56,16 @@ Each paid counter sale is marked `offShelf` once its stock came off, so a browse
 
 The face at the top right (`src/ui/accounts-menu.js`) switches, adds and manages accounts. `src/ui/avatar.js` draws an account's own Nostr picture, or a pattern made from its key. `src/ui/views/identity.js` is the page behind it. Only an account made here gets a form for its name and picture, and saving keeps whatever else another app put in the profile. **Removing** an account takes its key, wallet, orders and messages off this device and touches nothing on Nostr. If this device has the only copy of the key, it says it's gone for good, offers a backup first, and needs a tick. It also counts live listings and open orders first. The app never writes an account's follow or mute list: those are replaced whole on every write, so an app that hasn't read all of one wipes it. Following and hiding stay on the phone.
 
+## Wide windows
+
+APV, December 25, 2026, about pages that were 424 px wide on a computer: "Look at Shopify ui (keep our colors and current uiux ofc)". So only the way a page uses its room follows Shopify's admin, from its public layout guide: the work in two thirds and what goes with it in one, lists across the whole width with a row for each thing, settings with their words on the left. Colors, wording, sidebar and flows are Freeman's, and nothing of Shopify's is copied.
+
+- The rules are one block at the end of `public/style.css`, inside `@media (min-width: 1100px)`. Phones and half windows never see them.
+- `src/ui/layout.js` makes the columns. `col()` is `display: contents` below 1100 px, so on a phone its contents stand on the page as if it weren't there. `.split` puts columns side by side, `.split.even` in halves, `.wide-card` draws a card around a part of a form, `.setting` is words left and controls right.
+- A new page: put it in a `.split`, or in `.setup` alone for a single question, and add it to `test/phones/desktop.mjs`.
+- `desktop.mjs` opens every page in real windows at 1280, 1440 and 1920 px and fails if one uses too little of its room, spills, or goes under the sidebar. Before changing a layout, run it with `PLACES=before.json`, then again after: the two files must match except for the random group ids, or something moved on a phone.
+- Never judge a page from a stretched full-page picture. Whatever sticks to the window, like the sidebar, lands in the wrong place in one.
+
 ## Photos, videos, areas, dropdowns
 
 - `src/ui/photo.js`: up to 8 photos and 2 videos. Photos are redrawn on the phone, which drops location data. If no server takes them, a small copy of the main one goes inside the listing.
@@ -102,6 +112,7 @@ node accounts.mjs shots # signing in, switching, My listings, with a stand-in si
 node shop.mjs shots    # managing accounts, photos, videos, areas, dropdowns
 node orders.mjs shots  # ordering online, from asking to arrived
 node shops.mjs shots   # a shop with 45 things next to somebody selling one
+node desktop.mjs shots # every page in a computer's window, and that it uses the room
 ```
 
 The Sol tests are at the end of [SOL.md](SOL.md). `.github/workflows/sol.yml` runs them.

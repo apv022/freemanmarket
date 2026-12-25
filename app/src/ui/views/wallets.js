@@ -1,6 +1,7 @@
 // Where the money goes. One simple question first (a Lightning address). Everything else is folded away:
 // a receive-only wallet connection, Bitcoin on-chain (watch-only) and Monero (loaded only when opened).
 import { el, clear, showToast } from '../dom.js';
+import { col } from '../layout.js';
 import { t } from '../../i18n/en.js';
 import { dropdown } from '../select.js';
 import { parseWatchOnlyKey, deriveBip84Address, DEFAULT_ESPLORA_SERVERS } from '../../pay/bitcoin.js';
@@ -134,7 +135,7 @@ export function renderWalletsView(container, app) {
 
   function render() {
     clear(container);
-    container.append(el('h1', {}, t('wallets.title')), whose(app, 'wallets.as') || '', el('p', { class: 'muted' }, t('wallets.subtitle')), lightning(), nwc(), btc(), xmr());
+    container.append(el('h1', {}, t('wallets.title')), whose(app, 'wallets.as') || '', el('p', { class: 'muted' }, t('wallets.subtitle')), el('div', { class: 'split' }, col('main', lightning()), col('side', nwc(), btc(), xmr())));
   }
 
   let who = app.activeKey;

@@ -1,6 +1,7 @@
 // My listings: everything the account in use is selling, from here and from any Nostr app it was listed with.
 // Switching accounts switches the list.
 import { el, clear, slot, showToast } from '../dom.js';
+import { col, art } from '../layout.js';
 import { t } from '../../i18n/en.js';
 import { accountPicker } from '../account.js';
 import { elsewhere, whose } from '../switch.js';
@@ -27,9 +28,9 @@ export function renderListingsView(container, app) {
 
   clear(container);
   const root = slot();
-  const list = slot({ class: 'stack', dataset: { testid: 'my-listings' } });
+  const list = slot({ class: 'stack rows', dataset: { testid: 'my-listings' } });
   const line = slot({ role: 'status' });
-  const tools = slot({ class: 'stack' });
+  const tools = slot({ class: 'stack list-tools' });
   const more = slot({ class: 'shop-more' });
   container.append(root);
 
@@ -132,13 +133,13 @@ export function renderListingsView(container, app) {
     }
     const mine = app.myListings();
     if (!app.myPubkeys().length) {
-      root.show('who', () => el('div', { class: 'setup' }, el('h1', {}, t('mine.title')), el('p', { class: 'muted' }, t('mine.signIn')), accountPicker(app, { onDone: look })));
+      root.show('who', () => el('div', { class: 'setup split even' }, art(), col('', el('h1', {}, t('mine.title')), el('p', { class: 'muted' }, t('mine.signIn')), accountPicker(app, { onDone: look }))));
       return;
     }
     const active = app.identity.getActiveRecord();
     const live = active ? app.shopListings(active.pubkey).length : 0;
-    root.show(['list', active?.pubkey, active?.name, app.myPubkeys().length, live > 0], () => [el('h1', {}, t('mine.title')), whose(app, 'mine.as'),
-      el('div', { class: 'pair under-title' }, el('a', { class: 'btn', href: '#/sell', dataset: { testid: 'add-listing' } }, t('mine.add')), live ? el('a', { class: 'btn', href: app.shopHash(active.pubkey), dataset: { testid: 'my-shop' } }, t('mine.shop')) : null),
+    root.show(['list', active?.pubkey, active?.name, app.myPubkeys().length, live > 0], () => [el('div', { class: 'page-head' }, el('h1', {}, t('mine.title')), whose(app, 'mine.as'),
+      el('div', { class: 'pair under-title' }, el('a', { class: 'btn', href: '#/sell', dataset: { testid: 'add-listing' } }, t('mine.add')), live ? el('a', { class: 'btn', href: app.shopHash(active.pubkey), dataset: { testid: 'my-shop' } }, t('mine.shop')) : null)),
       tools, line, list, more]);
     const fold = mine.length > MANY;
     const off = (l) => l.status !== 'active' || l.kind !== 30402;

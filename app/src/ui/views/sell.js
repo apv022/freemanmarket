@@ -1,6 +1,7 @@
 // "Sell something yourself": one page from nothing to a live listing. A newcomer types a name, a thing and
 // a price, and is standing in front of their own code a minute later.
 import { el, clear, slot, showToast } from '../dom.js';
+import { col, art } from '../layout.js';
 import { t } from '../../i18n/en.js';
 import { CATEGORIES, CONDITIONS, titled } from '../../domain/rules.js';
 import { CURRENCIES, formatUnitsToDecimal } from '../../core/money.js';
@@ -27,7 +28,7 @@ export function renderSellView(container, app, param = '') {
   if (app.identity.isSignedInForWriting()) { start(); return () => {}; }
   // Whose listing is it? Ask before they fill anything in.
   clear(container);
-  container.append(el('div', { class: 'setup' }, el('h1', {}, t('sell.title')), el('p', { class: 'muted' }, t('sell.subtitle')), accountPicker(app, { onDone: start })));
+  container.append(el('div', { class: 'setup split even' }, art(), col('', el('h1', {}, t('sell.title')), el('p', { class: 'muted' }, t('sell.subtitle')), accountPicker(app, { onDone: start }))));
   return () => {};
 }
 
@@ -95,7 +96,7 @@ function listingForm(app, { editing: was = null, from = null, copy = false, onSa
   const unsub = app.subscribeChange((why) => { if (why === 'identity') { if (as.isConnected) sayWho(); else unsub(); } });
 
   return el('form', {
-    class: 'setup',
+    class: 'setup split',
     onSubmit: busy(async () => {
       const where = area.value;
       const sameArea = was && where.label === was.location;
@@ -120,21 +121,19 @@ function listingForm(app, { editing: was = null, from = null, copy = false, onSa
     el('div', { class: 'actions' }, el('a', { class: 'btn small', href: '#/identity' }, t('identity.addSeparateBtn')),
       el('button', { type: 'button', class: 'small', onClick: async (e) => { await app.identity.dismissPublicIdentityWarning(); e.target.closest('.note').remove(); } }, t('sell.warnOk')))) : null,
   as,
-  photo.node,
-  el('label', {}, t('sell.titleLabel'), title),
-  el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), currency),
-  was ? el('label', {}, t('sell.qtyLabel'), qty) : null,
-  delivery,
-  extra,
+  col('main', col('wide-card', photo.node, el('label', {}, t('sell.titleLabel'), title)),
+    col('wide-card', el('div', { class: 'price-row' }, el('label', {}, t('sell.priceLabel'), price), currency),
+      was ? el('label', {}, t('sell.qtyLabel'), qty) : null),
+    col('wide-card', delivery, extra),
   el('details', { class: 'disclosure' }, el('summary', {}, t('sell.moreOptions')),
     was ? condition : el('div', { class: 'two' }, el('label', {}, t('sell.qtyLabel'), qty), condition),
     category,
     el('label', {}, t('sell.descriptionLabel'), about),
-    el('div', {}, ...coins.map((c) => el('label', { class: 'inline' }, c.box, c.label)))),
-  places.node,
+    el('div', {}, ...coins.map((c) => el('label', { class: 'inline' }, c.box, c.label))))),
+  col('side', places.node,
   photo.waiting,
   el('button', { type: 'submit', class: 'primary big', dataset: { testid: 'publish-listing-btn' } }, t(was ? 'mine.save' : 'sell.publishBtn')),
-  was ? el('a', { class: 'btn', href: '#/listings' }, t('common.cancel')) : rules);
+  was ? el('a', { class: 'btn', href: '#/listings' }, t('common.cancel')) : rules));
 }
 
 /** With more than one account on the phone, say whose name goes on it. */

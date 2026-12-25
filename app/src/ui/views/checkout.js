@@ -4,6 +4,7 @@
 // It turns green for exactly two reasons: the wallet server shows the payment's own secret (the preimage,
 // checked against the invoice), or the seller's signed private note says their wallet has it.
 import { el, clear, slot, copyText, showPaid, hidePaid, formatCountdown, trustedSvg } from '../dom.js';
+import { col } from '../layout.js';
 import { t } from '../../i18n/en.js';
 import { invoiceQr } from '../../core/qr.js';
 import { unwrapNip17 } from '../../core/crypto.js';
@@ -74,14 +75,14 @@ export function renderCheckoutView(container, app, payload) {
 
   container.append(...[
     strip ? el('div', { class: 'practice-bar', dataset: { testid: c.rehearsal ? 'rehearsal-banner' : 'test-money' } }, strip) : null,
-    el('section', { class: 'sale' },
-      el('div', { class: 'sale-item' },
+    el('section', { class: 'sale split even' },
+      col('', el('div', { class: 'sale-item' },
         thumb,
         el('div', {},
           el('h1', { dataset: { testid: 'item-title' } }, c.title),
           el('p', { class: 'muted' }, t('buy.from', { seller })))),
       el('div', { class: 'sale-price', dataset: { testid: 'item-price' } }, c.currency === 'SATS' ? amount : priceText(c.price, c.currency)),
-      money, action, status, more),
+      money), col('', action, status, more)),
   ].filter(Boolean));
 
   const facts = { title: c.title, seller: c.sellerName, sellerPubkey: c.sellerPubkey, coord: c.coord, amount, rehearsal: c.rehearsal };

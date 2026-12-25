@@ -380,7 +380,11 @@ h1 + .btn { margin-bottom: 18px; }
 .mine-text { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .thumb { width: 56px; height: 56px; border-radius: 12px; background: var(--surface); overflow: hidden; flex: none; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.stack > * { margin: 0; }
+.col { display: contents; }
+.stack > *, :where(.stack, .setup, .sale, .setup .col) > .col > * { margin: 0; }
+.item-side + div { margin-top: 18px; }
+.facts span + span::before { content: ' · '; }
+.only-wide { display: none; }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::after { content: ""; margin-inline-start: auto; width: 9px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); opacity: 0.6; flex: none; }
@@ -715,4 +719,105 @@ input.ui-switch[type=checkbox]:focus-visible { outline: 2.5px solid var(--ink); 
 .places .is-public { font-weight: 650; }
 .name-row { align-items: flex-end; flex-wrap: nowrap; }
 .name-row label { flex: 1; min-width: 0; margin: 0; }
-[data-testid=relay-list] + div > .panel, [data-testid=relay-list] + .panel { margin-top: 24px; }
+.col:has(> [data-testid=relay-list]) + .col > :first-child { margin-top: 24px; }
+
+/* ---- wide windows ----
+   How the room is used follows Shopify's admin: the work in two thirds and what goes with it in one, lists across the
+   whole width with a row for each thing, settings with their words on the left. The look is Freeman's own, and nothing
+   here touches a phone. Columns are made by ui/layout.js. */
+@media (min-width: 1100px) {
+  :root { --width: 1456px; }
+  :is([data-page=item], [data-page=order], [data-page=wallets], [data-page=identity], [data-page=settings], [data-page=sell]) { --width: 1240px; }
+  [data-page=inperson] { --width: 1120px; }
+  [data-page=orders] { --width: 1456px; }
+  [data-page=pay] { --width: 940px; }
+
+  .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 18px 24px; align-items: start; }
+  .split.even { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 36px; }
+  .split > :not(.col, .slot-col) { grid-column: 1 / -1; }
+  .split > div:not(.col):empty { display: none; }
+  .split > .col > :nth-child(n) { margin-block: 0; }
+  :is(p, .accounts-lead) + .split { margin-top: 18px; }
+  .split > .col { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .split > .col.side { position: sticky; top: 28px; }
+  .wide-card { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+
+  /* first steps, with the drawing beside them */
+  .only-wide { display: block; }
+  .split.even > .setup-art, .accounts > .setup-art { grid-column: 1; height: min(68vh, 560px); padding: 24px; }
+  .split.even:has(> .setup-art) { align-items: center; min-height: calc(100vh - 170px); }
+  .setup:not(.split) { max-width: 640px; margin-inline: auto; }
+
+  /* lists: a row for each thing */
+  .page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; margin-bottom: 18px; }
+  .page-head > * { margin: 0; }
+  .page-head > .pair { grid-column: 2; grid-row: 1; }
+  .page-head .pair > *, .shop-head .pair > * { padding-inline: 20px; }
+  .list-tools:not(:empty) { flex-direction: row; align-items: center; margin-bottom: 16px; }
+  .list-tools > input { flex: 1; }
+  .list-tools > .segmented { flex: 0 0 420px; }
+  .rows:has(> .panel:not([data-testid=no-listings])) { gap: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+  .rows > .panel:not([data-testid=no-listings]) { border-width: 0 0 1px; border-radius: 0; padding: 12px 18px; }
+  .rows > .panel:first-child { border-start-start-radius: var(--radius); border-start-end-radius: var(--radius); }
+  .rows > .panel:last-child { border-bottom: 0; border-end-start-radius: var(--radius); border-end-end-radius: var(--radius); }
+  .rows > .card-link { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 16px; min-height: 60px; }
+  .rows > .card-link:hover { background: var(--surface); }
+  .rows > .card-link > div:first-child { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 46%); align-items: center; gap: 16px; }
+  .rows > .card-link > .pill { justify-self: end; }
+  .rows .facts { display: grid; grid-template-columns: 1fr 1.4fr 1.6fr; gap: 12px; font-size: 0.92rem; }
+  .rows .facts span + span::before { content: none; }
+  .mine { reading-flow: flex-visual; flex-flow: row wrap; align-items: center; gap: 10px 14px; }
+  .mine-head { flex: 1 1 280px; min-width: 0; }
+  .mine :is(button, .btn):not(.fold) { font-size: 0.875rem; min-height: 40px; padding: 8px 13px; }
+  .mine .stepper { order: 1; gap: 4px; }
+  .mine .stepper > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .mine .stepper button { width: 36px; min-height: 36px; padding: 0; font-size: 1.1rem; }
+  .mine > .btn.primary { order: 2; }
+  .mine > .pair.wrap { order: 3; display: flex; gap: 6px; }
+  .mine > .note { flex: 1 0 100%; }
+  .mine > .note .pair { justify-content: start; grid-auto-columns: max-content; }
+  .mine > .fold { gap: 14px; }
+  .mine:has(> .fold) > .mine-head { flex-basis: calc(100% - 180px); }
+  .mine:has(> .fold) > .stepper { margin-inline-start: 70px; }
+
+  /* one thing and what you can do with it */
+  .item-page { grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); gap: 18px 32px; }
+  .item-page > .item-photo, .item-page > .item-trust { grid-column: 1; }
+  .item-page > .item-photo:empty { display: none; }
+  .item-page > .item-side { grid-column: 2; grid-row: 1 / span 2; }
+  .item-page > .item-trust { margin: 0; }
+  .item-page .item-facts { margin-top: 0; }
+  .item-page .sale-price { font-size: 2.6rem; }
+  .item-page :is(.gallery, .hero) { max-height: 560px; }
+  .order-page { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); grid-template-rows: auto auto 1fr; gap: 16px 20px; align-items: start; }
+  .order-page > .order-other { grid-column: 1 / -1; grid-row: 1; }
+  .order-page > .order-other:empty { display: none; }
+  .order-page > section:nth-of-type(1) { grid-column: 1; grid-row: 2; }
+  .order-page > section:nth-of-type(2) { grid-column: 2; grid-row: 2 / span 2; position: sticky; top: 28px; }
+  .order-page > section:nth-of-type(2) .chat { max-height: calc(100vh - 330px); overflow-y: auto; }
+  .order-page > .stack:last-child { grid-column: 1; grid-row: 3; }
+  :is(.order-page section:nth-of-type(1), [data-testid=ln-panel]) .big { width: auto; min-width: 280px; align-self: start; }
+
+  /* settings: the words on the left, what they are about on the right */
+  .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 20px 40px; align-items: start; }
+  .setting > .col { display: grid; gap: 14px; }
+  .setting > .about { gap: 6px; }
+  .setting > .col > :is(button, .btn) { justify-self: start; }
+  .split.halves > * { grid-column: auto; min-width: 0; }
+
+  /* the front page and shops */
+  .market-switch .ui-segmented { max-width: 520px; }
+  .browse-tools { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .browse-tools > details { margin: 0; }
+  .browse-tools > details[open] { grid-column: 1 / -1; }
+  .browse-tools > details > summary { min-height: 22px; }
+  .hero-band img { max-height: 440px; object-fit: contain; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 24px 18px; }
+  .shop-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px 24px; }
+  .shop-head > .pair { grid-column: 2; grid-row: 1; }
+  .shop-head > :is(.stack, .body-text) { grid-column: 1 / -1; }
+  .shop-more button { width: auto; min-width: 280px; }
+
+  /* the buyer's page */
+  .sale.split { align-items: center; padding-top: 6vh; }
+}
