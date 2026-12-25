@@ -236,15 +236,7 @@ export class FreemanApp {
       }
     }
 
-    // Every account's wallet connection, so a sale made under one is still confirmed while another is in use
-    for (const [, { nwcUri }] of this.belongings.walletEntries()) {
-      if (!nwcUri || this.nwcClients.has(nwcUri)) continue;
-      try {
-        this.useNwc(nwcUri, new ReceiveOnlyNwcClient(nwcUri, this.pool));
-      } catch (err) {
-        logWarn('nwc', err?.message || 'could not re-init NWC');
-      }
-    }
+    this.wakeWallets();
 
     this.pool.setAuthSigner(async (tmpl) => {
       const s = this.identity.getActiveSigner(this.pool);
@@ -278,6 +270,18 @@ export class FreemanApp {
     this.watchChainOrders();
     this.catchUpOrders();
     if (this.identity.identities.length) requestPersistentStorage();
+  }
+
+  /** Every account's wallet connection, so a sale made under one is still confirmed while another is in use. */
+  wakeWallets() {
+    for (const [, { nwcUri }] of this.belongings.walletEntries()) {
+      if (!nwcUri || this.nwcClients.has(nwcUri)) continue;
+      try {
+        this.useNwc(nwcUri, new ReceiveOnlyNwcClient(nwcUri, this.pool));
+      } catch (err) {
+        logWarn('nwc', err?.message || 'could not re-init NWC');
+      }
+    }
   }
 
   useNwc(uri, client) {
@@ -995,6 +999,7 @@ export class FreemanApp {
     await this.markets.place(listing.coord, ids); // written down before anything leaves
     this.pool.store.accept(signed);
     this.ingestEvent(signed);
+    await this.persistCachedListings(); // the page may be closed before it has gone anywhere
     const sent = this.sendListing(listing, signed); // keeps trying; the counter works without waiting for it
     this.refreshInbox();
     return { event: signed, listing, sent };

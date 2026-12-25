@@ -1,0 +1,99 @@
+# Publishes Freeman Market for Sol: four bundles, their checksums, and (when the channel key is set) the signed offer
+# that Sol's own updater reads. It only ever runs when somebody presses Run workflow on master.
+name: Release the Sol app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sol-release
+  cancel-in-progress: false
+
+env:
+  SOL_COMMIT: a81a41290286f3340dd85682fb9bffa4cabadb77 # v0.3.34
+
+jobs:
+  build:
+    if: github.repository == 'apv022/freemanmarket' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: sol/go.mod, cache-dependency-path: sol/go.sum }
+      - id: version
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -euo pipefail
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')
+          last=$(printf '%s\n' "$tags" | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -V | tail -1 || true)
+          if [[ -z $last ]]; then version=0.1.0; else version="${last#v}"; version="${version%.*}.$(( ${version##*.} + 1 ))"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: cd sol && go vet ./... && go test -race ./...
+      - run: cd app && npm ci --ignore-scripts --no-audit --no-fund && npm run build && npm run test:unit && npm run test:chaos && npm run test:orders
+      - run: sol/build.sh "$VERSION" linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 && cd build && sha256sum freemanmarket-*.tar.gz > SHA256SUMS
+        env: { VERSION: '${{ steps.version.outputs.version }}' }
+      - uses: actions/attest-build-provenance@v2
+        with: { subject-path: 'build/freemanmarket-*.tar.gz' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundles
+          path: |
+            build/freemanmarket-*.tar.gz
+            build/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: sol-release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: bundles, path: build }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: sol/go.mod, cache: false }
+      - name: Sign the update offer, when the channel key is set
+        env: { CHANNEL_B64: '${{ secrets.FREEMAN_CHANNEL_KEY_B64 }}' }
+        run: |
+          set -euo pipefail
+          (cd build && sha256sum -c SHA256SUMS)
+          if [[ -z ${CHANNEL_B64:-} ]]; then echo "No FREEMAN_CHANNEL_KEY_B64 secret: no offer for Sol's updater. install.sh still installs and updates."; exit 0; fi
+          umask 077
+          git clone -q https://github.com/apv022/sol "$RUNNER_TEMP/sol"
+          git -C "$RUNNER_TEMP/sol" checkout -q "$SOL_COMMIT"
+          (cd "$RUNNER_TEMP/sol" && GOWORK=off go build -o "$RUNNER_TEMP/solbin" ./cmd/sol)
+          key=$(mktemp "$RUNNER_TEMP/channel.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf %s "$CHANNEL_B64" | base64 -d > "$key"
+          unset CHANNEL_B64
+          sol/offer.sh "$RUNNER_TEMP/solbin" "$key" "$VERSION" build
+      - name: Publish from a checked draft
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -euo pipefail
+          files=(build/freemanmarket-*.tar.gz build/SHA256SUMS)
+          [[ ! -s build/sol-channel.bin ]] || files+=(build/sol-channel.bin)
+          gh release create "v$VERSION" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Freeman Market for Sol v$VERSION" \
+            --notes "Install or update: curl -fsSLO https://raw.githubusercontent.com/apv022/freemanmarket/master/install.sh && sh install.sh" --draft
+          [[ $(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length') == "${#files[@]}" ]]
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false

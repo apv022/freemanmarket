@@ -168,5 +168,6 @@ export async function bringIn(app, d, { settings = true } = {}) {
   await app.persistOrderEvents();
   if (d.inboxDone && !(await app.store.get('inbox_done_v1'))) await app.store.set('inbox_done_v1', d.inboxDone);
   await app.persistSettings();
+  app.wakeWallets();
   return added;
 }

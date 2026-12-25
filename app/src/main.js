@@ -1,5 +1,5 @@
 // Freeman Market entry point: routes, the Paid screen for the seller, resume hooks, offline shell.
-import { onSol } from './core/host.js';
+import { onSol, isOffline } from './core/host.js';
 import { FreemanApp } from './ui/app-state.js';
 import { stopWaitingForSigner } from './domain/identity.js';
 import { mountShell } from './ui/shell.js';
@@ -19,10 +19,12 @@ import { renderWalletsView } from './ui/views/wallets.js';
 import { renderIdentityView } from './ui/views/identity.js';
 import { renderSettingsView } from './ui/views/settings.js';
 
+const shell = mountShell();
+
 // Inside Sol, everything below reaches the network through the Anchor. It has to be in place before anything connects.
+if (onSol) window.addEventListener('sol-home', (e) => shell.setHome(e.detail));
 if (onSol) await import('./core/solnet.js').then((x) => x.startSolNet());
 
-const shell = mountShell();
 const app = new FreemanApp();
 const accounts = accountsMenu(app, document.getElementById('account-btn'));
 const main = document.getElementById('main');
@@ -130,7 +132,7 @@ function wireLifecycle() {
     last = Date.now();
     app.handleResumeFromBackground();
   };
-  const online = () => { shell.setNetworkBanner(navigator.onLine === false && route()[0][0] !== 'pay' ? t('common.offlineBanner') : ''); };
+  const online = () => { shell.setNetworkBanner(isOffline() && route()[0][0] !== 'pay' ? t(onSol ? 'common.anchorAway' : 'common.offlineBanner') : ''); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') app.handleHidden(); else resume(); });
   window.addEventListener('pageshow', (e) => { if (e.persisted) resume(); });
   window.addEventListener('focus', resume);

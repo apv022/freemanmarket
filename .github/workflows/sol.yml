@@ -1,0 +1,53 @@
+# Freeman Market inside real Sols: the Anchor's program, two people and two relays with no internet at all, and the
+# installer. Nothing is published here.
+name: Freeman on Sol
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['demo/**', master]
+    paths: ['app/**', 'sol/**', 'install.sh', '.github/workflows/sol.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sol-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SOL_COMMIT: a81a41290286f3340dd85682fb9bffa4cabadb77 # v0.3.34
+
+jobs:
+  anchors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: sol/go.mod, cache-dependency-path: sol/go.sum }
+      - name: The Anchor's program
+        run: cd sol && test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
+      - name: Build the app, its Sol bundle, and Sol
+        run: |
+          set -eu
+          (cd app && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+          sol/build.sh 0.1.0
+          git clone -q https://github.com/apv022/sol "$RUNNER_TEMP/sol"
+          git -C "$RUNNER_TEMP/sol" checkout -q "$SOL_COMMIT"
+          (cd "$RUNNER_TEMP/sol" && GOWORK=off go build -o "$RUNNER_TEMP/solbin" ./cmd/sol)
+          cd app/test/phones && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Install and update
+        run: SOL_BIN="$RUNNER_TEMP/solbin" KEEP_GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" app/test/sol/install.sh
+      - name: Two people, two relays, no internet
+        run: |
+          set -eu
+          sol/build.sh 0.1.0
+          export SOL_BIN="$RUNNER_TEMP/solbin" SOL_BUNDLE="$PWD/build/freemanmarket-linux-amd64"
+          sudo -E env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" unshare -n sh -c 'ip link set lo up && cd app/test/sol && node anchors.mjs /tmp/sol-shots'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sol-pictures, path: /tmp/sol-shots, if-no-files-found: ignore, retention-days: 14 }

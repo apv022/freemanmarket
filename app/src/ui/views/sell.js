@@ -12,7 +12,7 @@ import { areaField, rememberArea } from '../area.js';
 import { avatar } from '../avatar.js';
 import { accountPicker } from '../account.js';
 import { busy } from './inperson.js';
-import { placesField } from '../places.js';
+import { placesField, whereLine } from '../places.js';
 import { NOSTR, SOL } from '../../domain/markets.js';
 
 /**
@@ -149,6 +149,7 @@ function showLive(container, app, l) {
     el('div', { class: 'setup', dataset: { testid: 'listing-live-panel' } },
       el('h1', {}, t('sell.published')),
       el('p', {}, `${l.title}, ${listingPrice(l)}`),
+      whereLine(app, l, { waiting: false }), // it has only just left
       el('a', { class: 'btn primary big', href: '#/inperson', dataset: { testid: 'go-counter' } }, app.hasLightning() ? t('sell.showCode') : t('sell.nextWallet')),
       el('a', { class: 'btn', href: `#item/${encodeListingNaddr(l, app.markets.hints(l))}` }, t('sell.seePage')),
       el('a', { class: 'btn', href: `#/sell/next/${encodeURIComponent(l.coord)}`, dataset: { testid: 'add-next' } }, t('sell.next'))),

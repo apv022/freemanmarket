@@ -19,6 +19,7 @@ const ICON_PATHS = {
   dark: 'M21 14a9.5 9.5 0 0 1-11-11 9.5 9.5 0 1 0 11 11Z',
   check: 'm5 12.8 4.6 4.6L19.4 7.4',
   place: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21ZM14.5 9.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
+  home: 'm4 11 8-7 8 7v9h-5v-6H9v6H4z',
   menu: 'M3 6h18M3 12h18M3 18h18',
   close: 'M5 5l14 14M5 19 19 5',
 };
@@ -128,6 +129,11 @@ export function mountShell() {
         if (a.dataset.route === mapped) a.setAttribute('aria-current', 'page');
         else a.removeAttribute('aria-current');
       }
+    },
+    /** Inside Sol: the way back to it, last in the menu. */
+    setHome(href) {
+      nav.querySelector('[data-route=sol]')?.remove();
+      nav.append(el('a', { href, dataset: { route: 'sol' } }, iconSvg('home'), t('nav.sol')));
     },
     setFooterIdentity(label) {
       const slot = document.getElementById('foot-id');

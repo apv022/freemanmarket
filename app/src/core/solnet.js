@@ -11,6 +11,12 @@ const isOwn = (url) => own.has(String(url).replace(/\/$/, '')) || [...own].some(
 
 // ---- relays ----
 
+function setAway(on) {
+  if (host.away === on) return;
+  host.away = on;
+  window.dispatchEvent(new Event(on ? 'offline' : 'online')); // the app already knows what to do about both
+}
+
 let line = null; // the one event stream every connection shares
 
 class Line {
@@ -29,7 +35,7 @@ class Line {
 
   hear(f) {
     this.heard = Date.now();
-    if (f.t === 'ready') { this.up = true; this.flush(); return; }
+    if (f.t === 'ready') { this.up = true; setAway(false); this.flush(); return; }
     const s = this.socks.get(f.c);
     if (!s) return;
     if (f.t === 'open') { s.readyState = 1; s.onopen?.({}); } else if (f.t === 'msg') s.onmessage?.({ data: f.d }); else if (f.t === 'close') s.gone(f.d);
@@ -58,6 +64,7 @@ class Line {
     clearInterval(this.watch);
     this.src.close();
     if (line === this) line = null;
+    if (this.socks.size) setAway(true);
     for (const s of [...this.socks.values()]) s.gone('the Anchor went quiet');
   }
 }
@@ -146,6 +153,9 @@ export async function startSolNet() {
     Object.assign(host, { me: i.person, name: i.name, device: i.device, version: i.version });
     try { localStorage.setItem('freeman.sol', JSON.stringify(i)); } catch { /* private window */ }
   });
+  nativeFetch('/_sol/nav').then((r) => (r.ok ? r.json() : null)).then((n) => {
+    if (typeof n?.home === 'string' && /^https?:\/\//.test(n.home)) window.dispatchEvent(new CustomEvent('sol-home', { detail: n.home }));
+  }).catch(() => {});
   if (!host.me) await Promise.race([learn.catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
   else learn.catch(() => {});
 }

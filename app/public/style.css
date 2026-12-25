@@ -710,8 +710,9 @@ input.ui-switch[type=checkbox]:focus-visible { outline: 2.5px solid var(--ink); 
 .market-switch p { margin: 0; }
 .places, .ticks { border: 0; margin: 0; padding: 0; min-inline-size: 0; display: grid; gap: 10px; }
 .places legend, .ticks legend { font-size: 0.9rem; font-weight: 600; padding: 0; margin-bottom: 8px; }
-.ticks { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.ticks { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .places p { margin: 0; }
 .places .is-public { font-weight: 650; }
 .name-row { align-items: flex-end; flex-wrap: nowrap; }
 .name-row label { flex: 1; min-width: 0; margin: 0; }
+[data-testid=relay-list] + div > .panel, [data-testid=relay-list] + .panel { margin-top: 24px; }

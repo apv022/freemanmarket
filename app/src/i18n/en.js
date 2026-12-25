@@ -3,6 +3,7 @@ export const EN = {
   appName: 'Freeman Market',
   tagline: 'Direct peer-to-peer shop on Nostr. No middleman, no custody.',
   nav: {
+    sol: 'Back to Sol',
     sell: 'Add an item',
     inperson: 'Sell in person',
     listings: 'My listings',
@@ -32,6 +33,7 @@ export const EN = {
     optional: '(optional)',
     failed: 'That didn’t work. Try again.',
     offlineBanner: 'No signal. Everything catches up when it’s back.',
+    anchorAway: 'Your Anchor doesn’t answer. Everything catches up when it’s back.',
     updateReady: 'A new version is ready.',
     reloadNow: 'Update now',
     installApp: 'Install app',
@@ -263,7 +265,7 @@ export const EN = {
     others: '{name} has {n} listings.',
     elsewhere: 'Sold something from another phone or computer? It belongs to the account there.',
     bring: 'Bring that account here',
-    looking: 'Checking Nostr for your other listings…',
+    looking: 'Checking for your other listings…',
     lookingHere: 'Checking for your other listings…',
     missed: 'Some relays didn’t answer, so one could be missing.',
     signIn: 'Sign in to see what you’re selling.',
@@ -416,7 +418,7 @@ export const EN = {
   },
   area: {
     near: 'Near me',
-    note: 'Everyone can see this. Only the town is shared, never where you are.',
+    note: 'It’s shown on the listing. Only the town is shared, never where you are.',
     credit: 'Towns: GeoNames',
     refused: 'Location is off for this site. Type a town instead.',
     noFix: 'Your phone couldn’t find where it is. Type a town instead.',

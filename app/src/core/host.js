@@ -14,8 +14,12 @@ export const host = {
   status: (xhr) => xhr.status,
   own: () => {},          // relay and helper addresses the owner typed in, which may be on their own network
   wake: () => {},
+  away: false,            // inside Sol: the Anchor doesn't answer
   ask: null,              // talks to this Anchor's own part: ask(path, { method, body })
 };
+
+/** No connection? A page from an Anchor on this very computer has all it needs without the internet. */
+export const isOffline = () => (host.sol ? host.away : typeof navigator !== 'undefined' && navigator.onLine === false);
 
 /** A picture kept on Sol: "sol:<person>/sha256:<hash>". It means nothing anywhere else. */
 export const isSolMedia = (url) => /^sol:[a-zA-Z0-9]{1,128}\/sha256:[0-9a-f]{64}$/.test(String(url || ''));

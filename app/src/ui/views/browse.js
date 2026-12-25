@@ -1,5 +1,6 @@
 // Browse, search, filter by category/area/"near me", WoT vs All (includes newcomers),
 // saved items, and streaming multi-relay updates.
+import { host } from '../../core/host.js';
 import { el, clear, slot } from '../dom.js';
 import { listingCard, shopCard } from '../card.js';
 import { t } from '../../i18n/en.js';
@@ -134,6 +135,7 @@ export function renderBrowseView(container, app) {
   const visitor = !app.identity.isSignedInForWriting();
 
   container.append(...[
+    visitor && host.sol ? switcher : null, // whose things these are comes first there
     visitor ? el('section', { class: 'hero-band' },
       el('img', { src: './assets/hand.webp', alt: '', width: '600', height: '600' }),
       el('div', {},
@@ -141,7 +143,7 @@ export function renderBrowseView(container, app) {
         el('p', {}, t('browse.heroBody')),
         el('a', { class: 'btn big', href: '#/inperson', dataset: { testid: 'hero-sell' } }, t('browse.heroSell')))) : null,
     visitor ? el('h2', {}, t('browse.title')) : el('h1', {}, t('browse.title')),
-    switcher, searchInput, filters, grid, more,
+    visitor && host.sol ? null : switcher, searchInput, filters, grid, more,
   ].filter(Boolean));
 
   render();

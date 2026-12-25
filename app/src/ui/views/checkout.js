@@ -13,7 +13,7 @@ import { createLocalSigner } from '../../domain/identity.js';
 import { checkLud21Verify } from '../../pay/lightning.js';
 import { formatSats, formatCentsToFiat } from '../../core/money.js';
 import { isSafeImageUrl } from '../../domain/rules.js';
-import { mediaSrc } from '../../core/host.js';
+import { mediaSrc, isOffline } from '../../core/host.js';
 import { KIND_LISTING } from '../../domain/listing.js';
 import { priceText, clockTime } from '../price.js';
 
@@ -130,10 +130,10 @@ export function renderCheckoutView(container, app, payload) {
 
     const left = c.expiresAt - now();
     const closing = !paid && !over && left < 180 ? formatCountdown(c.expiresAt) : '';
-    status.show([Boolean(paid), over, used, paying, slow, navigator.onLine === false, closing], () => {
+    status.show([Boolean(paid), over, used, paying, slow, isOffline(), closing], () => {
       if (paid || used) return null;
       const line = c.rehearsal ? (paying ? (slow ? t('practice.slow') : t('practice.telling')) : t('practice.explain'))
-        : navigator.onLine === false ? t('buy.offline')
+        : isOffline() ? t('buy.offline')
         : over ? (paying ? t('buy.expiredPaying') : '')
         : paying ? t('buy.waiting')
         : c.verifyUrl ? t('buy.watching') : t('buy.noConfirm', { seller: Seller });

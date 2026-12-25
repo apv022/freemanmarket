@@ -63,10 +63,10 @@ export function placesField(app, { value, was = null, onChange = () => {} }) {
 }
 
 /** "On Sol, Nostr (still sending)": on each of your own listings, once there is more than one place it could be. */
-export function whereLine(app, l) {
+export function whereLine(app, l, { waiting = true } = {}) {
   if (app.markets.list().length < 2) return null;
   const ids = app.markets.places(l);
   if (!ids.length) return el('span', { class: 'small muted', dataset: { testid: 'my-listing-places' } }, t('places.here'));
-  const words = ids.map((id) => { const name = marketName(app, id) || t('market.label'); return app.markets.isThere(l, id) ? name : t('places.waiting', { name }); });
+  const words = ids.map((id) => { const name = marketName(app, id) || t('market.label'); return !waiting || app.markets.isThere(l, id) ? name : t('places.waiting', { name }); });
   return el('span', { class: 'small muted', dataset: { testid: 'my-listing-places' } }, t('places.on', { places: words.join(' · ') }));
 }

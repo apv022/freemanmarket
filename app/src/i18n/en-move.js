@@ -23,7 +23,7 @@ addCopy({
     found: 'Made {when}.',
     holds: 'Accounts: {names}',
     noAccounts: 'No accounts',
-    counts: '{listings} listings, {orders} orders, {groups} relay groups',
+    counts: 'Listings: {listings}. Orders: {orders}. Relay groups: {groups}.',
     takeSettings: 'Also use its relays, groups and settings',
     bring: 'Bring it here',
     beside: 'Nothing already here is replaced.',

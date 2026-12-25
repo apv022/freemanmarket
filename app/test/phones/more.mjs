@@ -155,7 +155,7 @@ try {
   });
   await step('nothing spills off a 320 px screen, menu works from the keyboard', async () => {
     const small = await phone(safari, { width: 320, height: 568 });
-    for (const r of ['#/', '#/sell', '#/inperson', '#/wallets', '#/identity', '#/orders', '#/listings', '#/settings', `#p/${await seller.evaluate(() => [...window.__FREEMAN_APP__.till.sales.values()][0].payload)}`]) {
+    for (const r of ['#/', '#/sell', '#/inperson', '#/wallets', '#/identity', '#/orders', '#/listings', '#/settings', '#/relays', '#/move', `#p/${await seller.evaluate(() => [...window.__FREEMAN_APP__.till.sales.values()][0].payload)}`]) {
       await go(small, r);
       await small.waitForTimeout(250);
       const wide = await small.evaluate(() => document.documentElement.scrollWidth - innerWidth);

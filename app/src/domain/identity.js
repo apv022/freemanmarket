@@ -149,6 +149,7 @@ export function buildNostrConnectSession({ relays, name = 'Freeman Market', url 
     'sign_event:24242',
     'sign_event:30402',
     'sign_event:30403',
+    'sign_event:30078',
     'sign_event:31555',
   ].join(',');
   const cleanRelays = (relays || []).map(normalizeRelayUrl).filter(Boolean).slice(0, 3);
