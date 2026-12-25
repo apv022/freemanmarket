@@ -1,17 +1,17 @@
-ok   first-time setup, by thumb  (0.9 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.7 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 170 ms after the scan, both screens Paid 1420 ms after the wallet started paying)
+ok   the pen sale  (page ready 323 ms after the scan, both screens Paid 1279 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 41 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 40 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
 ok   practice can’t be mistaken for the real thing
-ok   sell something yourself, from the Paid screen  (0.8 s of machine time, 5 fields)
+ok   sell something yourself, from the Paid screen  (0.6 s of machine time, 5 fields)
 ok   browse, item page, money page, dark mode
 ok   front page: Freeman Market first, the rest of Nostr below, neither lost
 ok   sold out, then restocked
@@ -86,4 +86,73 @@ ok   a broken shop link says so
 ok   no script errors
 
 11 of 11 passed
-FAIL page.fill: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="setup-name"]')
+     browse at 1280: 936 of 936 px, 1360 px high
+     item at 1280: 936 of 936 px, 1078 px high
+     shop at 1280: 939 of 936 px, 800 px high
+     sell at 1280: 936 of 936 px, 933 px high
+     listings at 1280: 936 of 936 px, 800 px high
+     listings-many at 1280: 936 of 936 px, 1121 px high
+     orders at 1280: 936 of 936 px, 800 px high
+     order-seller at 1280: 936 of 936 px, 800 px high
+     order-buyer at 1280: 936 of 936 px, 800 px high
+     counter at 1280: 936 of 936 px, 800 px high
+     wallets at 1280: 936 of 936 px, 800 px high
+     accounts at 1280: 936 of 936 px, 976 px high
+     settings at 1280: 936 of 936 px, 1649 px high
+     edit at 1280: 936 of 936 px, 1373 px high
+     relays at 1280: 936 of 936 px, 800 px high
+     move at 1280: 936 of 936 px, 800 px high
+     browse at 1440: 1096 of 1096 px, 954 px high
+     item at 1440: 1096 of 1096 px, 1084 px high
+     shop at 1440: 1099 of 1096 px, 900 px high
+     sell at 1440: 1096 of 1096 px, 933 px high
+     listings at 1440: 1096 of 1096 px, 900 px high
+     listings-many at 1440: 1096 of 1096 px, 1121 px high
+     orders at 1440: 1096 of 1096 px, 900 px high
+     order-seller at 1440: 1096 of 1096 px, 900 px high
+     order-buyer at 1440: 1096 of 1096 px, 900 px high
+     counter at 1440: 1024 of 1096 px, 900 px high
+     wallets at 1440: 1096 of 1096 px, 900 px high
+     accounts at 1440: 1096 of 1096 px, 952 px high
+     settings at 1440: 1096 of 1096 px, 1607 px high
+     edit at 1440: 1096 of 1096 px, 1394 px high
+     relays at 1440: 1096 of 1096 px, 900 px high
+     move at 1440: 1096 of 1096 px, 900 px high
+     browse at 1920: 1360 of 1576 px, 1080 px high
+     item at 1920: 1144 of 1576 px, 1115 px high
+     shop at 1920: 1363 of 1576 px, 1080 px high
+     sell at 1920: 1144 of 1576 px, 1080 px high
+     listings at 1920: 1360 of 1576 px, 1080 px high
+     listings-many at 1920: 1360 of 1576 px, 1121 px high
+     orders at 1920: 1360 of 1576 px, 1080 px high
+     order-seller at 1920: 1144 of 1576 px, 1080 px high
+     order-buyer at 1920: 1144 of 1576 px, 1080 px high
+     counter at 1920: 1024 of 1576 px, 1080 px high
+     wallets at 1920: 1144 of 1576 px, 1080 px high
+     accounts at 1920: 1144 of 1576 px, 1080 px high
+     settings at 1920: 1144 of 1576 px, 1607 px high
+     edit at 1920: 1360 of 1576 px, 1380 px high
+     relays at 1920: 1144 of 1576 px, 1080 px high
+     move at 1920: 1144 of 1576 px, 1080 px high
+     front at 1280: 936 of 936 px, 1704 px high
+     sign-in at 1280: 936 of 936 px, 800 px high
+     sell-sign-in at 1280: 936 of 936 px, 800 px high
+     listings-sign-in at 1280: 936 of 936 px, 800 px high
+     accounts-none at 1280: 936 of 936 px, 800 px high
+     front at 1440: 1096 of 1096 px, 1297 px high
+     sign-in at 1440: 1024 of 1096 px, 900 px high
+     sell-sign-in at 1440: 1096 of 1096 px, 900 px high
+     listings-sign-in at 1440: 1096 of 1096 px, 900 px high
+     accounts-none at 1440: 1096 of 1096 px, 900 px high
+     front at 1920: 1360 of 1576 px, 1293 px high
+     sign-in at 1920: 1024 of 1576 px, 1080 px high
+     sell-sign-in at 1920: 1144 of 1576 px, 1080 px high
+     listings-sign-in at 1920: 1360 of 1576 px, 1080 px high
+     accounts-none at 1920: 1144 of 1576 px, 1080 px high
+     setup-2 at 1280: 936 of 936 px, 800 px high
+     setup-2 at 1440: 1024 of 1096 px, 900 px high
+     setup-2 at 1920: 1024 of 1576 px, 1080 px high
+     setup-3 at 1280: 936 of 936 px, 800 px high
+     setup-3 at 1440: 1024 of 1096 px, 900 px high
+     setup-3 at 1920: 1024 of 1576 px, 1080 px high
+ok   every page fits its window
