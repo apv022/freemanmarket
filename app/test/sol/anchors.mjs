@@ -355,10 +355,12 @@ try {
     // A code somebody else already paid must not turn green here. With a wallet that can't be asked, the page first looks
     // for a paid note for a moment, and nobody pays faster than that. more.mjs waits the same way.
     await ann.locator('[data-state=opened]').waitFor();
-    await web.waitForTimeout(700);
     const invoice = (await web.locator(id('pay-btn')).getAttribute('href')).replace('lightning:', '');
-    await fetch(`${wallet.baseUrl}/api/nwc/pay`, { method: 'POST', body: JSON.stringify({ paymentHash: decodeBolt11(invoice).paymentHash }) });
-    await Promise.all([ann, web].map((p) => p.locator(`#paid-overlay:not(.hidden) ${id('paid-title')}`).waitFor({ timeout: 30000 })));
+    const { paymentHash } = decodeBolt11(invoice);
+    if (!process.env.HASTY) await until(() => web.evaluate((h) => Boolean(window.__FREEMAN_APP__.purchases[h]?.seenAt), paymentHash), 'the buyer’s page never saw the sale open');
+    await fetch(`${wallet.baseUrl}/api/nwc/pay`, { method: 'POST', body: JSON.stringify({ paymentHash }) });
+    await Promise.all([['Ann', ann], ['the buyer', web]].map(([who, p]) => p.locator(`#paid-overlay:not(.hidden) ${id('paid-title')}`).waitFor({ timeout: 30000 })
+      .catch(async () => { throw new Error(`${who} never saw Paid: ${(await p.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 300)}`); })));
     await ann.locator(id('paid-next')).click().catch(() => {});
   });
 
