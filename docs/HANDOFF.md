@@ -12,6 +12,15 @@ Work happens on `demo/...` branches, where the two-phone checks run. It reaches 
 
 Front page, APV's choice of December 23: Freeman Market listings first under "For sale", every other NIP-99 shop below under "More from Nostr", nothing hidden. A Freeman Market listing is one with the ordinary NIP-99 topic tag `["t", "freemanmarket"]`, which the app has always added. The tag only sorts the page. Any app can add it, and it says nothing about trust. The feed asks relays for that tag by name, because other shops' newest 150 would push ours out (`splitByMarket` in `src/domain/listing.js`, `startFeedSubscription` in `src/ui/app-state.js`, `src/ui/views/browse.js`).
 
+## On someone's own Anchor, relays and markets
+
+Since December 25, 2026 the same app also installs into Sol (`sol/`), and listings go to markets the seller picks. APV's words: "Public discovery and listing publication must be separate actions: never silently broadcast a private listing." All of it, with the rules the code keeps, is in **[SOL.md](SOL.md)**. For work anywhere in the app:
+
+- Never call `pool.publish` or `deliver` without deciding the relays through `app.markets`. `null` means the usual ones, `[]` means nobody.
+- Never use `location` for a link someone else opens. Use `app.linkBase()`. Never put a listing's picture in the page without `mediaSrc()`.
+- `isOffline()` from `core/host.js`, not `navigator.onLine`: a page from an Anchor on the same computer works without the internet.
+- Sol's tests need nothing from the website, and must stay that way.
+
 ## How a sale works
 
 1. `src/domain/till.js` asks the seller's wallet for an invoice, signs it with the item (`src/domain/checkout.js`), and stores the sale on the phone.
@@ -95,7 +104,9 @@ node orders.mjs shots  # ordering online, from asking to arrived
 node shops.mjs shots   # a shop with 45 things next to somebody selling one
 ```
 
-`.github/workflows/phones.yml` runs all of it on every push to a `demo/` branch and keeps the pictures on the `ci/screens` branch. That branch holds pictures only and is never merged.
+The Sol tests are at the end of [SOL.md](SOL.md). `.github/workflows/sol.yml` runs them.
+
+`.github/workflows/phones.yml` runs all of the above on every push to a `demo/` branch and keeps the pictures on the `ci/screens` branch. That branch holds pictures only and is never merged.
 
 To look at it by hand: `npm run build`, then serve `app/dist` with any static server on `localhost`. `?relays=ws://127.0.0.1:7777` picks relays, on localhost only.
 

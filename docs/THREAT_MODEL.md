@@ -25,6 +25,17 @@ Stop intake on incident, disconnect public service, protect backups, record mini
 | A photo of the code is shared | Anyone can pay that invoice, once. It is the seller's money either way. After it is paid, other phones that open it see "already paid", not a green screen |
 | A relay reads or drops everything | It sees an envelope to a key used for one sale. Dropping it loses the "someone is looking" line and nothing else |
 
+### On an Anchor, and markets
+| Attack | What happens |
+|---|---|
+| A contact opens the owner's page through Sol | Refused. Only the owner's own devices get the page or any of its endpoints. A contact can only read the shared feed and hand over an encrypted order |
+| A listing or link names an address on the owner's home network | The Anchor connects only to public addresses for anything it read somewhere, checked after name lookup and on each redirect. Addresses the owner typed in are the exception |
+| Another website tries to use the Anchor's endpoints | Refused by origin, and changes need a header another site can't send |
+| A Sol-only listing is pushed at a relay by a bug or a restored copy | The relay pool refuses it. A listing for a private group has no such mark, because it is an ordinary Nostr event: whoever reads that relay can copy it anywhere |
+| Someone claims to be a Sol contact's shop | A listing arrives in a feed signed by that Sol person, and carries its own Nostr signature. The key is tied to the person by a signed link |
+| The backup file leaks | It is useless without the password. A weak password can be guessed, slowly |
+| The Anchor itself is taken over | It serves the app, so it can change it. Trust it as you trust the computer |
+
 ## Residual pilot risks
 English phrase checks do not identify most visual, obfuscated or contextual harm. Curated public invitations are snapshots with independently supplied URLs. Check the destination. Anonymous reports can suppress a board card until restored. The 1,000-order cap bounds count but allows resource exhaustion. Guest access is a browser bearer secret, the seller can replace the page, and the host can read stored chat. Delivery label encryption protects a copied state file without its companion key. Both normally live together. No remote deployment recommended. The receipt process limits the Market interface to one local address. The wallet daemon, receipt process and operating system are trusted. Shared-UID compromise can bypass this interface and reach test wallet files or local RPC directly. Only disposable isolated wallets in tests. Do not configure a funded wallet or a shared server.
 

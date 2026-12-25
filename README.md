@@ -11,11 +11,15 @@ Static HTML/CSS/JS PWA with zero required server, zero third-party CDNs, strict 
 ```sh
 cd app
 npm ci --ignore-scripts
-npm run build        # emits app/dist + SHA-256 BUILD_HASH.json (<100 KB gzip first load)
+npm run build        # emits app/dist + SHA-256 BUILD_HASH.json (under 180 KB gzip first load)
 npm test             # unit + crypto vectors + Shopstr interop + 2-relay chaos + Chromium (iPhone & Android) & WebKit E2E
 ```
 
 Host `app/dist/` on any static HTTPS server (or serve locally to test), open **Sell in person**, and follow [the January 3 demo playbook](docs/DEMO.md). See [the Nostr architecture plan](docs/NOSTR_PLAN.md) for event schemas, payment flows, threat model, and sovereignty controls (bring-your-own relay hints & zero-relay signed listing links).
+
+## On your own computer, with Sol
+
+The same app installs into [Sol](https://github.com/apv022/sol) and then needs no website: list for people you know, for your own relays, or for everyone on Nostr. How to install, update and move: [docs/SOL.md](docs/SOL.md).
 
 ---
 

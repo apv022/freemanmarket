@@ -19,3 +19,5 @@ Zero code was copied from GPL-3.0 Nostr marketplace implementations (`shopstr-en
 ## Data • 2026-12-24
 
 `app/public/towns.txt` is made from [GeoNames](https://www.geonames.org) through `all-the-cities@3.1.0`, licensed CC BY 4.0. The area field credits GeoNames. `app/test/phones/clip.mp4` is a synthetic test pattern made with ffmpeg; the place written in it is made up.
+
+Sol app (`sol/`, December 25, 2026): `github.com/apv022/sol` SDK v0.3.34 (APV's own), `github.com/btcsuite/btcd/btcec/v2` v2.5.1 (ISC), `github.com/coder/websocket` v1.8.17 (ISC), pinned in `sol/go.sum`. The settings rows, switch, segmented control and status dot in `app/public/style.css` are taken from APV's `apv022/ui-kit` 1.1 at 2571d56 (MIT).

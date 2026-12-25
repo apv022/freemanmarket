@@ -52,3 +52,9 @@
 - [x] Room for small shops without slowing down a single listing: shop page, search and stock in My listings, Add another, Copy, a fair front page. `demo/small-shops`.
 - [x] Switching accounts switches My listings, the counter, orders, sales, wallet, follows, hides and saved items. `demo/account-listings`, `app/test/e2e/accounts.test.mjs`.
 - [ ] Ask APV which comes next for shops: bringing a catalog over, or several things in one order.
+- [x] Freeman Market installs into Sol and works with the website gone: `sol/`, `install.sh`, [docs/SOL.md](docs/SOL.md). Two real Sols, two relays, no internet, in `app/test/sol`. `demo/sol-native`.
+- [x] Relay manager (name, test, group, read, write), a Sol / Nostr / own group switch, and a place for each listing. Looking never lists.
+- [x] One locked backup for accounts, orders, relays and settings, opened by any copy.
+- [ ] First release of the Sol app: Actions, Release the Sol app. Needs APV's yes.
+- [ ] Sol's own updater: APV makes the channel key and Sol pins its fingerprint. Steps in docs/SOL.md.
+- [ ] Open the Anchor's copy from the Sol app on the Pixel, at home and away.

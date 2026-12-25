@@ -77,3 +77,10 @@ A message is never dated before the newest one its sender has seen, so two phone
 The seller's phone sets the price from its own listing, never from the buyer's message. The buyer's phone refuses an invoice that differs from the price.
 
 `#/keep/<code>` is a private way back to an order: base64url of `[1, seller's key, the buyer's secret key for that seller, order id]`. It never leaves the browser, being after the `#`.
+
+## Listings on Sol, and orders between two Anchors
+
+- A listing for Sol is the same signed kind 30402 event as anywhere, in a Sol feed called `market` that its owner shares with chosen contacts. If it is for Sol alone it carries `["-"]` (NIP-70) and `["spec","market","sol"]`.
+- Its pictures are `sol:<person>/sha256:<hash>`: bytes on that person's Anchor, readable by whoever can read the listing.
+- Kind 30078 with `d` = `freeman-sol` and `["sol", <person>]`, signed by a Nostr key, says which Sol person that key belongs to. It goes only over Sol, so an order knows which Anchor to call.
+- Orders and messages are the usual gift wraps (kind 1059), handed from one Anchor to the other over Sol and kept in the reader's own feed. No relay sees them. If the other Anchor is away, they wait and are tried again.
