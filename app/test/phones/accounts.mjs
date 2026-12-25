@@ -351,7 +351,8 @@ try {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'freeman-old-'));
     fs.cpSync(dist, dir, { recursive: true });
     const edit = (f, a, b) => { const s = fs.readFileSync(path.join(dir, f), 'utf8'); assert(s.includes(a), `${f} has no ${a}`); fs.writeFileSync(path.join(dir, f), s.replaceAll(a, b)); };
-    edit('app.js', 'My listings', 'Old listings');
+    const words = ['app.js', ...fs.readdirSync(path.join(dir, 'chunks')).map((f) => `chunks/${f}`)].find((f) => fs.readFileSync(path.join(dir, f), 'utf8').includes('My listings'));
+    edit(words, 'My listings', 'Old listings');
     edit('sw.js', 'const CACHE = \'freeman-shell-', 'const CACHE = \'freeman-shell-old');
     const served = await serveSite(dir);
     try {

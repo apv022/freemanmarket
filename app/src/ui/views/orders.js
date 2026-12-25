@@ -322,8 +322,9 @@ function orderPage(container, app, orderId) {
   function lookUp(o) {
     if (looked) return;
     looked = true;
+    const l = app.listings.get(o.listingCoord);
     if (!app.profiles.has(o.sellerPubkey)) app.fetchSellerFacts(o.sellerPubkey, l ? app.markets.readFor(l) : app.markets.inbox()).catch(() => {});
-    if (app.listings.has(o.listingCoord)) return;
+    if (l) return;
     const [kind, pubkey, ...d] = o.listingCoord.split(':');
     app.fetchListingByCoord({ kind: Number(kind), pubkey, d: d.join(':'), facts: false }).catch(() => {});
   }
