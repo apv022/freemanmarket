@@ -1,10 +1,10 @@
 ok   first-time setup, by thumb  (0.9 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 183 ms after the scan, both screens Paid 1411 ms after the wallet started paying)
+ok   the pen sale  (page ready 220 ms after the scan, both screens Paid 336 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 46 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 41 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
