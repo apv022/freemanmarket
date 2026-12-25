@@ -1,17 +1,17 @@
-ok   first-time setup, by thumb  (0.8 s from Start selling to a live code)
+ok   first-time setup, by thumb  (0.9 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 150 ms after the scan, both screens Paid 942 ms after the wallet started paying)
+ok   the pen sale  (page ready 183 ms after the scan, both screens Paid 1411 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 38 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 46 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
 ok   an old code
 ok   a tampered code is refused
 ok   practice can’t be mistaken for the real thing
-ok   sell something yourself, from the Paid screen  (0.5 s of machine time, 5 fields)
+ok   sell something yourself, from the Paid screen  (0.7 s of machine time, 5 fields)
 ok   browse, item page, money page, dark mode
 ok   front page: Freeman Market first, the rest of Nostr below, neither lost
 ok   sold out, then restocked
@@ -41,10 +41,10 @@ ok   a signer app that has gone quiet gets a plain message
 ok   a signer in the browser signs straight in
 ok   switch to a new account: My listings, the counter, orders and the wallet are its own, also after a reload
 ok   My listings on another computer says why it’s empty and brings the account over
-FAIL a phone with an older copy installed is offered the new one: app.js has no My listings
+ok   a phone with an older copy installed is offered the new one
 ok   no script errors
 
-12 of 13 passed
+13 of 13 passed
 ok   the face at the top: nobody, then two accounts, and switching
 ok   accounts page: a name and a picture for one made here
 ok   an account from elsewhere shows its own name and picture, and offers no form
@@ -69,10 +69,10 @@ ok   the seller is told, wherever they are in the app, and says yes
 ok   the buyer gives an address and pays, both turn green
 ok   sent, arrived, done
 ok   a buyer at a computer meets the seller: talk first, pay when there, with a QR
-FAIL the private link opens the order on another phone: locator.waitFor: Timeout 9000ms exceeded. Call log:   - waiting for getByText('From APV') to be visible
-FAIL no script errors: l is not defined
+ok   the private link opens the order on another phone
+ok   no script errors
 
-6 of 8 passed
+8 of 8 passed
 ok   one person, one thing: nothing extra in the way
 ok   add another keeps how it is sold, not what it is
 ok   a copy is a listing of its own
