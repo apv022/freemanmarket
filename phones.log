@@ -1,10 +1,10 @@
 ok   first-time setup, by thumb  (0.7 s from Start selling to a live code)
 ok   check everything
-ok   the pen sale  (page ready 323 ms after the scan, both screens Paid 1279 ms after the wallet started paying)
+ok   the pen sale  (page ready 145 ms after the scan, both screens Paid 477 ms after the wallet started paying)
 ok   someone else with a photo of the old code gets no bill and no green screen
 ok   backup plan: scan from inside a wallet
 ok   every relay dies in the middle of a sale
-ok   the seller’s phone is locked while they pay, then opened  (Paid 40 ms after unlocking)
+ok   the seller’s phone is locked while they pay, then opened  (Paid 35 ms after unlocking)
 ok   the browser throws both pages away while they pay
 ok   the wallet’s server goes down: no false Paid, says so, then catches up
 ok   marking it by hand asks first and says who decided
@@ -24,12 +24,12 @@ ok   no script errors on either phone
 ok   a wallet connection that can spend is refused, a receive-only one works
 ok   a counter sale over the wallet connection
 ok   private keys are refused, a watch-only key is checked first
-ok   a shipped order, start to finish, with hostile text in the title
+FAIL a shipped order, start to finish, with hostile text in the title: page.waitForSelector: Timeout 9000ms exceeded. Call log:   - waiting for locator('[data-testid="shipping-address-box"]') to be visible
 ok   backup made on one phone opens on another
 ok   nothing spills off a 320 px screen, menu works from the keyboard
 ok   no script errors
 
-7 of 7 passed
+6 of 7 passed
 ok   every way in asks about your own account first, and makes nothing by itself
 ok   sign in with a signer app on the phone
 ok   sell with it, also after a reload
@@ -156,3 +156,12 @@ ok   no script errors
      setup-3 at 1440: 1024 of 1096 px, 900 px high
      setup-3 at 1920: 1024 of 1576 px, 1080 px high
 ok   every page fits its window
+ok   a phone: Light, Dark and System do what they say, also after a reload
+ok   a tablet: Light, Dark and System do what they say, also after a reload
+ok   a computer: Light, Dark and System do what they say, also after a reload
+ok   Light is light in a browser that darkens websites by itself
+FAIL the chosen look is there before the app has loaded, so a reload never flashes: the first thing drawn: "rgba(0, 0, 0, 0)" instead of "rgb(255, 255, 255)"
+ok   installed on a light phone: it fills the screen, and nothing hides under the phone's bars
+ok   installed on a dark phone: it fills the screen, and nothing hides under the phone's bars
+ok   held sideways, the camera cuts nothing off
+7 of 8 passed
