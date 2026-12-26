@@ -196,3 +196,5 @@ Still open: whether cake.cash puts the address's hash in its invoices (LUD-06). 
 - Stock is counted on the seller's phone. Two seller phones with one account can oversell.
 - A price in dollars needs two exchange-rate sources to agree. Sats prices need none.
 - The seller's phone believes its own wallet server if it says settled without giving the secret.
+
+Sol SDK 0.3.39 uses a followed publisher channel for the direct 0.1.1 transition. Run the disposable channel tests in docs/SOL.md before considering release. Keep hosted access and data paths unchanged. Official signing and distribution remain pending.

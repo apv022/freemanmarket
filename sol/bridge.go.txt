@@ -1,0 +1,37 @@
+// Build inside the pinned Sol checkout. Only the direct-to-channel bridge
+// predates signed records. Later releases use solpublish --previous.
+package main
+
+import (
+	"crypto/sha256"
+	"github.com/apv022/sol/internal/identity"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	pin, err := identity.ParseID(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join(os.Args[2], name))
+		if err != nil {
+			panic(err)
+		}
+		return b
+	}
+	r, err := identity.ParseRelease(read("sol-channel.bin"))
+	if err != nil || r.VerifyFrom(pin) != nil || r.App != "freemanmarket" || r.Version != "0.1.2" || r.Notes != "Sol-No-Data-Change-From: 0.1.1" || len(r.Artifacts) != 4 {
+		panic("invalid bridge record")
+	}
+	for i, p := range []string{"linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"} {
+		a := r.Artifacts[i]
+		name := "freemanmarket-" + p + ".tar"
+		b := read(name)
+		h := sha256.Sum256(b)
+		if a.Platform != p || a.Kind != identity.KindSolApp || a.Size != uint64(len(b)) || string(a.SHA256) != string(h[:]) || len(a.Mirrors) != 1 || a.Mirrors[0] != "https://github.com/apv022/freemanmarket/releases/download/v0.1.2/"+name {
+			panic("wrong bridge artifact")
+		}
+	}
+}

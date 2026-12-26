@@ -60,7 +60,7 @@
 - [ ] One look at Relays, Test all on a real phone: Plebeian Market should say it takes and returns messages.
 - [x] A wallet connection's "money came" arriving while the wallet was already being asked left that sale unwatched for good (`Till.hint`). Found by the two-Anchor test on GitHub, December 25. `test/unit/till.test.mjs`.
 - [x] First release of the Sol app, v0.1.0, December 25, 2026, on APV's word ("Publish it"). Installed from the public release with `install.sh` into a fresh Sol, and the two-Anchor run passes on the published program.
-- [ ] Sol's own updater: APV makes the channel key and Sol pins its fingerprint. Steps in docs/SOL.md.
+- [ ] Confirm official signing authority, approved fingerprint, channel host and exact 0.1.2 migration review before publication. SDK packaging, direct adoption and paired update rehearsal are in sol/test-channel.sh. See docs/SOL.md.
 - [x] Light works in browsers that darken websites, a reload doesn't flash, and the app fills a phone from edge to edge. `app/test/phones/look.mjs`.
 - [ ] On an order's page, a tap in the instant a new message redraws the buttons can be lost and needs a second tap. Seen once in a test, December 25.
 - [ ] One look on a real Pixel and iPhone, installed on the home screen: Light, Dark, top and bottom of the screen.

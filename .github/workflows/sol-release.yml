@@ -1,4 +1,4 @@
-# Publishes Freeman Market for Sol: four bundles, their checksums, and (when the channel key is set) the signed offer
+# Publishes Freeman Market for Sol: four bundles, their checksums, and the required signed offer
 # that Sol's own updater reads. It only ever runs when somebody presses Run workflow on master.
 name: Release the Sol app
 
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOL_COMMIT: a81a41290286f3340dd85682fb9bffa4cabadb77 # v0.3.34
+  FREEMAN_PUBLISHER: ${{ vars.FREEMAN_PUBLISHER }}
 
 jobs:
   build:
@@ -43,15 +43,20 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: cd sol && go vet ./... && go test -race ./...
       - run: cd app && npm ci --ignore-scripts --no-audit --no-fund && npm run build && npm run test:unit && npm run test:chaos && npm run test:orders
-      - run: sol/build.sh "$VERSION" linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 && cd build && sha256sum freemanmarket-*.tar.gz > SHA256SUMS
+      - run: sol/sdk-tools.sh
+      - run: |
+          set -euo pipefail
+          : "${FREEMAN_PUBLISHER:?missing approved fingerprint}"
+          export SOLPUBLISH="$RUNNER_TEMP/solbin-publish"
+          sol/build.sh "$VERSION" linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 && cd build && sha256sum freemanmarket-*.tar > SHA256SUMS
         env: { VERSION: '${{ steps.version.outputs.version }}' }
       - uses: actions/attest-build-provenance@v2
-        with: { subject-path: 'build/freemanmarket-*.tar.gz' }
+        with: { subject-path: 'build/freemanmarket-*.tar' }
       - uses: actions/upload-artifact@v4
         with:
           name: bundles
           path: |
-            build/freemanmarket-*.tar.gz
+            build/freemanmarket-*.tar
             build/SHA256SUMS
           if-no-files-found: error
           retention-days: 1
@@ -72,16 +77,28 @@ jobs:
         with: { name: bundles, path: build }
       - uses: actions/setup-go@v5
         with: { go-version-file: sol/go.mod, cache: false }
-      - name: Sign the update offer, when the channel key is set
-        env: { CHANNEL_B64: '${{ secrets.FREEMAN_CHANNEL_KEY_B64 }}' }
+      - run: sol/sdk-tools.sh
+      - name: Fetch the previous signed record or the direct release reference
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -euo pipefail
+          if [[ $VERSION == 0.1.2 ]]; then
+            git fetch origin refs/tags/v0.1.1
+            [[ $(git rev-parse FETCH_HEAD^{commit}) == 21a144010cfc04d63b13c48043fdd006d4fe2d63 ]]
+          else
+            gh release download "v0.1.$((${VERSION##*.}-1))" --pattern sol-channel.bin -D "$RUNNER_TEMP"
+          fi
+      - name: Verify and sign the update offer
+        env:
+          CHANNEL_B64: ${{ secrets.FREEMAN_CHANNEL_KEY_B64 }}
+          REVIEWED_BRIDGE: ${{ vars.FREEMAN_REVIEWED_BRIDGE_SHA }}
+          REVIEWED_COMPATIBILITY: ${{ vars.FREEMAN_NO_DATA_CHANGE_SHA }}
         run: |
           set -euo pipefail
           (cd build && sha256sum -c SHA256SUMS)
-          if [[ -z ${CHANNEL_B64:-} ]]; then echo "No FREEMAN_CHANNEL_KEY_B64 secret: no offer for Sol's updater. install.sh still installs and updates."; exit 0; fi
+          : "${CHANNEL_B64:?missing publisher signing authority}"
+          export PREVIOUS_RECORD="$RUNNER_TEMP/sol-channel.bin"
           umask 077
-          git clone -q https://github.com/apv022/sol "$RUNNER_TEMP/sol"
-          git -C "$RUNNER_TEMP/sol" checkout -q "$SOL_COMMIT"
-          (cd "$RUNNER_TEMP/sol" && GOWORK=off go build -o "$RUNNER_TEMP/solbin" ./cmd/sol)
           key=$(mktemp "$RUNNER_TEMP/channel.XXXXXXXX")
           trap 'rm -f "$key"' EXIT
           printf %s "$CHANNEL_B64" | base64 -d > "$key"
@@ -91,9 +108,10 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           set -euo pipefail
-          files=(build/freemanmarket-*.tar.gz build/SHA256SUMS)
-          [[ ! -s build/sol-channel.bin ]] || files+=(build/sol-channel.bin)
+          files=(build/freemanmarket-*.tar build/SHA256SUMS)
+          test -s build/sol-channel.bin
+          files+=(build/sol-channel.bin)
           gh release create "v$VERSION" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Freeman Market for Sol v$VERSION" \
-            --notes "Install or update: curl -fsSLO https://raw.githubusercontent.com/apv022/freemanmarket/master/install.sh && sh install.sh" --draft
+            --notes "Follow the verified Freeman channel in Sol 0.3.39+. See docs/SOL.md for adoption and trust checks." --draft
           [[ $(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length') == "${#files[@]}" ]]
           gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false

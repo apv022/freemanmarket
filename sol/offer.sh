@@ -1,15 +1,35 @@
 #!/usr/bin/env bash
-# Sign the update offer Sol reads (sol-channel.bin) for a finished release folder. Sol's updater installs only offers
-# signed with the publisher key it trusts for freemanmarket.
-#   sol/offer.sh SOLBIN KEYFILE VERSION DIR
+# Publisher for a followed Sol channel. The pin comes from independent review.
 set -euo pipefail
 sol=$1 key=$2 version=$3 dir=$4
-[[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+pin=${FREEMAN_PUBLISHER:?missing independently approved channel fingerprint}
+[[ $pin =~ ^[a-z2-7]{52}$ && $version =~ ^0\.1\.([1-9][0-9]*)$ ]]
+[[ ! -e $dir/sol-channel.bin ]]
 base="https://github.com/apv022/freemanmarket/releases/download/v$version"
-args=(--artifact "checksums=$dir/SHA256SUMS" --mirror "checksums=$base/SHA256SUMS")
+args=()
 for t in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
-  tar xOzf "$dir/freemanmarket-$t.tar.gz" app.json | python3 -c 'import sys, json; m = json.load(sys.stdin); assert m["id"] == "freemanmarket" and m["version"] == sys.argv[1], m' "$version"
-  args+=(--artifact "$t=$dir/freemanmarket-$t.tar.gz" --mirror "$t=$base/freemanmarket-$t.tar.gz")
+  file="freemanmarket-$t.tar"
+  tar xOf "$dir/$file" app.json | python3 -c '
+import json, sys
+m=json.load(open("sol/app.json"))
+m.update(version=sys.argv[1], updates=dict(method="sol-channel",format="sol-app",publisher=sys.argv[2]))
+if json.load(sys.stdin)!=m: sys.exit("unexpected release manifest")' "$version" "$pin"
+  args+=(--artifact "$t=$dir/$file" --mirror "$t=$base/$file")
 done
-"$sol" channel publish --key "$key" --app freemanmarket --version "$version" "${args[@]}" --out "$dir/sol-channel.bin" >/dev/null
-test -s "$dir/sol-channel.bin"
+if [[ $version == 0.1.2 ]]; then
+  # The direct 0.1.1 had no signed record. Require a separate, exact review of this bridge.
+  [[ ${REVIEWED_BRIDGE:-} == "$(git rev-parse HEAD)" ]]
+  git diff --exit-code 21a144010cfc04d63b13c48043fdd006d4fe2d63 HEAD -- app sol/host sol/main.go sol/app.json
+  "$sol" channel publish --key "$key" --app freemanmarket --version "$version" --notes 'Sol-No-Data-Change-From: 0.1.1' "${args[@]}" --out "$dir/sol-channel.bin"
+  "$sol-bridge-check" "$pin" "$dir"
+else
+  patch=${version##*.}; previous="0.1.$((patch-1))"
+  [[ $previous != 0.1.1 && -s ${PREVIOUS_RECORD:?previous signed record required} ]]
+  args+=(--app freemanmarket --version "$version" --publisher "$pin" --previous "$PREVIOUS_RECORD")
+  # No implicit schema compatibility claim. Only reviewed builds may opt in.
+  if [[ ${REVIEWED_COMPATIBILITY:-} == "$(git rev-parse HEAD)" ]]; then
+    args+=(--no-data-change-from "$previous")
+  fi
+  "$sol-publish" sign "${args[@]}" --key "$key" --out "$dir/sol-channel.bin"
+  "$sol-publish" verify "${args[@]}" --record "$dir/sol-channel.bin"
+fi

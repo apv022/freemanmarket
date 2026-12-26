@@ -18,8 +18,24 @@ for t in "${targets[@]}"; do
   mkdir -p "$out"
   (cd sol && CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -buildvcs=false -trimpath -ldflags "-s -w -X main.Version=$version" -o "../$out/freemanmarket" .)
   sed "s/^  \"version\": \"[^\"]*\"/  \"version\": \"$version\"/" sol/app.json > "$out/app.json"
+  if [[ -n ${FREEMAN_PUBLISHER:-} ]]; then
+    [[ $FREEMAN_PUBLISHER =~ ^[a-z2-7]{52}$ ]]
+    python3 - "$out/app.json" "$FREEMAN_PUBLISHER" <<'PYTHON'
+import json, sys
+path=sys.argv[1]
+m=json.load(open(path))
+m['updates']=dict(method='sol-channel',format='sol-app',publisher=sys.argv[2])
+with open(path,'w') as f:
+    json.dump(m,f,indent=2)
+    f.write('\n')
+PYTHON
+  fi
   cp app/assets/icon-512.png "$out/icon.png"
   # The same input gives the same archive, whoever builds it.
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' -cf - -C "$out" app.json freemanmarket icon.png | gzip -n -9 > "$out.tar.gz"
+  if [[ -n ${FREEMAN_PUBLISHER:-} ]]; then
+    "${SOLPUBLISH:?use Sol v0.3.39 solpublish}" pack --dir "$out" --out "$out.tar"
+  else
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' -cf - -C "$out" app.json freemanmarket icon.png | gzip -n -9 > "$out.tar.gz"
+  fi
 done
-ls -l build/*.tar.gz
+ls -l build/*.tar*

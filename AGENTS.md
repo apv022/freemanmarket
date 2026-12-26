@@ -8,3 +8,5 @@ Run `go vet ./...`, `go test -race ./...`, `sh scripts/build.sh`. Set FM_BITCOIN
 Freeman on Sol, the relay groups and where a listing may go: [docs/SOL.md](docs/SOL.md). Its rules on private listings have tests, keep them passing.
 
 **Start with [docs/HANDOFF.md](docs/HANDOFF.md) for the phone app in `app/`.** Its checks are `npm run test:unit`, `npm run test:chaos`, `npm run test:orders`, `npm run test:ln` and `npm run test:phones`. Commit under the owner's git identity with no AI credit lines. Keep HANDOFF.md, TASKS.md and this file current with each push. Never merge to `master` or put the site online without the owner's yes.
+
+Sol SDK 0.3.39 uses a followed publisher channel for the direct 0.1.1 transition. Run the disposable channel tests in docs/SOL.md before considering release. Keep hosted access and data paths unchanged. Official signing and distribution remain pending.

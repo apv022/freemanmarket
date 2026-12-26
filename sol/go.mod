@@ -3,7 +3,7 @@ module github.com/apv022/freemanmarket/sol
 go 1.27.5
 
 require (
-	github.com/apv022/sol v0.3.34
+	github.com/apv022/sol v0.3.39
 	github.com/btcsuite/btcd/btcec/v2 v2.5.1
 	github.com/coder/websocket v1.8.17
 )

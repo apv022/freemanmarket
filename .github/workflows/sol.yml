@@ -15,16 +15,13 @@ concurrency:
   group: sol-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  SOL_COMMIT: a81a41290286f3340dd85682fb9bffa4cabadb77 # v0.3.34
-
 jobs:
   anchors:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - uses: actions/setup-go@v5
@@ -36,12 +33,17 @@ jobs:
           set -eu
           (cd app && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
           sol/build.sh 0.1.0
-          git clone -q https://github.com/apv022/sol "$RUNNER_TEMP/sol"
-          git -C "$RUNNER_TEMP/sol" checkout -q "$SOL_COMMIT"
-          (cd "$RUNNER_TEMP/sol" && GOWORK=off go build -o "$RUNNER_TEMP/solbin" ./cmd/sol)
+          sol/sdk-tools.sh
           cd app/test/phones && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
       - name: Install and update
         run: SOL_BIN="$RUNNER_TEMP/solbin" KEEP_GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" app/test/sol/install.sh
+      - name: Test direct adoption and paired update against the reviewed 0.1.1 tree
+        run: |
+          if git diff --quiet 21a144010cfc04d63b13c48043fdd006d4fe2d63 HEAD -- app sol/host sol/main.go sol/app.json; then
+            sol/test-channel.sh
+          else
+            echo 'App code changed. The 0.1.1 bridge must stay on its reviewed source.'
+          fi
       - name: Two people, two relays, no internet
         run: |
           set -eu

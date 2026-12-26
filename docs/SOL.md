@@ -2,30 +2,78 @@
 
 The same app that runs at `freeman.solarae.io`, served by a small program on a computer that runs Sol. It needs nothing from the website: the pages, the relay connections, the wallet checks and the pictures all go through that computer. Whoever pairs a phone or laptop with the same Sol opens it there too.
 
-## Install and update
+## Install and update with Sol 0.3.39 or newer
 
-On the computer that runs Sol (Linux or macOS). The first release is v0.1.0, December 25, 2026:
+Public v0.1.1 is a direct install. The signed upgrade below is staged pending
+the official publisher and a reviewed channel host. There is no Freeman APK.
+The phone opens the paired web UI on its authorized computer, which holds
+the installed software and performs updates.
+
+Once announced, verify the channel link and public fingerprint through an
+independent maintainer communication. On the host, back up the Sol profile
+and confirm it restores in isolation. Follow and inspect the release.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/apv022/freemanmarket/master/install.sh && sh install.sh
+sol do sol.apps.follow --link "$VERIFIED_LINK"
+sol do sol.apps.available
+sol apps
 ```
 
-Run the same line again to update. It checks the download against the release's checksums, installs it with `sol app install`, and keeps the app's data. Then open Freeman Market from Sol's home page. A phone paired with that Sol finds it on its own Sol home page, under the Anchor's apps.
+For a **new installation** only, use the exact reviewed sequence.
 
-From a checkout instead: `(cd app && npm ci && npm run build) && sol/build.sh 0.1.0 && sol app install build/freemanmarket-linux-amd64`.
+```sh
+sol do sol.apps.install --id freemanmarket --channel "$FINGERPRINT" --seq "$SEQUENCE"
+```
 
-**Updates inside Sol** (`sol update --apps`, or Check for updates) need a signed offer from a key Sol trusts. Freeman has no such key yet. Only APV makes it, on their own computer:
+For a **direct 0.1.1 installation**, use the signed 0.1.2 transition while
+it is the channel offer. Review the preview, including the existing paired UI,
+feeds, blobs, people and dial privileges. The second command requires its
+exact offer digest. Leave the installation alone if the version, publisher
+or permissions differ. Do not uninstall to work around a refusal.
 
-1. `sol channel new freemanmarket`. It prints `Channel freemanmarket: <fingerprint>` and where the key file is. Keep that file private and backed up.
-2. On GitHub, in this repo: Settings, Secrets and variables, Actions, New repository secret. Name `FREEMAN_CHANNEL_KEY_B64`, value the output of `base64 -w0 KEYFILE`.
-3. The fingerprint, which is public, goes into `publisher` in Sol's `internal/daemon/latest.go` as `"freemanmarket": "<fingerprint>"`. That is a change to Sol, and every push to Sol's `main` publishes a Sol release.
-4. From the next Freeman release on, `sol-channel.bin` is among its files, and any Sol from step 3 offers the update.
+```sh
+sol app adopt freemanmarket 0.1.1 "$FINGERPRINT"
+sol app adopt freemanmarket 0.1.1 "$FINGERPRINT" "$OFFER" paired-ui
+sol update --app freemanmarket --check
+sol update --apps
+```
 
-**Releasing:** Actions, *Release the Sol app*, Run workflow, on `master`. It never runs by itself.
+For rollback to the preceding compatible build use
+`sol do sol.apps.rollback --id freemanmarket`. Verify the previous version
+and local state. Stop trusting updates with
+`sol app revoke-updates freemanmarket "$INSTALLED_VERSION"`.
+Changing publisher requires separate review. The legacy checksum installer
+is limited to direct 0.1.0 and 0.1.1, without automatic enrollment.
+
+## Publisher checklist
+
+1. Confirm the existing protected signing authority for the sol-release
+   environment and independently review the public `FREEMAN_PUBLISHER`
+   repository variable. Keep `FREEMAN_CHANNEL_KEY_B64` in Actions secrets.
+   Without both, hold publication. No Sol source change or central listing.
+2. For the first bridge, compare the complete app and host to the original
+   direct release and review SDK and packaging changes. Run Freeman on Sol CI
+   including the pinned original package, rollback and paired update.
+   Set `FREEMAN_REVIEWED_BRIDGE_SHA` only for the exact reviewed source.
+   The 0.1.2 workflow uses Sol channel publish and independent signature and
+   artifact verification because 0.1.1 had no previous signed record.
+3. Only the owner runs Release the Sol app on master. Check the published
+   tag, provenance and all four native bundles. Import the record on the
+   designated Sol distribution node with `sol channel import sol-channel.bin --name freemanmarket`.
+   HTTPS release mirrors carry the archives. Verify `sol channel list`,
+   test from a separate node, and announce the authenticated link.
+   Keep the bridge available until direct users have adopted. Later offers
+   supersede it, so late adopters require a separate compatible migration.
+4. Subsequent 0.1.x builds use solpublish sign and verify against the
+   preceding signed record. Review rollback and schema compatibility before
+   setting `FREEMAN_NO_DATA_CHANGE_SHA` to an exact commit. Without it,
+   hosted one-tap updates stay unavailable. Import each verified record.
+   Rehearse without production secrets in a clean checkout with the app built,
+   a fresh RUNNER_TEMP, then `sol/sdk-tools.sh && sol/test-channel.sh`.
 
 ## How it fits together
 
-- `sol/` is its own Go module (Sol's SDK v0.3.34, a WebSocket library, a signature library), so the older pilot at the top of the repo is untouched. `sol/build.sh` copies `app/dist` into it.
+- `sol/` is its own Go module (Sol's SDK v0.3.39, a WebSocket library, a signature library), so the older pilot at the top of the repo is untouched. `sol/build.sh` copies `app/dist` into it.
 - A Sol app's page may only talk to its own address (`default-src 'self'`), and a paired phone gets no WebSockets. So `app/src/core/solnet.js`, loaded only there, replaces `fetch` and `WebSocket`: relay traffic runs over one event stream down and ordered posts up, and everything else in the app stays as it is on the website. `sol/host/bridge.go` is the other end.
 - `sol/host/host.go` lets in the owner's own devices and nobody else. A contact asking for the page gets a refusal, because the page is the owner's.
 - `sol/host/guard.go`: an address that came from a listing or a link must be a public one, checked after name lookup and after every redirect. Only what the owner typed in (a relay, a Monero helper) may be on the home network.

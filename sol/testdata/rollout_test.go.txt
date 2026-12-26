@@ -1,0 +1,157 @@
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/apv022/sol/internal/channels"
+	sold "github.com/apv022/sol/internal/daemon"
+	"github.com/apv022/sol/internal/faultnet"
+	"github.com/apv022/sol/internal/identity"
+)
+
+// TestFreeman uses the original 0.1.1 and locally built Freeman packages. All signing
+// authority is disposable, local to this synthetic channel.
+func TestFreeman(t *testing.T) {
+	old, next, cli := os.Getenv("FM_OLD"), os.Getenv("FM_NEW"), os.Getenv("SOL_ADOPT_CLI")
+	if old == "" || next == "" || cli == "" {
+		t.Fatal("requires Freeman 0.1.1 and 0.1.2 archives and Sol CLI")
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	p := faultnet.NewFakeTor(t.TempDir()).Provider()
+	pub := startChanNode(t, p, http.DefaultClient, sold.InitOptions{Name: "Publisher", Device: "Build"}, nil)
+	owner := startChanNode(t, p, http.DefaultClient, sold.InitOptions{Name: "Owner", Device: "Tablet"}, nil)
+	home := startChanNode(t, p, http.DefaultClient, sold.InitOptions{Join: true, Device: "Desktop"}, owner)
+	waitSession(t, owner, home)
+	waitSession(t, home, owner)
+	dev, err := sold.Connect(pub.Dir())
+	must(err)
+	f, err := os.Open(old)
+	must(err)
+	defer f.Close()
+	root, err := channels.Unpack(f, filepath.Join(t.TempDir(), "direct"))
+	must(err)
+	repo := t.TempDir()
+	run := func(program string, args ...string) string {
+		t.Helper()
+		c := exec.Command(program, args...)
+		c.Dir = repo
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v %s", program, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	const app = "freemanmarket"
+	run(cli, "app", "install", "--dir", home.Dir(), root)
+	data := filepath.Join(home.Dir(), "appdata", app, "mine")
+	must(os.WriteFile(data, []byte("preserve"), 0600))
+	check := func(v string) {
+		b, e := os.ReadFile(data)
+		must(e)
+		if version(home, app) != v || string(b) != "preserve" {
+			t.Fatal("wrong state", v)
+		}
+		t.Log(v, "data preserved")
+	}
+	check("0.1.1")
+	publish := func(d string) identity.Release {
+		blob, e := os.ReadFile(filepath.Join(d, "freemanmarket-linux-amd64.tar"))
+		must(e)
+		must(dev.Upload(ctx, "/admin/v1/channels/blobs", bytes.NewReader(blob), nil))
+		record, e := os.ReadFile(filepath.Join(d, "sol-channel.bin"))
+		must(e)
+		r, e := identity.ParseRelease(record)
+		must(e)
+		must(dev.Do(ctx, "POST", "/admin/v1/channels/hosted", map[string]any{"name": "review", "record": record}, nil))
+		return r
+	}
+	r := publish(next)
+	var link string
+	eventually(t, "publisher", func() bool {
+		if h := pub.Hosted(); len(h) == 1 {
+			link = h[0].Link
+		}
+		return link != ""
+	})
+	_, err = act(home, "sol.apps.follow", map[string]string{"link": link})
+	must(err)
+	var offer sold.AvailableApp
+	eventually(t, "offer", func() bool { offer, _ = available(home, app); return offer.Seq == r.Seq })
+	base := []string{"app", "adopt", "--dir", home.Dir(), app, "0.1.1", offer.Channel}
+	var preview struct {
+		Offer  string
+		Paired bool `json:"paired_ui"`
+	}
+	must(json.Unmarshal([]byte(run(cli, base...)), &preview))
+	if len(preview.Offer) != 64 || !preview.Paired {
+		t.Fatal("missing review")
+	}
+	check("0.1.1")
+	for _, params := range [][]string{{preview.Offer, "local"}, {strings.Repeat("0", 64), "paired-ui"}} {
+		if exec.Command(cli, append(base, params...)...).Run() == nil {
+			t.Fatal("wrong access or stale offer accepted")
+		}
+	}
+	check("0.1.1")
+	run(cli, append(base, preview.Offer, "paired-ui")...)
+	check("0.1.2")
+	if exec.Command(cli, append(base, preview.Offer, "paired-ui")...).Run() == nil {
+		t.Fatal("replayed adoption")
+	}
+	if out := run(cli, "update", "--dir", home.Dir(), "--app", app, "--check"); !strings.Contains(out, "up to date") {
+		t.Fatal(out)
+	}
+
+	if os.Getenv("FM_PAIRED") == "" {
+		_, err = act(home, "sol.apps.rollback", map[string]string{"id": app})
+		must(err)
+		check("0.1.1")
+		return
+	}
+	nextRelease := publish(os.Getenv("FM_NEXT"))
+	type entry struct {
+		ID, Progress string
+		Offer        *struct{ Seq uint64 }
+	}
+	read := func() entry {
+		raw, e := act(owner, "sol.apps.hosted", map[string]string{"device": home.DeviceID()})
+		must(e)
+		var rows []entry
+		must(json.Unmarshal(raw, &rows))
+		for _, a := range rows {
+			if a.ID == app {
+				return a
+			}
+		}
+		return entry{}
+	}
+	eventually(t, "paired host offer", func() bool { row := read(); return row.Offer != nil && row.Offer.Seq == nextRelease.Seq })
+	t.Log(run(cli, "update", "--dir", home.Dir(), "--apps", "--check"))
+	args := map[string]string{"device": home.DeviceID(), "id": app, "from": "0.1.2", "to": "0.1.3", "channel": offer.Channel, "seq": "1"}
+	if _, err = act(owner, "sol.apps.update-hosted", args); err == nil {
+		t.Fatal("stale sequence accepted")
+	}
+	args["seq"] = fmt.Sprint(nextRelease.Seq)
+	_, err = act(owner, "sol.apps.update-hosted", args)
+	must(err)
+	eventually(t, "healthy", func() bool { return strings.Contains(read().Progress, "Healthy") })
+	check("0.1.3")
+	_, err = act(home, "sol.apps.rollback", map[string]string{"id": app})
+	must(err)
+	check("0.1.2")
+}

@@ -25,6 +25,10 @@ get() { curl --fail --silent --show-error --location --proto '=https' --proto-re
 # GitHub sends releases/latest on to the newest stable release's page.
 latest=$(get --head --output /dev/null --write-out '%{url_effective}' "https://github.com/$repo/releases/latest") || fail 'no release found'
 tag=${latest##*/}
+case "$tag" in
+  v0.1.0|v0.1.1) ;;
+  *) fail 'Use the verified channel in Sol 0.3.39+. For a direct installation, see docs/SOL.md before adopting it.';;
+esac
 printf '%s\n' "$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || fail 'no release found'
 name="freemanmarket-$os-$arch.tar.gz"
 get --output "$tmp/$name" "https://github.com/$repo/releases/download/$tag/$name"
