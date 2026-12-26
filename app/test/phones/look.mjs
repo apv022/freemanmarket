@@ -82,8 +82,9 @@ try {
     await p.evaluate(() => navigator.serviceWorker.getRegistrations().then((all) => Promise.all(all.map((r) => r.unregister()))));
     await p.route('**/app.js', () => {});
     await p.goto(`${base}&again=1#/`, { waitUntil: 'commit' });
-    await p.locator('.boot').waitFor();
-    same(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), WHITE, 'the first thing drawn');
+    const drawn = await p.waitForFunction(() => { const c = document.body && getComputedStyle(document.body).backgroundColor; return c && c !== 'rgba(0, 0, 0, 0)' && c; }); // the first colour once the styles are in
+    same(await drawn.jsonValue(), WHITE, 'the first thing drawn');
+    same(await p.locator('.boot').count(), 1, 'the app itself has not started');
     await p.context().close();
   });
 

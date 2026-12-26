@@ -112,6 +112,9 @@ try {
     await go(seller, '#/orders');
     await seller.locator('a', { hasText: 'Oak Book' }).first().click();
     await seller.click(id('accept-order-btn'));
+    // The seller's yes comes in two messages, and the buttons are drawn again when the second lands. Nobody types this fast.
+    await buyer.waitForFunction(() => [...window.__FREEMAN_APP__.orders.values()].some((o) => o.paymentRequest));
+    await buyer.waitForTimeout(500);
     await buyer.fill(id('shipping-address-input'), 'Fictional Buyer, 100 Test Way, Surrey BC');
     await buyer.click(id('send-address-btn'));
     await seller.waitForSelector(id('shipping-address-box'));
