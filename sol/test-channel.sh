@@ -18,6 +18,13 @@ for version in 0.1.2 0.1.3; do
   sol/build.sh "$version" linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
   mv build/freemanmarket-*.tar "$dir/"
   sol/offer.sh "$SOL_ADOPT_CLI" "$tmp/review.key" "$version" "$dir"
+  # Rehearse both dispatch modes against the same signed bytes.
+  public=$(base64 -w0 "$dir/sol-channel.bin")
+  mv "$dir/sol-channel.bin" "$dir/original"
+  if PUBLIC_RECORD="${public:4}" sol/offer.sh "$SOL_ADOPT_CLI" --offline "$version" "$dir" 2>/dev/null; then exit 1; fi
+  rm -f "$dir/sol-channel.bin"
+  PUBLIC_RECORD="$public" sol/offer.sh "$SOL_ADOPT_CLI" --offline "$version" "$dir"
+  cmp "$dir/original" "$dir/sol-channel.bin"
 done
 other=$("$SOL_ADOPT_CLI" channel new other --out "$tmp/other.key" | awk '/^Channel other:/{print $3}')
 if "$SOL_ADOPT_CLI-bridge-check" "$other" "$FM_NEW" 2>/dev/null; then exit 1; fi

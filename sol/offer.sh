@@ -4,7 +4,11 @@ set -euo pipefail
 sol=$1 key=$2 version=$3 dir=$4
 pin=${FREEMAN_PUBLISHER:?missing independently approved channel fingerprint}
 [[ $pin =~ ^[a-z2-7]{52}$ && $version =~ ^0\.1\.([1-9][0-9]*)$ ]]
-[[ ! -e $dir/sol-channel.bin ]]
+[[ ! -e $dir/sol-channel.bin && ! -L $dir/sol-channel.bin ]]
+if [[ $key == --offline ]]; then
+  printf '%s' "${PUBLIC_RECORD:?public record required}" | base64 --decode > "$dir/sol-channel.bin"
+  [[ -s $dir/sol-channel.bin && $(wc -c <"$dir/sol-channel.bin") -le 40960 ]]
+fi
 base="https://github.com/apv022/freemanmarket/releases/download/v$version"
 args=()
 for t in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
@@ -20,7 +24,9 @@ if [[ $version == 0.1.2 ]]; then
   # The direct 0.1.1 had no signed record. Require a separate, exact review of this bridge.
   [[ ${REVIEWED_BRIDGE:-} == "$(git rev-parse HEAD)" ]]
   git diff --exit-code 21a144010cfc04d63b13c48043fdd006d4fe2d63 HEAD -- app sol/host sol/main.go sol/app.json
-  "$sol" channel publish --key "$key" --app freemanmarket --version "$version" --notes 'Sol-No-Data-Change-From: 0.1.1' "${args[@]}" --out "$dir/sol-channel.bin"
+  if [[ $key != --offline ]]; then
+    "$sol" channel publish --key "$key" --app freemanmarket --version "$version" --notes 'Sol-No-Data-Change-From: 0.1.1' "${args[@]}" --out "$dir/sol-channel.bin"
+  fi
   "$sol-bridge-check" "$pin" "$dir"
 else
   patch=${version##*.}; previous="0.1.$((patch-1))"
@@ -30,6 +36,8 @@ else
   if [[ ${REVIEWED_COMPATIBILITY:-} == "$(git rev-parse HEAD)" ]]; then
     args+=(--no-data-change-from "$previous")
   fi
-  "$sol-publish" sign "${args[@]}" --key "$key" --out "$dir/sol-channel.bin"
+  if [[ $key != --offline ]]; then
+    "$sol-publish" sign "${args[@]}" --key "$key" --out "$dir/sol-channel.bin"
+  fi
   "$sol-publish" verify "${args[@]}" --record "$dir/sol-channel.bin"
 fi

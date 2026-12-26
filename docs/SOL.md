@@ -49,8 +49,8 @@ is limited to direct 0.1.0 and 0.1.1, without automatic enrollment.
 
 1. Confirm the existing protected signing authority for the sol-release
    environment and independently review the public `FREEMAN_PUBLISHER`
-   repository variable. Keep `FREEMAN_CHANNEL_KEY_B64` in Actions secrets.
-   Without both, hold publication. No Sol source change or central listing.
+   repository variable. Use offline signing below or the established `FREEMAN_CHANNEL_KEY_B64` secret.
+   Without the pin and an authorized signer, hold publication. No Sol source change or central listing.
 2. For the first bridge, compare the complete app and host to the original
    direct release and review SDK and packaging changes. Run Freeman on Sol CI
    including the pinned original package, rollback and paired update.
@@ -127,3 +127,27 @@ SOL_BIN=... KEEP_GOMODCACHE=$(go env GOMODCACHE) app/test/sol/install.sh
 - macOS. It is built for it and never ran there.
 - Sol's own updater with the real key. A practice run with a throwaway key took 0.1.0 to 0.1.1.
 - A contact whose Anchor is off for days. Orders wait in a queue and are tried again.
+
+### Keep the key on the signing machine
+
+The owner can choose **prepare** (the default) to build and attest unsigned
+archives from master without signing or publishing. Verify all four digests,
+the source commit and provenance before approval. On the protected signing
+machine, with the same reviewed checkout and prebuilt SDK tools, set
+FREEMAN_PUBLISHER and REVIEWED_BRIDGE to the confirmed public fingerprint
+and reviewed commit respectively for 0.1.2. For later releases set
+PREVIOUS_RECORD to the authenticated last record and REVIEWED_COMPATIBILITY
+only for a reviewed reversible upgrade. In an empty directory containing the
+four reviewed archives, use the following from the repository root.
+
+```sh
+sol/offer.sh "$SOL_TOOL" "$PROTECTED_KEY_FILE" "$VERSION" "$ARCHIVE_DIR"
+base64 -w0 "$ARCHIVE_DIR/sol-channel.bin"
+```
+
+SOL_TOOL names the trusted Sol CLI with its -bridge-check and -publish
+siblings built by sol/sdk-tools.sh. Only the public record goes in the
+**offline** dispatch. CI rebuilds and verifies it against the same public
+pin, reviewed compatibility and four artifacts before publication. A changed
+master requires a fresh review. The **protected** mode is reserved for
+an existing authorized Actions signer. Never transfer a private key to use it.

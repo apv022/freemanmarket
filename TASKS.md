@@ -67,3 +67,5 @@
 - [x] Sol release v0.1.1, December 25, 2026, on APV's word: Light and the screen edges. Updated a real Sol from 0.1.0 with `install.sh`, data kept.
 - [ ] Run install.sh on APV's homelab.
 - [ ] Open the Anchor's copy from the Sol app on the Pixel, at home and away.
+
+- [x] Test unsigned preparation and verification of an offline public Sol record for the bridge and subsequent updates. Signing and owner approval remain open.

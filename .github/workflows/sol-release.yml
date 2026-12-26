@@ -4,6 +4,16 @@ name: Release the Sol app
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Prepare unsigned artifacts, verify an offline record, or use the existing protected signer
+        type: choice
+        options: [prepare, offline, protected]
+        default: prepare
+        required: true
+      record:
+        description: Offline mode only. Base64 public sol-channel.bin, never a signing key
+        required: false
 
 permissions:
   contents: read
@@ -62,6 +72,7 @@ jobs:
           retention-days: 1
 
   publish:
+    if: (inputs.mode == 'offline' || inputs.mode == 'protected') && github.actor == 'apv022' && github.triggering_actor == 'apv022'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -88,7 +99,19 @@ jobs:
           else
             gh release download "v0.1.$((${VERSION##*.}-1))" --pattern sol-channel.bin -D "$RUNNER_TEMP"
           fi
+      - name: Verify an offline publisher record without signing credentials
+        if: inputs.mode == 'offline'
+        env:
+          PUBLIC_RECORD: ${{ inputs.record }}
+          REVIEWED_BRIDGE: ${{ vars.FREEMAN_REVIEWED_BRIDGE_SHA }}
+          REVIEWED_COMPATIBILITY: ${{ vars.FREEMAN_NO_DATA_CHANGE_SHA }}
+        run: |
+          set -euo pipefail
+          (cd build && sha256sum -c SHA256SUMS)
+          export PREVIOUS_RECORD="$RUNNER_TEMP/sol-channel.bin"
+          sol/offer.sh "$RUNNER_TEMP/solbin" --offline "$VERSION" build
       - name: Verify and sign the update offer
+        if: inputs.mode == 'protected'
         env:
           CHANNEL_B64: ${{ secrets.FREEMAN_CHANNEL_KEY_B64 }}
           REVIEWED_BRIDGE: ${{ vars.FREEMAN_REVIEWED_BRIDGE_SHA }}
@@ -108,10 +131,17 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           set -euo pipefail
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha) == "$GITHUB_SHA" ]]
           files=(build/freemanmarket-*.tar build/SHA256SUMS)
           test -s build/sol-channel.bin
           files+=(build/sol-channel.bin)
           gh release create "v$VERSION" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Freeman Market for Sol v$VERSION" \
             --notes "Follow the verified Freeman channel in Sol 0.3.39+. See docs/SOL.md for adoption and trust checks." --draft
-          [[ $(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length') == "${#files[@]}" ]]
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets > "$RUNNER_TEMP/draft.json"
+          jq -e --arg sha "$GITHUB_SHA" --argjson count "${#files[@]}" '.isDraft and .targetCommitish == $sha and (.assets | length == $count)' "$RUNNER_TEMP/draft.json"
+          for file in "${files[@]}"; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg name "${file##*/}" --arg hash "sha256:$digest" 'any(.assets[]; .name == $name and .digest == $hash and .state == "uploaded")' "$RUNNER_TEMP/draft.json"
+          done
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha) == "$GITHUB_SHA" ]]
           gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false
