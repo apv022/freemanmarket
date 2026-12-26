@@ -61,5 +61,7 @@
 - [x] A wallet connection's "money came" arriving while the wallet was already being asked left that sale unwatched for good (`Till.hint`). Found by the two-Anchor test on GitHub, December 25. `test/unit/till.test.mjs`.
 - [x] First release of the Sol app, v0.1.0, December 25, 2026, on APV's word ("Publish it"). Installed from the public release with `install.sh` into a fresh Sol, and the two-Anchor run passes on the published program.
 - [ ] Sol's own updater: APV makes the channel key and Sol pins its fingerprint. Steps in docs/SOL.md.
+- [x] Light works in browsers that darken websites, a reload doesn't flash, and the app fills a phone from edge to edge. `app/test/phones/look.mjs`.
+- [ ] One look on a real Pixel and iPhone, installed on the home screen: Light, Dark, top and bottom of the screen.
 - [ ] Run install.sh on APV's homelab.
 - [ ] Open the Anchor's copy from the Sol app on the Pixel, at home and away.

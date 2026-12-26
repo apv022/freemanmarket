@@ -120,7 +120,7 @@ const finalTreeLines = Object.keys(manifest).sort().map(k => `${manifest[k].sha2
 const finalBuildHash = sha256(Buffer.from(finalTreeLines, 'utf8'));
 
 // 5. Check first-load budget (index.html + style.css + app.js and what it always imports + hand-icon.png, excluding pages that load on demand)
-const firstLoadFiles = ['index.html', 'style.css', ...firstScripts, 'assets/hand-icon.png'];
+const firstLoadFiles = ['index.html', 'style.css', 'theme.js', ...firstScripts, 'assets/hand-icon.png'];
 let firstLoadRaw = 0;
 let firstLoadGzip = 0;
 for (const f of firstLoadFiles) {

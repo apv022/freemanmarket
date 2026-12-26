@@ -385,6 +385,17 @@ try {
     await card(ben, 'Pen from the phone').waitFor({ timeout: 20000 });
   });
 
+  await step('Light and Dark work in Sol too, and stay after a reload', async () => {
+    for (const [mode, want] of [['dark', 'rgb(16, 16, 16)'], ['light', 'rgb(255, 255, 255)']]) {
+      await ann.click(`#appearance label:has(input[value=${mode}])`);
+      const page = () => ann.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      assert(await page() === want, `${mode} did nothing`);
+      await ann.reload();
+      await ann.locator('#main-nav a').first().waitFor();
+      assert(await page() === want, `${mode} was gone after a reload`);
+    }
+  });
+
   await step('no page is wider than a small phone, in Sol', async () => {
     await ben.setViewportSize({ width: 320, height: 568 });
     for (const r of ['#/', '#/sell', '#/relays', '#/move', '#/settings', '#/listings', '#/orders', '#/inperson', '#/wallets']) {

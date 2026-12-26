@@ -2,7 +2,6 @@
 import { el, clear, trustedSvg } from './dom.js';
 import { t } from '../i18n/en.js';
 
-const THEME_KEY = 'freeman.appearance';
 const THEMES = ['system', 'light', 'dark'];
 
 const ICON_PATHS = {
@@ -29,9 +28,8 @@ export function iconSvg(name) {
   return trustedSvg(`<svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
 }
 
-export function applyTheme(value) {
-  const mode = THEMES.includes(value) ? value : 'system';
-  document.documentElement.dataset.theme = mode;
+function applyTheme(value, save = false) {
+  const mode = window.freemanTheme.set(value, save); // public/theme.js, which already ran before the page was drawn
   const radio = document.querySelector(`#appearance input[value="${mode}"]`);
   if (radio) radio.checked = true;
 }
@@ -83,16 +81,13 @@ export function mountShell() {
     appearance.appendChild(el('label', {}, input, iconSvg(mode), t(`appearance.${mode}`)));
   }
 
-  let initial = 'system';
-  try { initial = localStorage.getItem(THEME_KEY) || 'system'; } catch { /* ignore */ }
-  applyTheme(initial);
+  applyTheme(document.documentElement.dataset.theme);
 
   appearance.addEventListener('change', (e) => {
-    applyTheme(e.target.value);
-    try { localStorage.setItem(THEME_KEY, document.documentElement.dataset.theme); } catch { /* ignore */ }
+    applyTheme(e.target.value, true);
   });
   window.addEventListener('storage', (e) => {
-    if (e.key === THEME_KEY || e.key === null) applyTheme(e.newValue);
+    if (e.key === window.freemanTheme.KEY || e.key === null) applyTheme(e.newValue);
   });
 
   // Native 1-tap PWA install prompt on Android Chrome / Edge / Brave (iOS uses Share > Add to Home Screen)

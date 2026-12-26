@@ -68,6 +68,15 @@ APV, December 25, 2026, about pages that were 424 px wide on a computer: "Look a
 - `desktop.mjs` opens every page in real windows at 1280, 1440 and 1920 px and fails if one uses too little of its room, spills, or goes under the sidebar. Before changing a layout, run it with `PLACES=before.json`, then again after: the two files must match except for the random group ids, or something moved on a phone.
 - Never judge a page from a stretched full-page picture. Whatever sticks to the window, like the sidebar, lands in the wrong place in one.
 
+## Light, dark and the edges of the screen
+
+- `public/theme.js` sets light, dark or like the device before the page is drawn. It is its own file because the page allows no script written inside it. The switch is in `src/ui/shell.js`.
+- A chosen look says `color-scheme: only light` or `only dark`. Without "only", a browser that darkens websites by itself (Brave's night mode, Chrome's dark theme for sites) turned Light back into dark, so the button seemed dead (APV, December 25, 2026).
+- The phone's own bars take the header's color (`theme-color`, from `theme.js`), or the Paid screen's while it is up. Keep the two colors there equal to `--side`.
+- Every fixed or edge-to-edge part uses `--safe-top`, `--safe-bottom`, `--safe-left` and `--safe-right`, never `env()` directly: Sol's Android app gives the sizes in `--sol-inset-*`.
+- In Sol's Android app, a page from another device sits between the bars, and Sol paints the bars by the phone's own light or dark setting. Choosing the other look inside Freeman can't change those two strips. That would be a change to Sol (`SolWeb.java`).
+- `test/phones/look.mjs` checks all of it, with a browser that darkens pages and with a phone's bars played in.
+
 ## Photos, videos, areas, dropdowns
 
 - `src/ui/photo.js`: up to 8 photos and 2 videos. Photos are redrawn on the phone, which drops location data. If no server takes them, a small copy of the main one goes inside the listing.
@@ -114,6 +123,7 @@ node accounts.mjs shots # signing in, switching, My listings, with a stand-in si
 node shop.mjs shots    # managing accounts, photos, videos, areas, dropdowns
 node orders.mjs shots  # ordering online, from asking to arrived
 node shops.mjs shots   # a shop with 45 things next to somebody selling one
+node look.mjs shots    # light, dark, and a page that fills a phone to its edges
 node desktop.mjs shots # every page in a computer's window, and that it uses the room
 ```
 

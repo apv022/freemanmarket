@@ -189,6 +189,7 @@ export function showPaid({ amount = '', title = '', note = '', warn = '', rehear
     el('div', { class: 'paid-actions' }, buttons),
   ].filter(Boolean));
   overlay.classList.remove('hidden');
+  window.freemanTheme?.cover(rehearsal ? '#ffc400' : '#08713a'); // to the very top of the screen
   buttons[0]?.focus({ preventScroll: true });
 }
 
@@ -196,6 +197,7 @@ export function hidePaid() {
   const overlay = document.getElementById('paid-overlay');
   if (!overlay) return;
   overlay.classList.add('hidden');
+  window.freemanTheme?.cover('');
   clear(overlay);
 }
 

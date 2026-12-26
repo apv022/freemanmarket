@@ -22,9 +22,16 @@
   --radius: 18px;
   --width: 1120px;
   accent-color: var(--ink);
+  /* Room for the phone's bars and camera. Sol's Android app says it in --sol-inset-*, everything else in env(). */
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--sol-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--sol-inset-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--sol-inset-left, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--sol-inset-right, 0px));
 }
-:root[data-theme=dark] { color-scheme: dark; }
-:root[data-theme=light] { color-scheme: light; }
+/* "only": a browser that darkens websites by itself (Brave's night mode, Chrome's dark theme for sites) leaves a chosen
+   look alone. Without it, Light did nothing there. */
+:root[data-theme=dark] { color-scheme: dark; color-scheme: only dark; }
+:root[data-theme=light] { color-scheme: light; color-scheme: only light; }
 @supports not (color: light-dark(black, white)) {
   :root {
     color-scheme: light;
@@ -42,7 +49,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); }
 body {
   margin: 0;
   background: var(--bg);
@@ -50,7 +57,7 @@ body {
   font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   letter-spacing: -0.012em;
   -webkit-font-smoothing: antialiased;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--safe-bottom);
 }
 .skip-link {
   position: absolute;
@@ -69,7 +76,7 @@ body {
 main, .foot {
   max-width: var(--width);
   margin: auto;
-  padding: 28px var(--gutter) 20px;
+  padding: 28px max(var(--gutter), var(--safe-right)) 20px max(var(--gutter), var(--safe-left));
   overflow-wrap: anywhere;
 }
 .foot {
@@ -169,14 +176,17 @@ a:hover { text-decoration-thickness: 2px; }
 
 @media (min-width: 960px) {
   body { padding-left: var(--rail); }
-  .top { position: fixed; inset: 0 auto 0 0; width: var(--rail); overflow-y: auto; }
+  .top { position: fixed; inset: 0 auto 0 0; width: var(--rail); overflow-y: auto; padding-top: calc(20px + var(--safe-top)); padding-bottom: calc(16px + var(--safe-bottom)); }
 }
 @media (max-width: 959px) {
-  main { padding-top: 18px; }
+  /* the page always reaches the bottom of the screen, with the footer on it */
+  body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  main, .foot { width: 100%; margin-block: 0; }
+  main { flex: 1 0 auto; padding-top: 18px; }
   .top {
     display: grid; gap: 8px; grid-template-columns: 1fr auto auto;
     border-right: none; border-bottom: 1px solid var(--line);
-    padding: 10px 14px; position: sticky; top: 0; z-index: 20;
+    padding: calc(10px + var(--safe-top)) max(14px, var(--safe-right)) 10px max(14px, var(--safe-left)); position: sticky; top: 0; z-index: 20;
   }
   .brand { padding: 0 4px; }
   .top .more { display: flex; justify-self: end; width: 44px; min-height: 44px; padding: 0; }
@@ -293,7 +303,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   .dd-shade.hidden { display: none; }
   .dd-sheet, .dd-sheet.up {
     position: fixed; inset: auto 0 0; z-index: 61; border: 0; border-radius: 22px 22px 0 0; min-width: 0;
-    padding: 8px 12px calc(16px + env(safe-area-inset-bottom, 0px)); animation: sheet-up 180ms ease-out;
+    padding: 8px 12px calc(16px + var(--safe-bottom)); animation: sheet-up 180ms ease-out;
   }
   .dd-sheet .dd-head { display: block; font-weight: 700; font-size: 1.05rem; padding: 12px 12px 10px; }
   .dd-sheet .dd-list { max-height: 56vh; }
@@ -618,7 +628,7 @@ button.link { align-self: flex-start; }
   background: #08713a; color: #fff;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   text-align: center; gap: 10px;
-  padding: calc(24px + env(safe-area-inset-top, 0px)) 24px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: calc(24px + var(--safe-top)) 24px calc(24px + var(--safe-bottom));
   animation: paid-pop 220ms ease-out;
 }
 .paid-mark { width: 136px; height: 136px; border-radius: 50%; background: #fff; color: #08713a; padding: 22px; animation: paid-mark 420ms cubic-bezier(.2,1.6,.4,1) both; }
@@ -648,7 +658,7 @@ button.link { align-self: flex-start; }
 }
 
 .toast {
-  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: calc(20px + var(--safe-bottom)); left: 50%; transform: translateX(-50%);
   background: var(--solid); color: var(--reverse);
   padding: 12px 20px; border-radius: 16px; z-index: 95;
   max-width: 92vw; font-weight: 550; box-shadow: 0 6px 24px #0004;
