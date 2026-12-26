@@ -64,5 +64,6 @@
 - [x] Light works in browsers that darken websites, a reload doesn't flash, and the app fills a phone from edge to edge. `app/test/phones/look.mjs`.
 - [ ] On an order's page, a tap in the instant a new message redraws the buttons can be lost and needs a second tap. Seen once in a test, December 25.
 - [ ] One look on a real Pixel and iPhone, installed on the home screen: Light, Dark, top and bottom of the screen.
+- [x] Sol release v0.1.1, December 25, 2026, on APV's word: Light and the screen edges. Updated a real Sol from 0.1.0 with `install.sh`, data kept.
 - [ ] Run install.sh on APV's homelab.
 - [ ] Open the Anchor's copy from the Sol app on the Pixel, at home and away.
