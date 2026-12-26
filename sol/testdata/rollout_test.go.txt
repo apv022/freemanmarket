@@ -18,8 +18,8 @@ import (
 	"github.com/apv022/sol/internal/identity"
 )
 
-// TestFreeman uses the original 0.1.1 and locally built Freeman packages. All signing
-// authority is disposable, local to this synthetic channel.
+// TestFreeman uses the original 0.1.1 and staged Freeman packages. Only public
+// records and artifacts enter this disposable lab. No signing keys are needed.
 func TestFreeman(t *testing.T) {
 	old, next, cli := os.Getenv("FM_OLD"), os.Getenv("FM_NEW"), os.Getenv("SOL_ADOPT_CLI")
 	if old == "" || next == "" || cli == "" {
@@ -118,6 +118,13 @@ func TestFreeman(t *testing.T) {
 	}
 
 	if os.Getenv("FM_PAIRED") == "" {
+		for _, extra := range [][]string{{"--check"}, {}} {
+			out := run(cli, append([]string{"update", "--dir", home.Dir(), "--apps"}, extra...)...)
+			if !strings.Contains(out, "freemanmarket 0.1.2: up to date") {
+				t.Fatal(out)
+			}
+			check("0.1.2")
+		}
 		_, err = act(home, "sol.apps.rollback", map[string]string{"id": app})
 		must(err)
 		check("0.1.1")

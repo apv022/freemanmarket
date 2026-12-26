@@ -12,3 +12,5 @@ Freeman on Sol, the relay groups and where a listing may go: [docs/SOL.md](docs/
 Sol SDK 0.3.39 uses a followed publisher channel for the direct 0.1.1 transition. Run the disposable channel tests in docs/SOL.md before considering release. Keep hosted access and data paths unchanged. Official signing and distribution remain pending.
 
 Keep prepare as the nonpublishing default. Offline mode verifies public records without access to publisher secrets.
+
+Keep the public-record adoption gate in sol/verify-bridge.sh separate from the signing step.

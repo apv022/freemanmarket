@@ -69,3 +69,5 @@
 - [ ] Open the Anchor's copy from the Sol app on the Pixel, at home and away.
 
 - [x] Test unsigned preparation and verification of an offline public Sol record for the bridge and subsequent updates. Signing and owner approval remain open.
+
+- [x] Verify exact signed bridge on disposable Sol nodes before promotion, including bulk check, apply and rollback.

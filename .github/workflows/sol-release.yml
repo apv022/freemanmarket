@@ -37,11 +37,11 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
         with: { persist-credentials: false }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # setup-node@v4
         with: { node-version: '22' }
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # setup-go@v5
         with: { go-version-file: sol/go.mod, cache-dependency-path: sol/go.sum }
       - id: version
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -60,9 +60,9 @@ jobs:
           export SOLPUBLISH="$RUNNER_TEMP/solbin-publish"
           sol/build.sh "$VERSION" linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 && cd build && sha256sum freemanmarket-*.tar > SHA256SUMS
         env: { VERSION: '${{ steps.version.outputs.version }}' }
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # attest-build-provenance@v2
         with: { subject-path: 'build/freemanmarket-*.tar' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # upload-artifact@v4
         with:
           name: bundles
           path: |
@@ -79,21 +79,25 @@ jobs:
     environment: sol-release
     permissions:
       contents: write
+      actions: read
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # checkout@v4
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # download-artifact@v4
         with: { name: bundles, path: build }
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # setup-go@v5
         with: { go-version-file: sol/go.mod, cache: false }
       - run: sol/sdk-tools.sh
       - name: Fetch the previous signed record or the direct release reference
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           set -euo pipefail
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha) == "$GITHUB_SHA" ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sol.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=master&per_page=1" --jq '.workflow_runs[0].conclusion') == success ]]
           if [[ $VERSION == 0.1.2 ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -e '([.[].tag_name] | sort) == ["v0.1.0","v0.1.1"] and all(.[]; (.draft | not) and all(.assets[]; .name != "sol-channel.bin"))'
             git fetch origin refs/tags/v0.1.1
             [[ $(git rev-parse FETCH_HEAD^{commit}) == 21a144010cfc04d63b13c48043fdd006d4fe2d63 ]]
           else
@@ -121,12 +125,16 @@ jobs:
           (cd build && sha256sum -c SHA256SUMS)
           : "${CHANNEL_B64:?missing publisher signing authority}"
           export PREVIOUS_RECORD="$RUNNER_TEMP/sol-channel.bin"
+          set +x
           umask 077
           key=$(mktemp "$RUNNER_TEMP/channel.XXXXXXXX")
           trap 'rm -f "$key"' EXIT
           printf %s "$CHANNEL_B64" | base64 -d > "$key"
           unset CHANNEL_B64
           sol/offer.sh "$RUNNER_TEMP/solbin" "$key" "$VERSION" build
+      - name: Verify the exact signed bridge against the original on disposable Sol nodes
+        if: env.VERSION == '0.1.2'
+        run: sol/verify-bridge.sh
       - name: Publish from a checked draft
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
