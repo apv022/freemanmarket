@@ -1,8 +1,21 @@
 # Freeman Market
 
-Peer-to-peer marketplace on Nostr. Scan a QR code on any iPhone or Android phone, see the item and price, tap **Pay**, and watch both phones turn **Paid** — with no middleman, no account, no app store, and no custody.
+A peer-to-peer marketplace for Sol and Nostr. Show a buyer a checkout code at your table and receive payment in your own wallet.
 
 **Payments are direct and final.** Money goes straight from the buyer's own external wallet (Bitcoin Lightning, Bitcoin on-chain, or Monero) to the seller's wallet. There is **no refund button, no escrow, and no custody**. Freeman Market never asks for wallet seeds and refuses any wallet connection that can spend. Meet in person and inspect before paying, or only send what you can afford to lose. Automated tests use regtest, signet, stagenet, or fakes only.
+
+## Practice a sale
+
+The [Sol release](https://github.com/apv022/freemanmarket/releases/tag/v0.1.1) runs on Linux and macOS. For a rehearsal, open **Sell in person**, choose **Practice** and set a price. The buyer sees the shop and amount before choosing **Pretend to pay**. Yellow confirmation screens mean no funds moved.
+
+<p align="center">
+<a href="docs/tour/freeman-seller-light.webp"><img src="docs/tour/freeman-seller-light.webp" alt="Seller checkout for a clay cup" width="23%"></a>
+<a href="docs/tour/freeman-buyer-light.webp"><img src="docs/tour/freeman-buyer-light.webp" alt="Buyer confirms 12,500 sats" width="23%"></a>
+<a href="docs/tour/freeman-paid-light.webp"><img src="docs/tour/freeman-paid-light.webp" alt="Buyer practice receipt" width="23%"></a>
+<a href="docs/tour/freeman-counter-light.webp"><img src="docs/tour/freeman-counter-light.webp" alt="Seller ready for the next customer" width="23%"></a>
+</p>
+
+*Browser client built from v0.1.1 with two phone-sized windows, a local relay and a fictional shop. [See the walkthrough](https://solarae.io/freeman-market/).*
 
 ## Phone web app on Nostr (`app/`)
 
